@@ -49,7 +49,7 @@
     <!-- Font Awesome Icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <!-- Custom CSS -->
-    <link rel="stylesheet" href="styles.css?v=2026.12.02.02">
+    <link rel="stylesheet" href="styles.css?v=2026.12.02.03">
 </head>
 
 <body>
@@ -726,13 +726,13 @@
                         <input type="text" id="localAiModelInput" class="text-input" placeholder="Or type a model id" value="" style="width: 100%; margin-top: 8px; padding: 8px 10px; font-size: 0.82rem;">
                         <label style="display: flex; align-items: flex-start; gap: 8px; margin-top: 8px; font-size: 0.76rem; color: #cbd5e1; cursor: pointer;">
                             <input type="checkbox" id="localAiAllowFallback" style="margin-top: 2px; cursor: pointer;">
-                            <span>Allow OpenRouter fallback if the local server is unreachable. Leave this off to keep chat, watchdog, and radar summaries on-device ($0.00).</span>
+                            <span>Allow cloud gateway fallback if the local server is unreachable. Leave this off to keep chat, watchdog, and radar summaries on-device ($0.00).</span>
                         </label>
                         <div id="localAiStatusMessage" style="font-size: 0.75rem; color: #94a3b8; margin-top: 6px; line-height: 1.45;">
-                            Optional. Detect &amp; Test lists models from <code>http://localhost:11434</code> and selects <code>gpt-oss:20b</code> when it is installed.
+                            Optional self-hosted local model server on <code>localhost:11434</code> or a <code>/v1</code> endpoint.
+                            Detect &amp; Test lists installed models and selects <code>gpt-oss:20b</code> when it is installed.
                             A localhost connection only works on the computer running the server.
-                            On that computer, allow this site and restart the local server with <code>OLLAMA_ORIGINS=https://ai.ambulkar.com</code>
-                            (add any other origin you use, separated by commas). The server rejects browser calls until that origin is listed.
+                            That server must allow this site's origin in its browser access settings, or the browser will block the call.
                         </div>
                     </div>
                 </details>
@@ -1013,7 +1013,7 @@
                         <strong style="color: #38bdf8; font-size: 0.95rem;">🔐 Version 7.2.0 (Device-Key Gate &amp; Private Local AI Routing)</strong>
                         <span style="font-size: 0.72rem; color: #34d399; background: rgba(52, 211, 153, 0.15); padding: 2px 8px; border-radius: 12px; font-weight: 600;">LATEST</span>
                     </div>
-                    <p style="margin: 0; font-size: 0.82rem; color: #cbd5e1;">The Pro unlocked panel appears only after this browser has a saved API key. No provider key or cloud project ships with the public page. Private Local AI Detect &amp; Test confirms <code>localhost:11434</code>, lists installed models, and prefers <code>gpt-oss:20b</code> when it is present. Chat, watchdog briefs, and radar summaries use that local model. The cloud gateway is used only if you allow fallback. The local server origin allowlist must include this site, and localhost answers only on the computer running the server.</p>
+                    <p style="margin: 0; font-size: 0.82rem; color: #cbd5e1;">The Pro unlocked panel appears only after this browser has a saved API key. No provider key or cloud project ships with the public page. Private Local AI connects to a self-hosted local model server on <code>localhost:11434</code> or a <code>/v1</code> endpoint. Detect &amp; Test lists installed models and prefers <code>gpt-oss:20b</code> when it is present. Chat, watchdog briefs, and radar summaries use that local model. The cloud gateway is used only if you allow fallback. Localhost answers only on the computer running the server, and that server must allow this site's origin.</p>
                 </div>
                 <div style="background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 8px; padding: 11px 15px; margin-bottom: 14px;">
                     <strong style="color: #38bdf8; font-size: 0.90rem;">📱 Version 7.0.0 (Android/iOS PWA, Opt-In Firebase Sync &amp; Privacy v3.0)</strong>
@@ -1108,15 +1108,15 @@
     <script src="src/verification/guardrails.js"></script>
     <script src="src/retrieval/retrieval_engine.js?v=2026.09.13.05"></script>
     <script src="src/core/agent_harness.js"></script>
-    <script src="src/core/device_key.js?v=2026.12.02.02"></script>
-    <script src="src/core/local_ai_gateway.js?v=2026.12.02.02"></script>
-    <script src="src/retrieval/institutional_radar.js?v=2026.12.02.02"></script>
-    <script src="src/core/autonomous_bot.js?v=2026.12.02.02"></script>
+    <script src="src/core/device_key.js?v=2026.12.02.03"></script>
+    <script src="src/core/local_ai_gateway.js?v=2026.12.02.03"></script>
+    <script src="src/retrieval/institutional_radar.js?v=2026.12.02.03"></script>
+    <script src="src/core/autonomous_bot.js?v=2026.12.02.03"></script>
     <script src="src/core/pwa_manager.js?v=2026.11.18.04"></script>
     <script src="src/core/firebase_config.js?v=2026.11.18.04"></script>
     <script src="src/core/firebase_sync.js?v=2026.11.18.04"></script>
     <!-- Application Script -->
-    <script src="app.js?v=2026.12.02.02"></script>
+    <script src="app.js?v=2026.12.02.03"></script>
 </body>
 
 </html>

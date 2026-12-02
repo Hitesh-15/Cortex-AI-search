@@ -5,8 +5,7 @@
  * with a fallback probe of /v1/models and /v1/chat/completions.
  *
  * A localhost server answers only on the computer where it is running.
- * Browser calls are rejected until that process allows this site's origin
- * (set the origin allowlist variable OLLAMA_ORIGINS to this site, then restart).
+ * Browser calls are rejected until that process allows this site's origin.
  */
 
 class CortexLocalAIGatewayEngine {
@@ -124,9 +123,9 @@ class CortexLocalAIGatewayEngine {
         const origin = this.siteOrigin();
         const parts = [`Could not reach ${target}.`];
         if (this.isLoopbackEndpoint(target)) {
-            parts.push('A localhost connection only works on the computer running the local AI server. A phone or another laptop cannot use that server.');
-            parts.push(`On that computer, allow this site and restart the local server: OLLAMA_ORIGINS=${origin}`);
-            parts.push('The server rejects browser calls until that origin allowlist includes this site. Separate extra origins with commas.');
+            parts.push('A localhost connection only works on the computer running the self-hosted local model server. A phone or another laptop cannot use that server.');
+            parts.push(`On that computer, allow this site origin (${origin}) in the server's browser access settings, then restart it.`);
+            parts.push('Use http://localhost:11434 or a /v1 compatible endpoint. The server rejects browser calls until this origin is allowed.');
         } else {
             parts.push(`Allow this site origin (${origin}) in the server CORS settings, then try Detect & Test again.`);
         }
@@ -246,7 +245,7 @@ class CortexLocalAIGatewayEngine {
     }
 
     /**
-     * Sends a chat completion to the configured local server. Does not call OpenRouter.
+     * Sends a chat completion to the configured local server. Does not call the cloud gateway.
      */
     async completeRaw(systemPrompt, userPrompt) {
         const base = String(this.config.endpoint || 'http://localhost:11434').trim().replace(/\/+$/, '');
@@ -337,7 +336,7 @@ class CortexLocalAIGatewayEngine {
             ? window.CortexDeviceKey.looksLikeProviderKey(key)
             : (typeof key === 'string' && key.startsWith('sk-') && key.length >= 20);
         if (!valid) {
-            return { success: false, text: '', modelUsed: '', error: 'OpenRouter fallback is allowed, but this device has no API key saved.' };
+            return { success: false, text: '', modelUsed: '', error: 'Cloud fallback is allowed, but this device has no provider key saved.' };
         }
         try {
             const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
@@ -365,9 +364,9 @@ class CortexLocalAIGatewayEngine {
                 return { success: true, text, modelUsed: (data && data.model) || 'openrouter/auto', error: '' };
             }
             const detail = (data && data.error && (data.error.message || data.error)) || `HTTP ${res.status}`;
-            return { success: false, text: '', modelUsed: '', error: typeof detail === 'string' ? detail : 'OpenRouter request failed' };
+            return { success: false, text: '', modelUsed: '', error: typeof detail === 'string' ? detail : 'Cloud gateway request failed' };
         } catch (err) {
-            return { success: false, text: '', modelUsed: '', error: err.message || 'OpenRouter request failed' };
+            return { success: false, text: '', modelUsed: '', error: err.message || 'Cloud gateway request failed' };
         }
     }
 
@@ -397,7 +396,7 @@ class CortexLocalAIGatewayEngine {
     }
 
     /**
-     * Watchdog and radar summaries. Uses the local model, then OpenRouter only
+     * Watchdog and radar summaries. Uses the local model, then the cloud gateway only
      * when the user has allowed that fallback.
      */
     async summarizeStructured(kind, subject, sources, extraText) {

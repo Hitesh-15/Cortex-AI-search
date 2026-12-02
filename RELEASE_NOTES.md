@@ -4,9 +4,9 @@ All notable changes, continuous architectural improvements, and daily/weekly fea
 
 ## 🔐 [v7.2.0] — 2026-12-02
 ### **Device-Key Gate for the Pro Panel & Private Local AI Routing**
-1. **Pro unlocked panel requires a key on this device**: The "Pro Frontier AI Gateway is Unlocked" panel stays hidden until this browser has a saved provider key (`sk-` / `sk-or-`). Guests remain on the Free Tier. The public bundle does not ship an OpenRouter key, an admin credential, or a Firebase project config. The Firebase paste box stays empty and explains that web config keys are public by design and that Firestore rules must limit each user to their own data.
-2. **Private Local AI end to end (`localhost:11434`)**: Detect & Test confirms the connection and lists installed models. `gpt-oss:20b` is selected when it is installed and no other model was chosen. Chat, watchdog briefs, and Smart Money radar summaries use that local model at `$0.00`. OpenRouter is contacted only when "Allow OpenRouter fallback" is checked.
-3. **Browser access note**: A localhost server answers only on the computer running it. On that computer, set the origin allowlist `OLLAMA_ORIGINS` to include the site origin (for production, `https://ai.ambulkar.com`) and restart the server. Browser calls are rejected until that origin is listed.
+1. **Pro unlocked panel requires a key on this device**: The "Pro Frontier AI Gateway is Unlocked" panel stays hidden until this browser has a saved provider key (`sk-` / `sk-or-`). Guests remain on the Free Tier. The public bundle does not ship a provider key, an admin credential, or a cloud project config. The cloud-project paste box stays empty. Web config keys are public by design, and project rules must limit each user to their own data.
+2. **Private Local AI end to end**: Detect & Test confirms a self-hosted local model server on `localhost:11434` or a `/v1` endpoint and lists installed models. `gpt-oss:20b` is selected when it is installed and no other model was chosen. Chat, watchdog briefs, and radar summaries use that local model at `$0.00`. The cloud gateway is contacted only when cloud fallback is checked.
+3. **Browser access note**: A localhost server answers only on the computer running it. That server must allow this site's origin in its browser access settings, then be restarted. Browser calls are rejected until this origin is allowed.
 
 ## ☁️ [v7.1.0] — 2026-11-18
 ### **Unified 1-Login Full Workspace Sync (Threads, API Keys, Discord Webhook, Watchdog & Library)**

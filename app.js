@@ -9008,7 +9008,7 @@ function updateGatewayStatusBadge() {
     if (localOn) {
         const lCfg = window.CortexLocalAI.getConfig();
         const modelLabel = lCfg.model || "no model selected";
-        const fallbackLabel = lCfg.allowOpenRouterFallback ? "OpenRouter fallback on" : "OpenRouter fallback off";
+        const fallbackLabel = lCfg.allowOpenRouterFallback ? "Cloud fallback on" : "Cloud fallback off";
         badge.style.background = "rgba(16, 185, 129, 0.08)";
         badge.style.borderColor = "rgba(16, 185, 129, 0.25)";
         badge.innerHTML = `<span class="status-dot-pulse"></span> <span id="gatewayStatusText">Local AI · ${modelLabel}</span>`;

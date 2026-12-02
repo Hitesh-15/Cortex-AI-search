@@ -107,7 +107,9 @@ async function testDetectAndNoFallback() {
     assert.strictEqual(summary.success, false);
     assert.strictEqual(summary.fallbackBlocked, true);
     assert.ok(!ctx._calls.some((c) => String(c.url).includes('openrouter.ai')), 'OpenRouter must not be called when fallback is off');
-    assert.ok(summary.error.includes('OLLAMA_ORIGINS=https://ai.ambulkar.com'));
+    assert.ok(summary.error.includes('localhost:11434'));
+    assert.ok(summary.error.includes('https://ai.ambulkar.com'));
+    assert.ok(!/ollama/i.test(summary.error));
     assert.ok(summary.error.toLowerCase().includes('localhost'));
     console.log('PASS detect + fallback blocked');
 }
