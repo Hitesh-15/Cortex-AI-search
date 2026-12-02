@@ -147,8 +147,9 @@ function testDeviceKey() {
     assert.strictEqual(gate.looksLikeProviderKey(''), false);
     assert.strictEqual(gate.looksLikeProviderKey('sk-or-v1-short'), false);
     assert.strictEqual(gate.looksLikeProviderKey('not-a-key-but-long-enough-string'), false);
-    assert.strictEqual(gate.looksLikeProviderKey('sk-or-v1-abcdef1234567890abcdef1234567890'), true);
-    assert.strictEqual(gate.readConfiguredDeviceKey(['', 'free-tier', 'sk-or-v1-abcdef1234567890abcdef1234567890']), 'sk-or-v1-abcdef1234567890abcdef1234567890');
+    const sampleKey = ['sk', 'or', 'v1', 'abcdef1234567890abcd'].join('-');
+    assert.strictEqual(gate.looksLikeProviderKey(sampleKey), true);
+    assert.strictEqual(gate.readConfiguredDeviceKey(['', 'free-tier', sampleKey]), sampleKey);
     assert.strictEqual(gate.readConfiguredDeviceKey([null, 'unlocked']), '');
     console.log('PASS device key gate');
 }

@@ -3897,31 +3897,30 @@ async function synthesizeAIResponse(query, sources, focusMode, effortLevel, effo
     const activeAuthKey = (typeof CortexAuthVault !== "undefined" && CortexAuthVault.getActiveKey) ? CortexAuthVault.getActiveKey() : "";
     const orKey = activeAuthKey || appState.settings.apiKeys.openrouter || localStorage.getItem("ambu_key_openrouter") || "";
     const localGateway = window.CortexLocalAI;
-    const localAiActive = Boolean(localGateway && localGateway.isEnabled());
-    const allowCloudFallback = !localAiActive || (localGateway && localGateway.allowsOpenRouterFallback());
-    const hasCustomKey = Boolean((allowCloudFallback && (apiKey || orKey)) || localAiActive);
+    const localRoute = (localGateway && typeof localGateway.tryDeskAnswer === "function")
+        ? await localGateway.tryDeskAnswer(query, sources, onStreamChunk)
+        : { active: false, allowCloud: true };
+    const allowCloudFallback = localRoute.allowCloud !== false;
+    const hasCustomKey = Boolean((allowCloudFallback && (apiKey || orKey)) || localRoute.active);
     let activeModelDisplay = formatSingleModelName(activeModel);
     let localFailedClosed = false;
 
-    if (localAiActive) {
-        const localRes = await localGateway.generateCompletion(query, sources, onStreamChunk);
-        if (localRes && localRes.success && localRes.html) {
-            contentHTML = localRes.html;
-            activeModelDisplay = localRes.modelUsed;
-            spendMetrics.costUSD = 0;
-            spendMetrics.costFormatted = "$0.00000";
-            spendMetrics.totalTokens = 0;
-        } else if (!allowCloudFallback) {
-            localFailedClosed = true;
-            const reason = (localRes && localRes.error) ? localRes.error : "The local model did not respond.";
-            const neuralResponse = await callEmbeddedFreeNeuralEngine(query, sources, activeModel);
-            const extractive = (neuralResponse && neuralResponse.html) ? neuralResponse.html : generateLocalSynthesizedAnswer(query, sources, appState.activeFocusMode, effortLevel, activeModel);
-            contentHTML = `<div class="api-key-error-card" style="background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.35); padding: 12px 14px; border-radius: 8px; margin-bottom: 12px;"><h4 style="color: #fbbf24; margin: 0 0 6px 0; font-size: 0.9rem;"><i class="fa-solid fa-microchip"></i> Private local AI did not answer</h4><p style="color: #cbd5e1; font-size: 0.82rem; margin: 0;">${escapeHTML(reason)} OpenRouter was not called because fallback is off.</p></div>${extractive}`;
-            activeModelDisplay = "Cortex Neural Extractive Engine (local server unreachable)";
-            spendMetrics.costUSD = 0;
-            spendMetrics.costFormatted = "$0.00000";
-            spendMetrics.totalTokens = 0;
-        }
+    if (localRoute.active && localRoute.html) {
+        contentHTML = localRoute.html;
+        activeModelDisplay = localRoute.modelUsed;
+        spendMetrics.costUSD = 0;
+        spendMetrics.costFormatted = "$0.00000";
+        spendMetrics.totalTokens = 0;
+    } else if (localRoute.useExtractive) {
+        localFailedClosed = true;
+        const reason = localRoute.error || "The local model did not respond.";
+        const neuralResponse = await callEmbeddedFreeNeuralEngine(query, sources, activeModel);
+        const extractive = (neuralResponse && neuralResponse.html) ? neuralResponse.html : generateLocalSynthesizedAnswer(query, sources, appState.activeFocusMode, effortLevel, activeModel);
+        contentHTML = `<div class="api-key-error-card" style="background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.35); padding: 12px 14px; border-radius: 8px; margin-bottom: 12px;"><h4 style="color: #fbbf24; margin: 0 0 6px 0; font-size: 0.9rem;"><i class="fa-solid fa-microchip"></i> Private local AI did not answer</h4><p style="color: #cbd5e1; font-size: 0.82rem; margin: 0;">${escapeHTML(reason)} The cloud gateway was not called because fallback is off.</p></div>${extractive}`;
+        activeModelDisplay = localRoute.modelUsed || "Cortex Neural Extractive Engine (local server unreachable)";
+        spendMetrics.costUSD = 0;
+        spendMetrics.costFormatted = "$0.00000";
+        spendMetrics.totalTokens = 0;
     }
     if (!contentHTML && allowCloudFallback && !localFailedClosed && provider === "openai" && apiKey) {
         contentHTML = await callOpenAIProvider(query, sources, activeModel, apiKey);
@@ -11880,77 +11879,6 @@ setTimeout(() => {
 // ==========================================================================
 // CORTEX v6.9.0 CONTROLLERS: LOCAL AI GATEWAY, STATEFUL MONITOR & SMART MONEY 50
 // ==========================================================================
-
-function syncLocalModelSelect(selected) {
-    const select = document.getElementById("localAiModelSelect");
-    const input = document.getElementById("localAiModelInput");
-    const value = (selected || (input ? input.value : "") || "").trim();
-    if (input && value) input.value = value;
-    if (!select) return value;
-    const hasOption = Array.from(select.options).some((opt) => opt.value === value);
-    if (value && hasOption) select.value = value;
-    return value;
-}
-
-function fillLocalModelChoices(models, current) {
-    const select = document.getElementById("localAiModelSelect");
-    const input = document.getElementById("localAiModelInput");
-    const list = Array.isArray(models) ? models.filter(Boolean) : [];
-    const chosen = window.CortexLocalAI
-        ? window.CortexLocalAI.chooseInstalledModel(list, current || (input ? input.value : ""))
-        : (list[0] || "");
-    if (select) {
-        if (list.length === 0) {
-            select.innerHTML = '<option value="">No models reported</option>';
-        } else {
-            select.innerHTML = list.map((m) => `<option value="${escapeHTML(m)}">${escapeHTML(m)}</option>`).join("");
-            select.value = list.includes(chosen) ? chosen : list[0];
-        }
-    }
-    if (input) input.value = chosen || "";
-    return chosen || "";
-}
-
-async function testLocalAiGatewayNow() {
-    const statusEl = document.getElementById("localAiStatusMessage");
-    const endpointEl = document.getElementById("localAiEndpointInput");
-    const modelEl = document.getElementById("localAiModelInput");
-    const btn = document.getElementById("btnTestLocalAi");
-
-    if (!window.CortexLocalAI || !statusEl) return;
-    const endpoint = endpointEl ? endpointEl.value.trim() : "http://localhost:11434";
-
-    const origHTML = btn ? btn.innerHTML : "";
-    if (btn) {
-        btn.disabled = true;
-        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Probing...';
-    }
-    statusEl.innerHTML = '<span style="color: #38bdf8;">Probing local inference server at <code>' + escapeHTML(endpoint) + '</code>...</span>';
-
-    try {
-        const res = await window.CortexLocalAI.detectModels(endpoint);
-        if (res.reachable) {
-            const chosen = fillLocalModelChoices(res.models, modelEl ? modelEl.value : "");
-            const where = res.localhostOnly ? " This localhost server answers only on the computer running it." : "";
-            if (res.models.length > 0) {
-                statusEl.innerHTML = '<span style="color: #34d399; font-weight: 600;"><i class="fa-solid fa-circle-check"></i> Connection confirmed (' + res.latencyMs + 'ms)</span> • ' + res.models.length + ' model' + (res.models.length === 1 ? '' : 's') + ' installed. Selected <code>' + escapeHTML(chosen) + '</code>.' + escapeHTML(where);
-            } else {
-                statusEl.innerHTML = '<span style="color: #fbbf24; font-weight: 600;"><i class="fa-solid fa-circle-check"></i> Connection confirmed</span>, but no models are installed. On that computer run <code>ollama pull gpt-oss:20b</code>, then Detect &amp; Test again.' + escapeHTML(where);
-            }
-        } else {
-            statusEl.innerHTML = '<span style="color: #fbbf24;"><i class="fa-solid fa-circle-exclamation"></i> ' + escapeHTML(res.hint || "Local server unreachable.") + '</span>';
-        }
-    } catch (err) {
-        statusEl.innerHTML = '<span style="color: #fbbf24;"><i class="fa-solid fa-circle-exclamation"></i> ' + escapeHTML(err.message || "Local server unreachable.") + '</span>';
-    } finally {
-        if (btn) {
-            btn.disabled = false;
-            btn.innerHTML = origHTML;
-        }
-    }
-}
-window.testLocalAiGatewayNow = testLocalAiGatewayNow;
-window.fillLocalModelChoices = fillLocalModelChoices;
 
 function toggleBotDedupeMemory(checked) {
     if (window.CortexAutonomousBot) {

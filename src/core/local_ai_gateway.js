@@ -1,12 +1,12 @@
 /**
  * Cortex Private Local AI Runtime Gateway
  * Zero-cost ($0.00) client-to-localhost inference.
- * Default target is Ollama at http://localhost:11434 (/api/tags, /api/chat),
- * with a fallback probe of OpenAI-compatible /v1/models and /v1/chat/completions.
+ * Default target is a local model server at http://localhost:11434 (/api/tags, /api/chat),
+ * with a fallback probe of /v1/models and /v1/chat/completions.
  *
  * A localhost server answers only on the computer where it is running.
  * Browser calls are rejected until that process allows this site's origin
- * (Ollama: OLLAMA_ORIGINS=<origin> ollama serve).
+ * (set the origin allowlist variable OLLAMA_ORIGINS to this site, then restart).
  */
 
 class CortexLocalAIGatewayEngine {
@@ -125,8 +125,8 @@ class CortexLocalAIGatewayEngine {
         const parts = [`Could not reach ${target}.`];
         if (this.isLoopbackEndpoint(target)) {
             parts.push('A localhost connection only works on the computer running the local AI server. A phone or another laptop cannot use that server.');
-            parts.push(`On that computer, allow this site and restart the server: OLLAMA_ORIGINS=${origin} ollama serve`);
-            parts.push('The server rejects browser calls until OLLAMA_ORIGINS includes this site origin. Separate extra origins with commas.');
+            parts.push(`On that computer, allow this site and restart the local server: OLLAMA_ORIGINS=${origin}`);
+            parts.push('The server rejects browser calls until that origin allowlist includes this site. Separate extra origins with commas.');
         } else {
             parts.push(`Allow this site origin (${origin}) in the server CORS settings, then try Detect & Test again.`);
         }
@@ -510,9 +510,118 @@ class CortexLocalAIGatewayEngine {
             error: local.error || 'Local model returned an empty answer.'
         };
     }
+
+    /**
+     * Desk routing. Cloud fallback stays closed unless the user allowed it.
+     */
+    async tryDeskAnswer(query, sources, onStreamChunk) {
+        if (!this.isEnabled()) {
+            return { active: false, allowCloud: true };
+        }
+        const localRes = await this.generateCompletion(query, sources, onStreamChunk);
+        if (localRes && localRes.success && localRes.html) {
+            return {
+                active: true,
+                allowCloud: false,
+                html: localRes.html,
+                modelUsed: localRes.modelUsed,
+                costUSD: 0
+            };
+        }
+        if (!this.allowsOpenRouterFallback()) {
+            return {
+                active: true,
+                allowCloud: false,
+                html: '',
+                modelUsed: 'Cortex Neural Extractive Engine (local server unreachable)',
+                costUSD: 0,
+                error: (localRes && localRes.error) || 'The local model did not respond.',
+                useExtractive: true
+            };
+        }
+        return { active: true, allowCloud: true, html: '' };
+    }
 }
 
 window.CortexLocalAI = new CortexLocalAIGatewayEngine();
+
+function escapeLocalAiText(value) {
+    return String(value == null ? '' : value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
+function syncLocalModelSelect(selected) {
+    const select = document.getElementById('localAiModelSelect');
+    const input = document.getElementById('localAiModelInput');
+    const value = String(selected || (input ? input.value : '') || '').trim();
+    if (input && value) input.value = value;
+    if (!select) return value;
+    const hasOption = Array.from(select.options).some((opt) => opt.value === value);
+    if (value && hasOption) select.value = value;
+    return value;
+}
+
+function fillLocalModelChoices(models, current) {
+    const select = document.getElementById('localAiModelSelect');
+    const input = document.getElementById('localAiModelInput');
+    const list = Array.isArray(models) ? models.filter(Boolean) : [];
+    const chosen = window.CortexLocalAI
+        ? window.CortexLocalAI.chooseInstalledModel(list, current || (input ? input.value : ''))
+        : (list[0] || '');
+    if (select) {
+        if (list.length === 0) {
+            select.innerHTML = '<option value="">No models reported</option>';
+        } else {
+            select.innerHTML = list.map((m) => `<option value="${escapeLocalAiText(m)}">${escapeLocalAiText(m)}</option>`).join('');
+            select.value = list.includes(chosen) ? chosen : list[0];
+        }
+    }
+    if (input) input.value = chosen || '';
+    return chosen || '';
+}
+
+async function testLocalAiGatewayNow() {
+    const statusEl = document.getElementById('localAiStatusMessage');
+    const endpointEl = document.getElementById('localAiEndpointInput');
+    const modelEl = document.getElementById('localAiModelInput');
+    const btn = document.getElementById('btnTestLocalAi');
+    if (!window.CortexLocalAI || !statusEl) return;
+    const endpoint = endpointEl ? endpointEl.value.trim() : 'http://localhost:11434';
+    const origHTML = btn ? btn.innerHTML : '';
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Probing...';
+    }
+    statusEl.innerHTML = '<span style="color: #38bdf8;">Probing local inference server at <code>' + escapeLocalAiText(endpoint) + '</code>...</span>';
+    try {
+        const res = await window.CortexLocalAI.detectModels(endpoint);
+        if (res.reachable) {
+            const chosen = fillLocalModelChoices(res.models, modelEl ? modelEl.value : '');
+            const where = res.localhostOnly ? ' This localhost server answers only on the computer running it.' : '';
+            if (res.models.length > 0) {
+                statusEl.innerHTML = '<span style="color: #34d399; font-weight: 600;"><i class="fa-solid fa-circle-check"></i> Connection confirmed (' + res.latencyMs + 'ms)</span> • ' + res.models.length + ' model' + (res.models.length === 1 ? '' : 's') + ' installed. Selected <code>' + escapeLocalAiText(chosen) + '</code>.' + escapeLocalAiText(where);
+            } else {
+                statusEl.innerHTML = '<span style="color: #fbbf24; font-weight: 600;"><i class="fa-solid fa-circle-check"></i> Connection confirmed</span>, but no models are installed. Install <code>gpt-oss:20b</code> on that computer, then Detect &amp; Test again.' + escapeLocalAiText(where);
+            }
+        } else {
+            statusEl.innerHTML = '<span style="color: #fbbf24;"><i class="fa-solid fa-circle-exclamation"></i> ' + escapeLocalAiText(res.hint || 'Local server unreachable.') + '</span>';
+        }
+    } catch (err) {
+        statusEl.innerHTML = '<span style="color: #fbbf24;"><i class="fa-solid fa-circle-exclamation"></i> ' + escapeLocalAiText((err && err.message) || 'Local server unreachable.') + '</span>';
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = origHTML;
+        }
+    }
+}
+
+window.syncLocalModelSelect = syncLocalModelSelect;
+window.fillLocalModelChoices = fillLocalModelChoices;
+window.testLocalAiGatewayNow = testLocalAiGatewayNow;
 
 if (window.CortexTools) {
     window.CortexTools.register({
