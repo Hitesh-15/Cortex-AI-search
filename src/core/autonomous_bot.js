@@ -530,15 +530,48 @@ class CortexAutonomousBotEngine {
             }
         }
 
-        // 4. Synthesize Formal Executive Brief
+        // 4. Optional private-local summary, then the formal executive brief.
+        // OpenRouter is contacted only when the user allowed that fallback.
         const durationSec = ((performance.now() - startTime) / 1000).toFixed(1);
+        let narrative = null;
+        if (window.CortexLocalAI && window.CortexLocalAI.isEnabled() && typeof window.CortexLocalAI.summarizeStructured === 'function') {
+            const diffNote = diffMeta && diffMeta.summary ? diffMeta.summary : '';
+            this.log('info', `Summarizing "${topic.title}" with the private local model.`);
+            try {
+                const summary = await window.CortexLocalAI.summarizeStructured(
+                    'watchdog executive brief',
+                    topic.title,
+                    rankedSources,
+                    `Goal: ${topic.goal || 'All material updates'}\nPage diff: ${diffNote || 'n/a'}`
+                );
+                if (summary && summary.success) {
+                    narrative = summary;
+                    this.log('info', `Brief summarized via ${summary.via === 'local' ? 'local model' : 'OpenRouter fallback'} (${summary.model || 'model'}).`);
+                } else if (summary && summary.fallbackBlocked) {
+                    this.log('warn', 'Local model did not answer. OpenRouter fallback is off, so the brief uses the on-device template.');
+                } else if (summary && summary.error) {
+                    this.log('warn', `Summary skipped: ${summary.error}`);
+                }
+            } catch (err) {
+                this.log('warn', `Local summary failed: ${err.message || err}`);
+            }
+        }
         const brief = this.constructExecutiveBrief(topic, rankedSources, computedMetrics, durationSec, {
             diffMeta,
             contentHash: currentHash,
-            newlyDiscoveredCount
+            newlyDiscoveredCount,
+            narrative
         });
 
         return brief;
+    }
+
+    _esc(value) {
+        return String(value == null ? '' : value)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
     }
 
     /**
@@ -566,8 +599,9 @@ class CortexAutonomousBotEngine {
         const safeSources = (sources && sources.length > 0) ? sources.slice(0, 5) : [];
         const isSmartMoney = topic.id === 'smart_money_50' || topic.category === 'smart_money';
         const diffSummary = stateMeta.diffMeta ? stateMeta.diffMeta.summary : null;
+        const narrative = stateMeta.narrative && stateMeta.narrative.success ? stateMeta.narrative : null;
 
-        const pillars = isSmartMoney
+        let pillars = isSmartMoney
             ? [
                 {
                     title: "Highest-Conviction Accumulation (Insiders & 13F Consensus)",
@@ -623,9 +657,27 @@ class CortexAutonomousBotEngine {
                 }
             ];
 
-        const executiveThesis = isSmartMoney
+        let executiveThesis = isSmartMoney
             ? `Daily 50-source institutional cross-asset scan for <strong>${topic.title}</strong> highlights disciplined rotation into cash-generative compounders, hard monetary/industrial commodities (gold, silver, copper, baseload energy), and short-duration sovereign liquidity while insiders trim stretched momentum multiples.`
             : `Systematic stateful monitoring for <strong>${topic.title}</strong> (${diffSummary || `Fingerprint #${stateMeta.contentHash || 'live'}`}) indicates accelerating institutional deployment alongside physical capacity bottlenecks, making verified data and disciplined risk guardrails essential.`;
+
+        if (narrative) {
+            const parsedThesis = narrative.parsed && narrative.parsed.thesis ? narrative.parsed.thesis : String(narrative.text || '').replace(/```[\s\S]*?```/g, '').slice(0, 900);
+            const viaLabel = narrative.via === 'local'
+                ? `Local model ${narrative.model || ''} · $0.00`
+                : `OpenRouter fallback · ${narrative.model || ''}`;
+            if (parsedThesis && parsedThesis.trim()) {
+                executiveThesis = `${this._esc(parsedThesis.trim())} <span style="display:block;margin-top:6px;font-size:0.75rem;color:#94a3b8;">${this._esc(viaLabel.trim())}</span>`;
+            }
+            if (narrative.parsed && Array.isArray(narrative.parsed.pillars) && narrative.parsed.pillars.length > 0) {
+                pillars = narrative.parsed.pillars.map((p) => ({
+                    title: this._esc(p.title),
+                    desc: this._esc(p.desc),
+                    metric: this._esc(p.metric),
+                    confidence: this._esc(p.confidence)
+                }));
+            }
+        }
 
         const markdown = `# Executive Intelligence Brief: ${topic.title}
 **Date:** ${dateStr} at ${timeStr}  

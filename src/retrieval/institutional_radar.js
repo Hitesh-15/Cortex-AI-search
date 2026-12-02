@@ -122,53 +122,9 @@ class CortexInstitutionalRadarEngine {
             ? `https://www.sec.gov/edgar/browse/?CIK=${cik}`
             : `https://www.sec.gov/edgar/searchedgar/companysearch`;
 
-        // Try live SEC data.sec.gov submissions JSON if CIK is known
-        if (cik) {
-            try {
-                const subUrl = `https://data.sec.gov/submissions/CIK${cik}.json`;
-                const res = await fetch(subUrl, { signal: AbortSignal.timeout(1000) });
-                if (res.ok) {
-                    const data = await res.json();
-                    const recent = data.filings?.recent;
-                    if (recent && Array.isArray(recent.form)) {
-                        const targetForms = new Set(['10-K', '10-Q', '8-K', '13F-HR', '4', 'SC 13D', 'SC 13G']);
-                        const filings = [];
-                        for (let i = 0; i < recent.form.length && filings.length < limit; i++) {
-                            const form = recent.form[i];
-                            if (targetForms.has(form)) {
-                                const accNo = (recent.accessionNumber?.[i] || '').replace(/-/g, '');
-                                const primaryDoc = recent.primaryDocument?.[i] || '';
-                                const cikTrimmed = String(parseInt(cik, 10));
-                                const docUrl = accNo && primaryDoc
-                                    ? `https://www.sec.gov/Archives/edgar/data/${cikTrimmed}/${accNo}/${primaryDoc}`
-                                    : edgarBrowseUrl;
-                                filings.push({
-                                    form,
-                                    filingDate: recent.filingDate?.[i] || 'Recent',
-                                    reportDate: recent.reportDate?.[i] || '',
-                                    description: recent.primaryDocDescription?.[i] || `${form} Regulatory Disclosure`,
-                                    url: docUrl
-                                });
-                            }
-                        }
-                        if (filings.length > 0) {
-                            return {
-                                entityName: data.name || entityName,
-                                ticker,
-                                cik,
-                                liveVerified: true,
-                                browseUrl: edgarBrowseUrl,
-                                filings
-                            };
-                        }
-                    }
-                }
-            } catch (e) {
-                // Browser CORS on data.sec.gov when custom User-Agent header is restricted -> provide direct verified filing index links
-            }
-        }
-
-        // Direct verified SEC EDGAR deep-link index fallback (100% valid clickable SEC URLs)
+        // data.sec.gov does not send Access-Control-Allow-Origin for browser apps, so a
+        // direct submissions fetch always fails in the console. Link to the official
+        // EDGAR browse index instead of issuing that blocked request.
         const queryParam = encodeURIComponent(ticker || raw);
         return {
             entityName,
@@ -279,12 +235,46 @@ class CortexInstitutionalRadarEngine {
             }
         ];
 
+        let narrative = null;
+        if (window.CortexLocalAI && window.CortexLocalAI.isEnabled() && typeof window.CortexLocalAI.summarizeStructured === 'function') {
+            const summarySources = liveSources.length
+                ? liveSources
+                : matrix.flatMap((row) => (row.trackedVia || []).map((link) => ({
+                    title: link.name,
+                    url: link.url,
+                    snippet: row.catalysts
+                })));
+            const extra = matrix.map((row) => `${row.assetClass}: ${row.signal}. ${row.catalysts}`).join('\n');
+            try {
+                const summary = await window.CortexLocalAI.summarizeStructured(
+                    'smart money radar summary',
+                    'Cross-asset institutional positioning',
+                    summarySources,
+                    extra
+                );
+                if (summary && summary.success) {
+                    const text = (summary.parsed && summary.parsed.thesis)
+                        ? summary.parsed.thesis
+                        : String(summary.text || '').replace(/```[\s\S]*?```/g, '').slice(0, 900);
+                    narrative = {
+                        text: text.trim(),
+                        via: summary.via,
+                        model: summary.model || '',
+                        attribution: summary.via === 'local'
+                            ? `Local model ${summary.model || ''} · $0.00`
+                            : `OpenRouter fallback · ${summary.model || ''}`
+                    };
+                }
+            } catch (e) {}
+        }
+
         return {
             generatedAt: new Date().toISOString(),
             totalTrackedSites: this.sources.length,
             dailySitesCount: this.getDailyTrackableSources().length,
             liveHeadlines: liveSources,
             allocationMatrix: matrix,
+            narrative,
             disclaimer: "Institutional flow & valuation synthesis for research purposes only — verify filings independently before allocating capital."
         };
     }

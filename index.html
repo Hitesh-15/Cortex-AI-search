@@ -49,7 +49,7 @@
     <!-- Font Awesome Icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <!-- Custom CSS -->
-    <link rel="stylesheet" href="styles.css?v=2026.11.18.01">
+    <link rel="stylesheet" href="styles.css?v=2026.12.02.03">
 </head>
 
 <body>
@@ -545,7 +545,7 @@
 
                         <!-- SIGNED OUT VIEW -->
                         <div id="firebaseSignedOutView">
-                            <p style="font-size: 0.76rem; color: #94a3b8; margin: 0 0 12px 0; line-height: 1.45;">Sign in once to sync your threads, API keys &amp; Discord webhook across Laptop, Android &amp; iOS.</p>
+                            <p style="font-size: 0.76rem; color: #94a3b8; margin: 0 0 12px 0; line-height: 1.45;">No API key and no Firebase project are included with this public page. Sign-in is optional and uses a Firebase web config you paste yourself. That web config is public by design; your Firestore rules must allow each user to read only their own data.</p>
                             <button type="button" class="btn-primary" onclick="CortexFirebaseSync.signInWithGoogle()" style="width: 100%; font-size: 0.86rem; padding: 10px 14px; margin-bottom: 10px;">
                                 <i class="fa-brands fa-google"></i> Sign in with Google
                             </button>
@@ -591,6 +591,7 @@
                         <details style="margin-top: 10px; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 8px;">
                             <summary style="cursor: pointer; font-size: 0.75rem; color: #38bdf8; font-weight: 600;">Configure Firebase Project (Paste Web Config)</summary>
                             <div style="margin-top: 8px;">
+                                <p style="font-size: 0.72rem; color: #94a3b8; margin: 0 0 6px 0;">Empty until you paste a config. It is stored only in this browser. Nothing here is a server or admin credential.</p>
                                 <textarea id="firebaseConfigInput" rows="4" placeholder='{"apiKey":"AIza...","authDomain":"your-app.firebaseapp.com","projectId":"your-app","appId":"1:..."}' style="width: 100%; box-sizing: border-box; padding: 8px; font-size: 0.74rem; font-family: monospace; border-radius: 6px; background: rgba(0,0,0,0.5); border: 1px solid rgba(255,255,255,0.14); color: #e2e8f0; margin-bottom: 6px;"></textarea>
                                 <div style="display: flex; gap: 8px; flex-wrap: wrap;">
                                     <button type="button" class="btn-primary" onclick="CortexFirebaseSync.saveConfigFromInput()" style="font-size: 0.74rem; padding: 5px 12px;">Save Firebase Config</button>
@@ -620,14 +621,14 @@
             </div>
 
             <!-- UNLOCKED SESSION VIEW (Shown when already authenticated) -->
-            <div id="authTabUnlockedView" class="auth-tab-pane" style="display: none;">
+            <div id="authTabUnlockedView" class="auth-tab-pane" style="display: none;" hidden>
                 <div style="text-align: center; padding: 15px 0;">
                     <div style="width: 56px; height: 56px; margin: 0 auto 12px auto; border-radius: 50%; background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.4); display: flex; align-items: center; justify-content: center; font-size: 1.5rem; color: #34d399;">
                         <i class="fa-solid fa-circle-check"></i>
                     </div>
                     <h4 style="color: #f8fafc; font-size: 1.08rem; margin-bottom: 6px;">Pro Frontier AI Gateway is Unlocked</h4>
                     <p style="color: #94a3b8; font-size: 0.84rem; max-width: 380px; margin: 0 auto 16px auto; line-height: 1.5;">
-                        Your device is authenticated. Claude Sonnet 5, Gemini 3.7 Flash, GPT-4o, and DeepSeek R1 are active.
+                        An API key is saved on this device. Frontier models run only for requests from this browser.
                     </p>
                     <div style="display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-bottom: 12px;">
                         <button type="button" class="btn-primary" onclick="switchAuthTab('cloudSync')" style="background: linear-gradient(135deg, #0284c7, #38bdf8); color: #fff; font-size: 0.86rem; padding: 10px 18px; font-weight: 600; border-radius: 8px; box-shadow: 0 4px 14px rgba(56, 189, 248, 0.3);">
@@ -718,10 +719,20 @@
                         </div>
                         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
                             <input type="text" id="localAiEndpointInput" class="text-input" placeholder="http://localhost:11434" value="http://localhost:11434" style="flex: 2; min-width: 180px; padding: 8px 10px; font-size: 0.82rem;">
-                            <input type="text" id="localAiModelInput" class="text-input" placeholder="qwen2.5:7b" value="qwen2.5:7b" style="flex: 1; min-width: 120px; padding: 8px 10px; font-size: 0.82rem;">
+                            <select id="localAiModelSelect" class="text-input" style="flex: 1; min-width: 140px; padding: 8px 10px; font-size: 0.82rem; background: rgba(0,0,0,0.4); color: #fff; border: 1px solid rgba(255,255,255,0.15); border-radius: 6px;">
+                                <option value="">Detect models first</option>
+                            </select>
                         </div>
-                        <div id="localAiStatusMessage" style="font-size: 0.75rem; color: #94a3b8; margin-top: 6px;">
-                            Optional: connect to a self-hosted model server on <code>localhost:11434</code>.
+                        <input type="text" id="localAiModelInput" class="text-input" placeholder="Or type a model id" value="" style="width: 100%; margin-top: 8px; padding: 8px 10px; font-size: 0.82rem;">
+                        <label style="display: flex; align-items: flex-start; gap: 8px; margin-top: 8px; font-size: 0.76rem; color: #cbd5e1; cursor: pointer;">
+                            <input type="checkbox" id="localAiAllowFallback" style="margin-top: 2px; cursor: pointer;">
+                            <span>Allow cloud gateway fallback if the local server is unreachable. Leave this off to keep chat, watchdog, and radar summaries on-device ($0.00).</span>
+                        </label>
+                        <div id="localAiStatusMessage" style="font-size: 0.75rem; color: #94a3b8; margin-top: 6px; line-height: 1.45;">
+                            Optional self-hosted local model server on <code>localhost:11434</code> or a <code>/v1</code> endpoint.
+                            Detect &amp; Test lists installed models and selects <code>gpt-oss:20b</code> when it is installed.
+                            A localhost connection only works on the computer running the server.
+                            That server must allow this site's origin in its browser access settings, or the browser will block the call.
                         </div>
                     </div>
                 </details>
@@ -999,10 +1010,14 @@
             <div style="padding-top: 4px; font-size: 0.88rem; line-height: 1.6; color: #cbd5e1;">
                 <div style="background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 8px; padding: 12px 16px; margin-bottom: 14px;">
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-                        <strong style="color: #38bdf8; font-size: 0.95rem;">📱 Version 7.0.0 (Active Release • Android/iOS PWA, Opt-In Firebase Sync &amp; Privacy v3.0)</strong>
+                        <strong style="color: #38bdf8; font-size: 0.95rem;">🔐 Version 7.2.0 (Device-Key Gate &amp; Private Local AI Routing)</strong>
                         <span style="font-size: 0.72rem; color: #34d399; background: rgba(52, 211, 153, 0.15); padding: 2px 8px; border-radius: 12px; font-weight: 600;">LATEST</span>
                     </div>
-                    <p style="margin: 0; font-size: 0.82rem; color: #cbd5e1;">Installable PWA (<code>sw.js</code>) for Android &amp; iOS + opt-in Google Firebase Auth &amp; Firestore per-thread sync (<code>users/{uid}/threads</code>). <strong>Privacy Model Update (v3.0):</strong> Cortex remains <strong>local-first by default</strong> (zero cloud storage or tracking cookies for guests); threads are stored in Firebase only if you explicitly sign in, with optional client-side AES-256-GCM encryption and 1-click <em>Wipe Cloud History</em>. Also includes Live Service Outage detection &amp; TV/novel homonym rejection (<code>v6.9.6</code>) and 15-minute clock TTL sync (<code>v6.9.5</code>).</p>
+                    <p style="margin: 0; font-size: 0.82rem; color: #cbd5e1;">The Pro unlocked panel appears only after this browser has a saved API key. No provider key or cloud project ships with the public page. Private Local AI connects to a self-hosted local model server on <code>localhost:11434</code> or a <code>/v1</code> endpoint. Detect &amp; Test lists installed models and prefers <code>gpt-oss:20b</code> when it is present. Chat, watchdog briefs, and radar summaries use that local model. The cloud gateway is used only if you allow fallback. Localhost answers only on the computer running the server, and that server must allow this site's origin.</p>
+                </div>
+                <div style="background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 8px; padding: 11px 15px; margin-bottom: 14px;">
+                    <strong style="color: #38bdf8; font-size: 0.90rem;">📱 Version 7.0.0 (Android/iOS PWA, Opt-In Firebase Sync &amp; Privacy v3.0)</strong>
+                    <p style="margin: 4px 0 0 0; font-size: 0.82rem; color: #cbd5e1;">Installable PWA (<code>sw.js</code>) for Android &amp; iOS + opt-in Google Firebase Auth &amp; Firestore per-thread sync (<code>users/{uid}/threads</code>). Cortex remains <strong>local-first by default</strong>. v7.1.0 adds one-login workspace sync for threads, keys, Discord, watchdog, and library, plus Sign Out &amp; Clean Device.</p>
                 </div>
                 <div style="background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 8px; padding: 11px 15px; margin-bottom: 14px;">
                     <strong style="color: #38bdf8; font-size: 0.90rem;">☀️ Version 6.9.4 (Evolved Daily Briefing, Quiet Footer &amp; Smart Money 50)</strong>
@@ -1093,14 +1108,15 @@
     <script src="src/verification/guardrails.js"></script>
     <script src="src/retrieval/retrieval_engine.js?v=2026.09.13.05"></script>
     <script src="src/core/agent_harness.js"></script>
-    <script src="src/core/local_ai_gateway.js"></script>
-    <script src="src/retrieval/institutional_radar.js"></script>
-    <script src="src/core/autonomous_bot.js"></script>
+    <script src="src/core/device_key.js?v=2026.12.02.03"></script>
+    <script src="src/core/local_ai_gateway.js?v=2026.12.02.03"></script>
+    <script src="src/retrieval/institutional_radar.js?v=2026.12.02.03"></script>
+    <script src="src/core/autonomous_bot.js?v=2026.12.02.03"></script>
     <script src="src/core/pwa_manager.js?v=2026.11.18.04"></script>
     <script src="src/core/firebase_config.js?v=2026.11.18.04"></script>
     <script src="src/core/firebase_sync.js?v=2026.11.18.04"></script>
     <!-- Application Script -->
-    <script src="app.js?v=2026.11.18.03"></script>
+    <script src="app.js?v=2026.12.02.03"></script>
 </body>
 
 </html>

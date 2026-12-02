@@ -2447,6 +2447,16 @@ option:active {
     margin-top: 2px;
 }
 
+/* Only the pane the controller marks open is visible. The unlocked claim
+   cannot appear unless this device has a real provider key. */
+.auth-tab-pane {
+    display: none;
+}
+
+#authTabUnlockedView:not(.device-key-open) {
+    display: none !important;
+}
+
 .auth-tabs-nav {
     display: flex;
     gap: 6px;
