@@ -2,6 +2,12 @@
 
 All notable changes, continuous architectural improvements, and daily/weekly feature updates to **Cortex** ([ai.ambulkar.com](https://ai.ambulkar.com)) are documented in this file.
 
+## 🔐 [v7.2.0] — 2026-12-02
+### **Device-Key Gate for the Pro Panel & Private Local AI Routing**
+1. **Pro unlocked panel requires a key on this device**: The "Pro Frontier AI Gateway is Unlocked" panel stays hidden until this browser has a saved provider key (`sk-` / `sk-or-`). Guests remain on the Free Tier. The public bundle does not ship an OpenRouter key, an admin credential, or a Firebase project config. The Firebase paste box stays empty and explains that web config keys are public by design and that Firestore rules must limit each user to their own data.
+2. **Private Local AI end to end (`localhost:11434`)**: Detect & Test confirms the connection and lists installed models. `gpt-oss:20b` is selected when it is installed and no other model was chosen. Chat, watchdog briefs, and Smart Money radar summaries use that local model at `$0.00`. OpenRouter is contacted only when "Allow OpenRouter fallback" is checked.
+3. **Browser access note**: A localhost server answers only on the computer running it. On that computer, set `OLLAMA_ORIGINS` to include the site origin (for production, `https://ai.ambulkar.com`) and restart the server. Browser calls are rejected until that origin is listed.
+
 ## ☁️ [v7.1.0] — 2026-11-18
 ### **Unified 1-Login Full Workspace Sync (Threads, API Keys, Discord Webhook, Watchdog & Library)**
 1. **Complete Workspace Profile Sync (`users/{uid}/profile/workspace`)**: Signing in to Google Firebase Cloud Sync now restores your **entire** workspace in one shot across laptops, tablets, Android, and iOS — including all search threads, OpenRouter/OpenAI/Claude API keys & encrypted Master Vault, Discord webhook URL, Autonomous Watchdog Bot watchlist, saved Research Library memos, and Local AI settings.

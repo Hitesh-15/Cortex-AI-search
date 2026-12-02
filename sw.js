@@ -1,10 +1,10 @@
 /**
- * Cortex PWA Service Worker (v7.0.0)
+ * Cortex PWA Service Worker (v7.2.0)
  * - Network-first for HTML/JS/CSS so GitHub Pages updates appear immediately when online
  * - Cache-first for static brand icons and manifest
  * - Strict bypass for all live search, market telemetry, and Firebase API requests
  */
-const CACHE_NAME = 'cortex-pwa-v7.1.2';
+const CACHE_NAME = 'cortex-pwa-v7.2.0';
 const APP_SHELL = [
     './',
     './index.html',

@@ -3896,30 +3896,44 @@ async function synthesizeAIResponse(query, sources, focusMode, effortLevel, effo
     let contentHTML = "";
     const activeAuthKey = (typeof CortexAuthVault !== "undefined" && CortexAuthVault.getActiveKey) ? CortexAuthVault.getActiveKey() : "";
     const orKey = activeAuthKey || appState.settings.apiKeys.openrouter || localStorage.getItem("ambu_key_openrouter") || "";
-    const localAiActive = Boolean(window.CortexLocalAI && window.CortexLocalAI.isEnabled());
-    const hasCustomKey = Boolean(apiKey || orKey || localAiActive);
+    const localGateway = window.CortexLocalAI;
+    const localAiActive = Boolean(localGateway && localGateway.isEnabled());
+    const allowCloudFallback = !localAiActive || (localGateway && localGateway.allowsOpenRouterFallback());
+    const hasCustomKey = Boolean((allowCloudFallback && (apiKey || orKey)) || localAiActive);
     let activeModelDisplay = formatSingleModelName(activeModel);
+    let localFailedClosed = false;
 
     if (localAiActive) {
-        const localRes = await window.CortexLocalAI.generateCompletion(query, sources, onStreamChunk);
+        const localRes = await localGateway.generateCompletion(query, sources, onStreamChunk);
         if (localRes && localRes.success && localRes.html) {
             contentHTML = localRes.html;
             activeModelDisplay = localRes.modelUsed;
             spendMetrics.costUSD = 0;
             spendMetrics.costFormatted = "$0.00000";
+            spendMetrics.totalTokens = 0;
+        } else if (!allowCloudFallback) {
+            localFailedClosed = true;
+            const reason = (localRes && localRes.error) ? localRes.error : "The local model did not respond.";
+            const neuralResponse = await callEmbeddedFreeNeuralEngine(query, sources, activeModel);
+            const extractive = (neuralResponse && neuralResponse.html) ? neuralResponse.html : generateLocalSynthesizedAnswer(query, sources, appState.activeFocusMode, effortLevel, activeModel);
+            contentHTML = `<div class="api-key-error-card" style="background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.35); padding: 12px 14px; border-radius: 8px; margin-bottom: 12px;"><h4 style="color: #fbbf24; margin: 0 0 6px 0; font-size: 0.9rem;"><i class="fa-solid fa-microchip"></i> Private local AI did not answer</h4><p style="color: #cbd5e1; font-size: 0.82rem; margin: 0;">${escapeHTML(reason)} OpenRouter was not called because fallback is off.</p></div>${extractive}`;
+            activeModelDisplay = "Cortex Neural Extractive Engine (local server unreachable)";
+            spendMetrics.costUSD = 0;
+            spendMetrics.costFormatted = "$0.00000";
+            spendMetrics.totalTokens = 0;
         }
     }
-    if (!contentHTML && provider === "openai" && apiKey) {
+    if (!contentHTML && allowCloudFallback && !localFailedClosed && provider === "openai" && apiKey) {
         contentHTML = await callOpenAIProvider(query, sources, activeModel, apiKey);
         activeModelDisplay = "OpenAI GPT-4o";
-    } else if (provider === "claude" && apiKey) {
+    } else if (!contentHTML && allowCloudFallback && !localFailedClosed && provider === "claude" && apiKey) {
         contentHTML = await callClaudeProvider(query, sources, activeModel, apiKey);
         activeModelDisplay = "Claude Sonnet 5";
-    } else if (orKey) {
+    } else if (!contentHTML && allowCloudFallback && !localFailedClosed && orKey) {
         const orResult = await callOpenRouterProvider(query, sources, activeModel, orKey, onStreamChunk);
         contentHTML = (orResult && orResult.html && orResult.html !== "undefined") ? orResult.html : generateLocalSynthesizedAnswer(query, sources, appState.activeFocusMode, effortLevel, activeModel);
         activeModelDisplay = (orResult && orResult.modelUsed && orResult.modelUsed !== "undefined") ? formatModelDisplayName(orResult.modelUsed) : formatSingleModelName(activeModel);
-    } else {
+    } else if (!contentHTML) {
         const neuralResponse = await callEmbeddedFreeNeuralEngine(query, sources, activeModel);
         contentHTML = (neuralResponse && neuralResponse.html && neuralResponse.html !== "undefined") ? neuralResponse.html : generateLocalSynthesizedAnswer(query, sources, appState.activeFocusMode, effortLevel, activeModel);
         activeModelDisplay = "Cortex Neural Extractive Engine (Free)";
@@ -8990,8 +9004,17 @@ function updateGatewayStatusBadge() {
     const orKey = (appState.settings?.apiKeys?.openrouter || localStorage.getItem("ambu_key_openrouter") || localStorage.getItem("openrouter_api_key") || "").trim();
     const openaiKey = (appState.settings?.apiKeys?.openai || localStorage.getItem("ambu_key_openai") || "").trim();
     const claudeKey = (appState.settings?.apiKeys?.claude || localStorage.getItem("ambu_key_claude") || "").trim();
+    const localOn = Boolean(window.CortexLocalAI && window.CortexLocalAI.isEnabled());
 
-    if (orKey) {
+    if (localOn) {
+        const lCfg = window.CortexLocalAI.getConfig();
+        const modelLabel = lCfg.model || "no model selected";
+        const fallbackLabel = lCfg.allowOpenRouterFallback ? "OpenRouter fallback on" : "OpenRouter fallback off";
+        badge.style.background = "rgba(16, 185, 129, 0.08)";
+        badge.style.borderColor = "rgba(16, 185, 129, 0.25)";
+        badge.innerHTML = `<span class="status-dot-pulse"></span> <span id="gatewayStatusText">Local AI · ${modelLabel}</span>`;
+        badge.title = `Private local server ${lCfg.endpoint || "localhost"} · ${fallbackLabel}`;
+    } else if (orKey) {
         badge.style.background = "rgba(16, 185, 129, 0.08)";
         badge.style.borderColor = "rgba(16, 185, 129, 0.25)";
         badge.innerHTML = `<span class="status-dot-pulse"></span> <span id="gatewayStatusText">OpenRouter Connected</span>`;
@@ -9069,6 +9092,14 @@ function setupSettingsModal() {
         });
     }
 
+    const localModelSelect = document.getElementById("localAiModelSelect");
+    const localModelInput = document.getElementById("localAiModelInput");
+    if (localModelSelect && localModelInput) {
+        localModelSelect.addEventListener("change", () => {
+            if (localModelSelect.value) localModelInput.value = localModelSelect.value;
+        });
+    }
+
     if (settingsForm) {
         settingsForm.addEventListener("submit", (e) => {
             e.preventDefault();
@@ -9112,9 +9143,12 @@ function openSettingsModal() {
         const lToggle = document.getElementById("localAiEnabledToggle");
         const lEndpoint = document.getElementById("localAiEndpointInput");
         const lModel = document.getElementById("localAiModelInput");
+        const lFallback = document.getElementById("localAiAllowFallback");
         if (lToggle) lToggle.checked = Boolean(lCfg.enabled);
         if (lEndpoint) lEndpoint.value = lCfg.endpoint || "http://localhost:11434";
-        if (lModel) lModel.value = lCfg.model || "qwen2.5:7b";
+        if (lModel) lModel.value = lCfg.model || "";
+        if (lFallback) lFallback.checked = Boolean(lCfg.allowOpenRouterFallback);
+        syncLocalModelSelect(lCfg.model || "");
     }
 
     if (modal) modal.classList.add("active");
@@ -9296,10 +9330,14 @@ function saveSettingsForm(e) {
         const lToggle = document.getElementById("localAiEnabledToggle");
         const lEndpoint = document.getElementById("localAiEndpointInput");
         const lModel = document.getElementById("localAiModelInput");
+        const lFallback = document.getElementById("localAiAllowFallback");
+        const lSelect = document.getElementById("localAiModelSelect");
+        const chosenModel = (lSelect && lSelect.value.trim()) || (lModel ? lModel.value.trim() : "");
         window.CortexLocalAI.saveConfig({
             enabled: Boolean(lToggle && lToggle.checked),
             endpoint: lEndpoint ? lEndpoint.value.trim() : "http://localhost:11434",
-            model: lModel ? lModel.value.trim() : "qwen2.5:7b"
+            model: chosenModel,
+            allowOpenRouterFallback: Boolean(lFallback && lFallback.checked)
         });
     }
 
@@ -9402,9 +9440,28 @@ var CortexAuthVault = {
         }
     },
 
-    // Retrieve active vault payload
+    // Retrieve active vault payload. A baked-in default vault is ignored so a
+    // public page can never ship an encrypted key that unlocks every visitor.
     getVaultPayload() {
-        return localStorage.getItem(this.STORAGE_KEY) || window.CORTEX_DEFAULT_VAULT || null;
+        return localStorage.getItem(this.STORAGE_KEY) || null;
+    },
+
+    deviceKeySources() {
+        return [
+            appState?.auth?.activeKey,
+            localStorage.getItem(this.REMEMBER_KEY),
+            sessionStorage.getItem(this.SESSION_KEY),
+            appState?.settings?.apiKeys?.openrouter,
+            localStorage.getItem("ambu_key_openrouter")
+        ];
+    },
+
+    hasConfiguredDeviceKey() {
+        if (window.CortexDeviceKey && typeof window.CortexDeviceKey.readConfiguredDeviceKey === "function") {
+            return Boolean(window.CortexDeviceKey.readConfiguredDeviceKey(this.deviceKeySources()));
+        }
+        const key = (appState?.settings?.apiKeys?.openrouter || localStorage.getItem("ambu_key_openrouter") || "").trim();
+        return key.startsWith("sk-") && key.length >= 20;
     },
 
     // Save/Update encrypted key vault
@@ -9478,26 +9535,24 @@ var CortexAuthVault = {
         localStorage.removeItem(this.REMEMBER_KEY);
         sessionStorage.removeItem(this.SESSION_KEY);
         localStorage.removeItem("cortex_is_authenticated");
+        localStorage.removeItem("ambu_key_openrouter");
+        localStorage.removeItem("openrouter_api_key");
 
         this.updateAuthUI();
         updateGatewayStatusBadge();
     },
 
-    // Return active decrypted key if authenticated
+    // Return the key stored on this device. Empty unless it looks like a real provider key.
     getActiveKey() {
-        if (appState?.auth?.isLoggedIn && appState.auth.activeKey) {
-            return appState.auth.activeKey;
+        if (window.CortexDeviceKey && typeof window.CortexDeviceKey.readConfiguredDeviceKey === "function") {
+            return window.CortexDeviceKey.readConfiguredDeviceKey(this.deviceKeySources());
         }
-        const remembered = localStorage.getItem(this.REMEMBER_KEY) || sessionStorage.getItem(this.SESSION_KEY);
-        if (remembered && remembered.trim().length > 15) {
-            return remembered.trim();
-        }
-        return appState?.settings?.apiKeys?.openrouter || localStorage.getItem("ambu_key_openrouter") || "";
+        const key = (appState?.settings?.apiKeys?.openrouter || localStorage.getItem("ambu_key_openrouter") || "").trim();
+        return (key.startsWith("sk-") && key.length >= 20) ? key : "";
     },
 
     isLoggedIn() {
-        const key = this.getActiveKey();
-        return Boolean(key && key.trim().length > 15);
+        return this.hasConfiguredDeviceKey();
     },
 
     // Restore persistent session or incoming cross-device sync hash on page load
@@ -9536,17 +9591,23 @@ var CortexAuthVault = {
             }
         }
 
-        // 2. Restore active remembered login if exists
-        const remembered = localStorage.getItem(this.REMEMBER_KEY) || sessionStorage.getItem(this.SESSION_KEY);
-        if (remembered && remembered.trim().length > 15) {
+        // 2. Restore a real device key only. A flag or short placeholder never unlocks the panel.
+        const remembered = this.getActiveKey();
+        if (remembered) {
             appState.auth = appState.auth || {};
             appState.auth.isLoggedIn = true;
-            appState.auth.activeKey = remembered.trim();
+            appState.auth.activeKey = remembered;
             if (appState.settings && appState.settings.apiKeys) {
-                appState.settings.apiKeys.openrouter = remembered.trim();
+                appState.settings.apiKeys.openrouter = remembered;
             }
+        } else {
+            appState.auth = appState.auth || {};
+            appState.auth.isLoggedIn = false;
+            appState.auth.activeKey = null;
+            localStorage.removeItem("cortex_is_authenticated");
         }
         this.updateAuthUI();
+        this.syncUnlockedPanel();
     },
 
     // Refresh UI elements across the interface
@@ -9596,13 +9657,27 @@ var CortexAuthVault = {
                 modalBanner.className = "auth-status-banner pro";
                 if (statusIcon) statusIcon.innerHTML = `<i class="fa-solid fa-circle-check text-emerald"></i>`;
                 statusTitle.textContent = "Pro Frontier AI Unlocked (Active)";
-                statusDesc.textContent = "All searches execute across Claude Sonnet 5, Gemini 3.7 Flash, GPT-4o, and DeepSeek R1.";
+                statusDesc.textContent = "This device has an API key saved. Frontier models run only for requests from this browser.";
             } else {
                 modalBanner.className = "auth-status-banner free";
                 if (statusIcon) statusIcon.innerHTML = `<i class="fa-solid fa-gift text-cyan"></i>`;
                 statusTitle.textContent = "Free Neural Tier Active ($0.00000)";
-                statusDesc.textContent = "Sign in with Google to sync threads, API keys & Discord webhook across devices, or add an OpenRouter key.";
+                statusDesc.textContent = "No API key is stored on this device. Add your own OpenRouter key, or use a private local model.";
             }
+        }
+        this.syncUnlockedPanel();
+    },
+
+    syncUnlockedPanel() {
+        const pane = document.getElementById("authTabUnlockedView");
+        if (!pane) return;
+        const allowed = this.hasConfiguredDeviceKey() && pane.classList.contains("device-key-open");
+        if (!this.hasConfiguredDeviceKey()) {
+            pane.classList.remove("device-key-open");
+            pane.style.display = "none";
+            pane.hidden = true;
+        } else if (!allowed) {
+            pane.hidden = true;
         }
     }
 };
@@ -10076,7 +10151,7 @@ function openAuthModal() {
     if (!modal) return;
     
     CortexAuthVault.updateAuthUI();
-    switchAuthTab("cloudSync");
+    switchAuthTab(CortexAuthVault.hasConfiguredDeviceKey() ? "unlocked" : "cloudSync");
     if (window.CortexFirebaseSync && window.CortexFirebaseSync.updateUI) {
         window.CortexFirebaseSync.updateUI();
     }
@@ -10098,6 +10173,9 @@ function closeAuthModal() {
 
 function switchAuthTab(tab) {
     hideAuthAlerts();
+    if (tab === "unlocked" && !(window.CortexAuthVault && CortexAuthVault.hasConfiguredDeviceKey())) {
+        tab = "cloudSync";
+    }
     const tabUnlock = document.getElementById("authTabUnlock");
     const tabSync = document.getElementById("authTabSync");
     const tabSetup = document.getElementById("authTabSetup");
@@ -10113,7 +10191,12 @@ function switchAuthTab(tab) {
     if (tabSync) tabSync.style.display = (tab === "sync") ? "block" : "none";
     if (tabSetup) tabSetup.style.display = (tab === "setup") ? "block" : "none";
     if (tabCloudSync) tabCloudSync.style.display = (tab === "cloudSync") ? "block" : "none";
-    if (tabUnlockedView) tabUnlockedView.style.display = (tab === "unlocked") ? "block" : "none";
+    if (tabUnlockedView) {
+        const showUnlocked = tab === "unlocked" && CortexAuthVault.hasConfiguredDeviceKey();
+        tabUnlockedView.classList.toggle("device-key-open", showUnlocked);
+        tabUnlockedView.hidden = !showUnlocked;
+        tabUnlockedView.style.display = showUnlocked ? "block" : "none";
+    }
 
     if (tabsNav) tabsNav.style.display = "none";
 
@@ -11798,6 +11881,36 @@ setTimeout(() => {
 // CORTEX v6.9.0 CONTROLLERS: LOCAL AI GATEWAY, STATEFUL MONITOR & SMART MONEY 50
 // ==========================================================================
 
+function syncLocalModelSelect(selected) {
+    const select = document.getElementById("localAiModelSelect");
+    const input = document.getElementById("localAiModelInput");
+    const value = (selected || (input ? input.value : "") || "").trim();
+    if (input && value) input.value = value;
+    if (!select) return value;
+    const hasOption = Array.from(select.options).some((opt) => opt.value === value);
+    if (value && hasOption) select.value = value;
+    return value;
+}
+
+function fillLocalModelChoices(models, current) {
+    const select = document.getElementById("localAiModelSelect");
+    const input = document.getElementById("localAiModelInput");
+    const list = Array.isArray(models) ? models.filter(Boolean) : [];
+    const chosen = window.CortexLocalAI
+        ? window.CortexLocalAI.chooseInstalledModel(list, current || (input ? input.value : ""))
+        : (list[0] || "");
+    if (select) {
+        if (list.length === 0) {
+            select.innerHTML = '<option value="">No models reported</option>';
+        } else {
+            select.innerHTML = list.map((m) => `<option value="${escapeHTML(m)}">${escapeHTML(m)}</option>`).join("");
+            select.value = list.includes(chosen) ? chosen : list[0];
+        }
+    }
+    if (input) input.value = chosen || "";
+    return chosen || "";
+}
+
 async function testLocalAiGatewayNow() {
     const statusEl = document.getElementById("localAiStatusMessage");
     const endpointEl = document.getElementById("localAiEndpointInput");
@@ -11817,14 +11930,18 @@ async function testLocalAiGatewayNow() {
     try {
         const res = await window.CortexLocalAI.detectModels(endpoint);
         if (res.reachable) {
-            if (res.models.length > 0 && modelEl && (!modelEl.value || modelEl.value === "qwen2.5:7b")) {
-                modelEl.value = res.models[0];
+            const chosen = fillLocalModelChoices(res.models, modelEl ? modelEl.value : "");
+            const where = res.localhostOnly ? " This localhost server answers only on the computer running it." : "";
+            if (res.models.length > 0) {
+                statusEl.innerHTML = '<span style="color: #34d399; font-weight: 600;"><i class="fa-solid fa-circle-check"></i> Connection confirmed (' + res.latencyMs + 'ms)</span> • ' + res.models.length + ' model' + (res.models.length === 1 ? '' : 's') + ' installed. Selected <code>' + escapeHTML(chosen) + '</code>.' + escapeHTML(where);
+            } else {
+                statusEl.innerHTML = '<span style="color: #fbbf24; font-weight: 600;"><i class="fa-solid fa-circle-check"></i> Connection confirmed</span>, but no models are installed. On that computer run <code>ollama pull gpt-oss:20b</code>, then Detect &amp; Test again.' + escapeHTML(where);
             }
-            const modelList = res.models.length > 0 ? res.models.slice(0, 5).join(", ") : "Connected (enter model ID manually)";
-            statusEl.innerHTML = '<span style="color: #34d399; font-weight: 600;"><i class="fa-solid fa-circle-check"></i> Connected (' + res.latencyMs + 'ms)</span> • Models: <code>' + escapeHTML(modelList) + '</code>';
         } else {
-            statusEl.innerHTML = '<span style="color: #fbbf24;"><i class="fa-solid fa-circle-exclamation"></i> No active daemon detected on <code>' + escapeHTML(endpoint) + '</code>. Start your local server with browser CORS enabled, then click Save Settings.</span>';
+            statusEl.innerHTML = '<span style="color: #fbbf24;"><i class="fa-solid fa-circle-exclamation"></i> ' + escapeHTML(res.hint || "Local server unreachable.") + '</span>';
         }
+    } catch (err) {
+        statusEl.innerHTML = '<span style="color: #fbbf24;"><i class="fa-solid fa-circle-exclamation"></i> ' + escapeHTML(err.message || "Local server unreachable.") + '</span>';
     } finally {
         if (btn) {
             btn.disabled = false;
@@ -11833,6 +11950,7 @@ async function testLocalAiGatewayNow() {
     }
 }
 window.testLocalAiGatewayNow = testLocalAiGatewayNow;
+window.fillLocalModelChoices = fillLocalModelChoices;
 
 function toggleBotDedupeMemory(checked) {
     if (window.CortexAutonomousBot) {
@@ -11944,6 +12062,10 @@ async function runLiveSmartMoneyRadarUI() {
         const badgeColor = (dir) => dir === "buy" ? "#34d399" : (dir === "sell_trim" ? "#f87171" : "#fbbf24");
         const badgeBg = (dir) => dir === "buy" ? "rgba(16,185,129,0.14)" : (dir === "sell_trim" ? "rgba(239,68,68,0.14)" : "rgba(245,158,11,0.14)");
 
+        const narrativeBlock = (radar.narrative && radar.narrative.text)
+            ? `<div style="background: rgba(16,185,129,0.08); border: 1px solid rgba(16,185,129,0.28); border-radius: 10px; padding: 12px 14px; margin-bottom: 14px;"><div style="font-size: 0.84rem; color: #e2e8f0; line-height: 1.55;">${escapeHTML(radar.narrative.text)}</div><div style="font-size: 0.72rem; color: #94a3b8; margin-top: 6px;">${escapeHTML(radar.narrative.attribution || '')}</div></div>`
+            : '';
+
         out.innerHTML = `
             <div style="background: rgba(15, 23, 42, 0.92); border: 1px solid rgba(56, 189, 248, 0.32); border-radius: 14px; padding: 18px 22px; box-shadow: 0 10px 30px rgba(0,0,0,0.35);">
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 10px;">
@@ -11953,6 +12075,7 @@ async function runLiveSmartMoneyRadarUI() {
                         <button type="button" class="btn-topic-action" onclick="document.getElementById('smartMoneyDynamicOutput').innerHTML=''" title="Collapse panel">Collapse &times;</button>
                     </div>
                 </div>
+                ${narrativeBlock}
                 <div style="display: flex; flex-direction: column; gap: 12px;">
                     ${radar.allocationMatrix.map(row => `
                         <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 13px 16px;">

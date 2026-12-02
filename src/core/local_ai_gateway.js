@@ -1,13 +1,19 @@
 /**
  * Cortex Private Local AI Runtime Gateway
- * Zero-cost ($0.00), 100% private client-to-localhost inference connector.
- * Supports standard localhost:11434 (/api/tags, /api/chat, /v1/chat/completions)
- * and any OpenAI-compatible local model server (e.g., localhost:1234/v1).
+ * Zero-cost ($0.00) client-to-localhost inference.
+ * Default target is Ollama at http://localhost:11434 (/api/tags, /api/chat),
+ * with a fallback probe of OpenAI-compatible /v1/models and /v1/chat/completions.
+ *
+ * A localhost server answers only on the computer where it is running.
+ * Browser calls are rejected until that process allows this site's origin
+ * (Ollama: OLLAMA_ORIGINS=<origin> ollama serve).
  */
 
 class CortexLocalAIGatewayEngine {
     constructor() {
         this.STORAGE_KEY = 'cortex_local_ai_config';
+        this.PREFERRED_MODEL = 'gpt-oss:20b';
+        this.LEGACY_DEFAULT_MODEL = 'qwen2.5:7b';
         this.config = this.loadConfig();
     }
 
@@ -15,7 +21,8 @@ class CortexLocalAIGatewayEngine {
         const defaults = {
             enabled: false,
             endpoint: 'http://localhost:11434',
-            model: 'qwen2.5:7b'
+            model: '',
+            allowOpenRouterFallback: false
         };
         try {
             const raw = localStorage.getItem(this.STORAGE_KEY);
@@ -23,8 +30,9 @@ class CortexLocalAIGatewayEngine {
                 const parsed = JSON.parse(raw);
                 return {
                     enabled: Boolean(parsed.enabled),
-                    endpoint: (parsed.endpoint || defaults.endpoint).replace(/\/+$/, ''),
-                    model: (parsed.model || defaults.model).trim()
+                    endpoint: String(parsed.endpoint || defaults.endpoint).replace(/\/+$/, ''),
+                    model: String(parsed.model || '').trim(),
+                    allowOpenRouterFallback: Boolean(parsed.allowOpenRouterFallback)
                 };
             }
         } catch (e) {
@@ -38,9 +46,10 @@ class CortexLocalAIGatewayEngine {
             ...this.config,
             ...partial
         };
-        this.config.endpoint = (this.config.endpoint || 'http://localhost:11434').trim().replace(/\/+$/, '');
-        this.config.model = (this.config.model || 'qwen2.5:7b').trim();
+        this.config.endpoint = String(this.config.endpoint || 'http://localhost:11434').trim().replace(/\/+$/, '');
+        this.config.model = String(this.config.model || '').trim();
         this.config.enabled = Boolean(this.config.enabled);
+        this.config.allowOpenRouterFallback = Boolean(this.config.allowOpenRouterFallback);
 
         try {
             localStorage.setItem(this.STORAGE_KEY, JSON.stringify(this.config));
@@ -62,59 +71,139 @@ class CortexLocalAIGatewayEngine {
         return Boolean(this.config.enabled && this.config.endpoint);
     }
 
+    allowsOpenRouterFallback() {
+        return Boolean(this.config.enabled && this.config.allowOpenRouterFallback);
+    }
+
     /**
-     * Probes the local inference server for reachable endpoints and installed models.
+     * Prefer an explicit installed choice. If the saved value is empty or the
+     * old placeholder and gpt-oss:20b is installed, use that model.
+     */
+    chooseInstalledModel(models, current) {
+        const list = (Array.isArray(models) ? models : [])
+            .map((m) => String(m || '').trim())
+            .filter(Boolean);
+        const currentClean = String(current || '').trim();
+        const preferred = list.find((m) => m === this.PREFERRED_MODEL || m.startsWith(this.PREFERRED_MODEL));
+        const currentInstalled = currentClean && list.some((m) => m === currentClean);
+        const isLegacyPlaceholder = !currentClean || currentClean === this.LEGACY_DEFAULT_MODEL;
+
+        if (currentInstalled && !(isLegacyPlaceholder && preferred)) {
+            return currentClean;
+        }
+        if (preferred) return preferred;
+        if (currentInstalled) return currentClean;
+        if (list.length) return list[0];
+        return currentClean;
+    }
+
+    isLoopbackEndpoint(endpoint) {
+        return /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?::|\/|$)/i.test(String(endpoint || ''));
+    }
+
+    siteOrigin() {
+        try {
+            if (typeof location !== 'undefined' && location.origin) return location.origin;
+        } catch (e) {}
+        return 'https://ai.ambulkar.com';
+    }
+
+    abortAfter(ms) {
+        if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+            try {
+                return AbortSignal.timeout(ms);
+            } catch (e) {}
+        }
+        const controller = new AbortController();
+        setTimeout(() => controller.abort(), ms);
+        return controller.signal;
+    }
+
+    failureHint(err, endpoint) {
+        const target = endpoint || this.config.endpoint || 'http://localhost:11434';
+        const origin = this.siteOrigin();
+        const parts = [`Could not reach ${target}.`];
+        if (this.isLoopbackEndpoint(target)) {
+            parts.push('A localhost connection only works on the computer running the local AI server. A phone or another laptop cannot use that server.');
+            parts.push(`On that computer, allow this site and restart the server: OLLAMA_ORIGINS=${origin} ollama serve`);
+            parts.push('The server rejects browser calls until OLLAMA_ORIGINS includes this site origin. Separate extra origins with commas.');
+        } else {
+            parts.push(`Allow this site origin (${origin}) in the server CORS settings, then try Detect & Test again.`);
+        }
+        const message = err && err.message ? String(err.message) : '';
+        if (message && !/abort/i.test(message)) {
+            parts.push(`Browser reported: ${message}`);
+        }
+        return parts.join(' ');
+    }
+
+    async readJsonResponse(res) {
+        try {
+            return await res.json();
+        } catch (e) {
+            return null;
+        }
+    }
+
+    /**
+     * Probes the local inference server and lists installed models.
      */
     async detectModels(customEndpoint = null) {
-        const base = (customEndpoint || this.config.endpoint || 'http://localhost:11434').trim().replace(/\/+$/, '');
+        const base = String(customEndpoint || this.config.endpoint || 'http://localhost:11434').trim().replace(/\/+$/, '');
         const cleanBase = base.replace(/\/v1$/, '');
-        const start = performance.now();
+        const start = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+        const elapsed = () => Math.round(((typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now()) - start);
+        let lastError = null;
 
-        // 1. Try native /api/tags endpoint (localhost:11434 style)
         try {
             const res = await fetch(`${cleanBase}/api/tags`, {
                 method: 'GET',
-                signal: AbortSignal.timeout(1800)
+                signal: this.abortAfter(6000)
             });
             if (res.ok) {
-                const data = await res.json();
-                const models = Array.isArray(data.models)
-                    ? data.models.map(m => m.name || m.model).filter(Boolean)
+                const data = await this.readJsonResponse(res);
+                const models = Array.isArray(data && data.models)
+                    ? data.models.map((m) => m.name || m.model).filter(Boolean)
                     : [];
                 return {
                     reachable: true,
                     protocol: 'native-local',
                     endpoint: cleanBase,
                     models,
-                    latencyMs: Math.round(performance.now() - start)
+                    suggestedModel: this.chooseInstalledModel(models, this.config.model),
+                    latencyMs: elapsed(),
+                    localhostOnly: this.isLoopbackEndpoint(cleanBase)
                 };
             }
+            lastError = new Error(`Local server responded HTTP ${res.status} on /api/tags`);
         } catch (e) {
-            // Fall through to OpenAI-compatible /v1/models check
+            lastError = e;
         }
 
-        // 2. Try OpenAI-compatible /v1/models endpoint
         try {
             const v1Url = base.endsWith('/v1') ? `${base}/models` : `${base}/v1/models`;
             const res = await fetch(v1Url, {
                 method: 'GET',
-                signal: AbortSignal.timeout(1800)
+                signal: this.abortAfter(6000)
             });
             if (res.ok) {
-                const data = await res.json();
-                const models = Array.isArray(data.data)
-                    ? data.data.map(m => m.id).filter(Boolean)
+                const data = await this.readJsonResponse(res);
+                const models = Array.isArray(data && data.data)
+                    ? data.data.map((m) => m.id).filter(Boolean)
                     : [];
                 return {
                     reachable: true,
                     protocol: 'openai-compatible',
                     endpoint: base,
                     models,
-                    latencyMs: Math.round(performance.now() - start)
+                    suggestedModel: this.chooseInstalledModel(models, this.config.model),
+                    latencyMs: elapsed(),
+                    localhostOnly: this.isLoopbackEndpoint(base)
                 };
             }
+            lastError = new Error(`Local server responded HTTP ${res.status} on /v1/models`);
         } catch (e) {
-            // Unreachable or CORS disabled on local daemon
+            lastError = e;
         }
 
         return {
@@ -122,17 +211,259 @@ class CortexLocalAIGatewayEngine {
             protocol: 'offline',
             endpoint: base,
             models: [],
-            latencyMs: Math.round(performance.now() - start),
-            hint: 'Ensure your local AI server is running with CORS allowed for browser origins.'
+            suggestedModel: '',
+            latencyMs: elapsed(),
+            localhostOnly: this.isLoopbackEndpoint(base),
+            hint: this.failureHint(lastError, base)
+        };
+    }
+
+    async postJson(url, body, timeoutMs) {
+        const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+            signal: this.abortAfter(timeoutMs)
+        });
+        const data = await this.readJsonResponse(res);
+        return { res, data };
+    }
+
+    extractNativeText(data) {
+        if (!data) return '';
+        if (data.message && typeof data.message.content === 'string') return data.message.content;
+        if (typeof data.response === 'string') return data.response;
+        return '';
+    }
+
+    extractOpenAIText(data) {
+        if (!data) return '';
+        const choice = data.choices && data.choices[0];
+        if (!choice) return '';
+        if (choice.message && typeof choice.message.content === 'string') return choice.message.content;
+        if (typeof choice.text === 'string') return choice.text;
+        return '';
+    }
+
+    /**
+     * Sends a chat completion to the configured local server. Does not call OpenRouter.
+     */
+    async completeRaw(systemPrompt, userPrompt) {
+        const base = String(this.config.endpoint || 'http://localhost:11434').trim().replace(/\/+$/, '');
+        const model = String(this.config.model || '').trim();
+        if (!model) {
+            return {
+                success: false,
+                text: '',
+                modelUsed: '',
+                error: 'Choose a local model first. Click Detect & Test, then save. gpt-oss:20b is selected automatically when it is installed.'
+            };
+        }
+
+        const messages = [
+            { role: 'system', content: systemPrompt || '' },
+            { role: 'user', content: userPrompt || '' }
+        ];
+        const preferOpenAI = /\/v1$/i.test(base);
+        const attempts = preferOpenAI
+            ? ['openai', 'native']
+            : ['native', 'openai'];
+        let lastError = null;
+
+        for (const kind of attempts) {
+            try {
+                if (kind === 'native') {
+                    const cleanBase = base.replace(/\/v1$/, '');
+                    const { res, data } = await this.postJson(`${cleanBase}/api/chat`, {
+                        model,
+                        stream: false,
+                        messages
+                    }, 120000);
+                    const text = this.extractNativeText(data);
+                    if (res.ok && text && text.trim()) {
+                        return { success: true, text, modelUsed: model, error: '' };
+                    }
+                    if (!res.ok) {
+                        const detail = (data && (data.error || data.message)) || `HTTP ${res.status}`;
+                        lastError = new Error(typeof detail === 'string' ? detail : JSON.stringify(detail));
+                    }
+                } else {
+                    const v1ChatUrl = base.endsWith('/v1') ? `${base}/chat/completions` : `${base}/v1/chat/completions`;
+                    const { res, data } = await this.postJson(v1ChatUrl, {
+                        model,
+                        temperature: 0.2,
+                        max_tokens: 1400,
+                        stream: false,
+                        messages
+                    }, 120000);
+                    const text = this.extractOpenAIText(data);
+                    if (res.ok && text && text.trim()) {
+                        return { success: true, text, modelUsed: model, error: '' };
+                    }
+                    if (!res.ok) {
+                        const detail = (data && data.error && (data.error.message || data.error)) || `HTTP ${res.status}`;
+                        lastError = new Error(typeof detail === 'string' ? detail : JSON.stringify(detail));
+                    }
+                }
+            } catch (err) {
+                lastError = err;
+            }
+        }
+
+        return {
+            success: false,
+            text: '',
+            modelUsed: model,
+            error: this.failureHint(lastError, base)
+        };
+    }
+
+    readDeviceOpenRouterKey() {
+        try {
+            if (window.CortexDeviceKey && window.CortexAuthVault && typeof window.CortexAuthVault.getActiveKey === 'function') {
+                return window.CortexAuthVault.getActiveKey();
+            }
+        } catch (e) {}
+        try {
+            return (localStorage.getItem('ambu_key_openrouter') || '').trim();
+        } catch (e) {
+            return '';
+        }
+    }
+
+    async openRouterComplete(systemPrompt, userPrompt) {
+        const key = this.readDeviceOpenRouterKey();
+        const valid = window.CortexDeviceKey
+            ? window.CortexDeviceKey.looksLikeProviderKey(key)
+            : (typeof key === 'string' && key.startsWith('sk-') && key.length >= 20);
+        if (!valid) {
+            return { success: false, text: '', modelUsed: '', error: 'OpenRouter fallback is allowed, but this device has no API key saved.' };
+        }
+        try {
+            const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+                method: 'POST',
+                headers: {
+                    'Authorization': `Bearer ${key}`,
+                    'Content-Type': 'application/json',
+                    'HTTP-Referer': this.siteOrigin(),
+                    'X-Title': 'Cortex Market Research Desk'
+                },
+                body: JSON.stringify({
+                    model: 'openrouter/auto',
+                    max_tokens: 1200,
+                    temperature: 0.2,
+                    messages: [
+                        { role: 'system', content: systemPrompt || '' },
+                        { role: 'user', content: userPrompt || '' }
+                    ]
+                }),
+                signal: this.abortAfter(45000)
+            });
+            const data = await this.readJsonResponse(res);
+            const text = this.extractOpenAIText(data);
+            if (res.ok && text && text.trim()) {
+                return { success: true, text, modelUsed: (data && data.model) || 'openrouter/auto', error: '' };
+            }
+            const detail = (data && data.error && (data.error.message || data.error)) || `HTTP ${res.status}`;
+            return { success: false, text: '', modelUsed: '', error: typeof detail === 'string' ? detail : 'OpenRouter request failed' };
+        } catch (err) {
+            return { success: false, text: '', modelUsed: '', error: err.message || 'OpenRouter request failed' };
+        }
+    }
+
+    parseBriefJson(text) {
+        if (!text) return null;
+        const trimmed = String(text).trim();
+        const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+        const candidate = fenced ? fenced[1] : trimmed;
+        const start = candidate.indexOf('{');
+        const end = candidate.lastIndexOf('}');
+        if (start < 0 || end <= start) return null;
+        try {
+            const obj = JSON.parse(candidate.slice(start, end + 1));
+            if (!obj || typeof obj.thesis !== 'string' || !obj.thesis.trim()) return null;
+            const pillars = Array.isArray(obj.pillars)
+                ? obj.pillars.slice(0, 4).map((p) => ({
+                    title: String((p && (p.title || p.name)) || 'Finding').slice(0, 160),
+                    desc: String((p && (p.desc || p.description || p.finding)) || '').slice(0, 700),
+                    metric: String((p && (p.metric || p.benchmark)) || 'Source-grounded').slice(0, 80),
+                    confidence: String((p && (p.confidence || p.tag)) || 'Local inference').slice(0, 80)
+                })).filter((p) => p.desc.trim())
+                : [];
+            return { thesis: obj.thesis.trim().slice(0, 1200), pillars };
+        } catch (e) {
+            return null;
+        }
+    }
+
+    /**
+     * Watchdog and radar summaries. Uses the local model, then OpenRouter only
+     * when the user has allowed that fallback.
+     */
+    async summarizeStructured(kind, subject, sources, extraText) {
+        const system = [
+            'You are Cortex (ai.ambulkar.com), a precise research desk.',
+            'Reply with JSON only: {"thesis":"one or two sentences","pillars":[{"title":"","desc":"","metric":"","confidence":""}]}.',
+            'Use only the supplied sources. Do not invent prices, percentages, or filings that are not in the sources.',
+            'If a number is absent, describe the direction without a fabricated figure.'
+        ].join(' ');
+        const sourceBlock = (sources || []).slice(0, 8).map((s, i) => {
+            const title = (s && (s.title || s.name)) || 'Source';
+            const snippet = (s && (s.snippet || s.desc || s.catalysts)) || '';
+            const url = (s && s.url) || '';
+            return `[${i + 1}] ${title} — ${snippet} (${url})`;
+        }).join('\n');
+        const user = `Task: ${kind}\nSubject: ${subject || ''}\n${extraText || ''}\nSources:\n${sourceBlock}`;
+
+        const local = await this.completeRaw(system, user);
+        if (local.success) {
+            return {
+                success: true,
+                via: 'local',
+                model: local.modelUsed,
+                text: local.text,
+                parsed: this.parseBriefJson(local.text),
+                error: ''
+            };
+        }
+        if (!this.allowsOpenRouterFallback()) {
+            return {
+                success: false,
+                via: 'none',
+                model: local.modelUsed,
+                text: '',
+                parsed: null,
+                error: local.error,
+                fallbackBlocked: true
+            };
+        }
+        const remote = await this.openRouterComplete(system, user);
+        if (remote.success) {
+            return {
+                success: true,
+                via: 'openrouter',
+                model: remote.modelUsed,
+                text: remote.text,
+                parsed: this.parseBriefJson(remote.text),
+                error: ''
+            };
+        }
+        return {
+            success: false,
+            via: 'none',
+            model: '',
+            text: '',
+            parsed: null,
+            error: remote.error || local.error,
+            fallbackBlocked: false
         };
     }
 
     /**
-     * Generates a 4-part grounded Cortex response using the configured local model at $0.00 cost.
+     * Chat completion for the research desk. Local only; the caller decides fallback.
      */
     async generateCompletion(query, sources = [], onStreamChunk = null) {
-        const base = (this.config.endpoint || 'http://localhost:11434').trim().replace(/\/+$/, '');
-        const model = this.config.model || 'qwen2.5:7b';
+        const model = this.config.model || '';
         const sourceContext = (sources || [])
             .slice(0, 10)
             .map((s, idx) => `[${s.num || idx + 1}] ${s.title}: ${s.snippet || ''}`)
@@ -153,84 +484,30 @@ class CortexLocalAIGatewayEngine {
             '2. Structured subheading (### ...) with bullet points starting with bold concepts (* **Concept:** Explanation [1]).',
             '3. Context & Implications narrative paragraph.',
             '4. Distinct architectural or strategic takeaway in <div class="cortex-takeaway-card"><div class="cortex-takeaway-label"><i class="fa-solid fa-lightbulb text-amber"></i> Key Takeaway</div><p class="cortex-takeaway-text">...</p></div> (omit for simple factual/math lookups).',
-            'Zero meta-commentary or disclaimers.'
+            'Zero meta-commentary or disclaimers. Use only the supplied sources.'
         ].filter(Boolean).join('\n');
 
         const userPrompt = `Query: "${query}"\n\nVerified Sources${crawlStamp}:\n${sourceContext}`;
-        const v1ChatUrl = base.endsWith('/v1') ? `${base}/chat/completions` : `${base}/v1/chat/completions`;
-
-        try {
-            const res = await fetch(v1ChatUrl, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    model,
-                    temperature: 0.2,
-                    max_tokens: 1400,
-                    stream: false,
-                    messages: [
-                        { role: 'system', content: systemPrompt },
-                        { role: 'user', content: userPrompt }
-                    ]
-                }),
-                signal: AbortSignal.timeout(25000)
-            });
-
-            if (res.ok) {
-                const data = await res.json();
-                const rawText = data.choices?.[0]?.message?.content || '';
-                if (rawText && rawText.trim().length > 20) {
-                    if (typeof onStreamChunk === 'function') onStreamChunk(rawText);
-                    const formatted = typeof formatAIResponseHTML === 'function' ? formatAIResponseHTML(rawText) : rawText;
-                    return {
-                        success: true,
-                        html: formatted,
-                        modelUsed: `Local Runtime (${model})`,
-                        costUSD: 0
-                    };
-                }
-            }
-        } catch (err) {
-            // Try native /api/chat fallback
-            try {
-                const cleanBase = base.replace(/\/v1$/, '');
-                const resNative = await fetch(`${cleanBase}/api/chat`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        model,
-                        stream: false,
-                        messages: [
-                            { role: 'system', content: systemPrompt },
-                            { role: 'user', content: userPrompt }
-                        ]
-                    }),
-                    signal: AbortSignal.timeout(25000)
-                });
-                if (resNative.ok) {
-                    const dataNative = await resNative.json();
-                    const rawText = dataNative.message?.content || '';
-                    if (rawText && rawText.trim().length > 20) {
-                        if (typeof onStreamChunk === 'function') onStreamChunk(rawText);
-                        const formatted = typeof formatAIResponseHTML === 'function' ? formatAIResponseHTML(rawText) : rawText;
-                        return {
-                            success: true,
-                            html: formatted,
-                            modelUsed: `Local Runtime (${model})`,
-                            costUSD: 0
-                        };
-                    }
-                }
-            } catch (innerErr) {
-                console.warn('[CortexLocalAI] Local inference server unreachable, falling back:', innerErr.message);
-            }
+        const local = await this.completeRaw(systemPrompt, userPrompt);
+        if (local.success && local.text && local.text.trim().length > 20) {
+            if (typeof onStreamChunk === 'function') onStreamChunk(local.text);
+            const formatted = typeof formatAIResponseHTML === 'function' ? formatAIResponseHTML(local.text) : local.text;
+            return {
+                success: true,
+                html: formatted,
+                text: local.text,
+                modelUsed: `Local Runtime (${local.modelUsed || model})`,
+                costUSD: 0,
+                error: ''
+            };
         }
-
         return {
             success: false,
             html: '',
+            text: '',
             modelUsed: model,
-            costUSD: 0
+            costUSD: 0,
+            error: local.error || 'Local model returned an empty answer.'
         };
     }
 }
@@ -247,7 +524,8 @@ if (window.CortexTools) {
                 action: { type: 'string', enum: ['status', 'detect_models', 'configure'] },
                 endpoint: { type: 'string' },
                 model: { type: 'string' },
-                enabled: { type: 'boolean' }
+                enabled: { type: 'boolean' },
+                allowOpenRouterFallback: { type: 'boolean' }
             },
             required: ['action']
         },
@@ -264,6 +542,7 @@ if (window.CortexTools) {
                 if (typeof params.endpoint === 'string') next.endpoint = params.endpoint;
                 if (typeof params.model === 'string') next.model = params.model;
                 if (typeof params.enabled === 'boolean') next.enabled = params.enabled;
+                if (typeof params.allowOpenRouterFallback === 'boolean') next.allowOpenRouterFallback = params.allowOpenRouterFallback;
                 return gateway.saveConfig(next);
             }
             return { error: 'Unsupported action' };
