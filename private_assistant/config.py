@@ -1,0 +1,132 @@
+"""Environment and per-install configuration loader for Cortex Private Assistant."""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def load_dotenv(env_path: Path | str | None = None, override: bool = False) -> dict[str, str]:
+    """Parse a .env file into os.environ without external dependencies."""
+    target = Path(env_path) if env_path else (REPO_ROOT / ".env")
+    loaded: dict[str, str] = {}
+    if not target.exists():
+        return loaded
+
+    for raw_line in target.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, val = line.split("=", 1)
+        key = key.strip()
+        val = val.strip()
+        if (val.startswith('"') and val.endswith('"')) or (val.startswith("'") and val.endswith("'")):
+            val = val[1:-1]
+        if key:
+            loaded[key] = val
+            if override or key not in os.environ:
+                os.environ[key] = val
+    return loaded
+
+
+def _expand_path(raw: str, base_dir: Path | None = None) -> Path:
+    expanded = os.path.expanduser(raw)
+    p = Path(expanded)
+    if not p.is_absolute():
+        p = (base_dir or REPO_ROOT) / p
+    return p
+
+
+@dataclass
+class AppConfig:
+    """Runtime settings sourced from environment and per-install settings file."""
+
+    host: str = "127.0.0.1"
+    port: int = 8080
+    tailscale_base_url: str = "http://127.0.0.1:8080"
+    db_path: Path = field(default_factory=lambda: REPO_ROOT / "data" / "cortex_private.db")
+    install_settings_path: Path = field(default_factory=lambda: REPO_ROOT / "data" / "install_settings.json")
+    ollama_base_url: str = "http://localhost:11434"
+    ollama_default_model: str = "gpt-oss:20b"
+    ollama_embed_model: str = "nomic-embed-text"
+    token_encryption_key: str = ""
+    firebase_project_id: str = ""
+    admin_email: str = ""
+    gmail_client_id: str = ""
+    gmail_client_secret: str = ""
+    gmail_redirect_uri: str = "http://127.0.0.1:8080/api/gmail/callback"
+    gmail_sync_interval_minutes: int = 15
+    discord_webhook_url: str = ""
+    openrouter_api_key: str = ""
+    openrouter_default_model: str = "google/gemini-2.0-flash-lite-001"
+    openrouter_monthly_budget_usd: float = 10.0
+    vault_dir: Path = field(default_factory=lambda: Path.home() / "Documents" / "Cortex-Vault")
+    advisor_scan_interval_minutes: int = 60
+    allow_unsafe_bind: bool = False
+    allow_lan: bool = False
+
+    @classmethod
+    def from_env(cls, env_path: Path | str | None = None) -> "AppConfig":
+        load_dotenv(env_path)
+        host = os.environ.get("CORTEX_HOST", "127.0.0.1").strip() or "127.0.0.1"
+        port = int(os.environ.get("CORTEX_PORT", "8080") or "8080")
+        default_base = f"http://{host}:{port}"
+        db_path = _expand_path(os.environ.get("CORTEX_DB_PATH", "data/cortex_private.db"))
+        settings_path = _expand_path(os.environ.get("CORTEX_INSTALL_SETTINGS_PATH", str(db_path.parent / "install_settings.json")))
+        cfg = cls(
+            host=host,
+            port=port,
+            tailscale_base_url=(os.environ.get("CORTEX_TAILSCALE_BASE_URL", default_base).strip() or default_base).rstrip("/"),
+            db_path=db_path,
+            install_settings_path=settings_path,
+            ollama_base_url=os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434").strip().rstrip("/"),
+            ollama_default_model=os.environ.get("OLLAMA_DEFAULT_MODEL", "gpt-oss:20b").strip() or "gpt-oss:20b",
+            ollama_embed_model=os.environ.get("OLLAMA_EMBED_MODEL", "nomic-embed-text").strip() or "nomic-embed-text",
+            token_encryption_key=os.environ.get("TOKEN_ENCRYPTION_KEY", "").strip(),
+            firebase_project_id=os.environ.get("FIREBASE_PROJECT_ID", "").strip(),
+            admin_email=os.environ.get("ADMIN_EMAIL", "").strip().lower(),
+            gmail_client_id=os.environ.get("GMAIL_CLIENT_ID", "").strip(),
+            gmail_client_secret=os.environ.get("GMAIL_CLIENT_SECRET", "").strip(),
+            gmail_redirect_uri=os.environ.get("GMAIL_REDIRECT_URI", f"http://127.0.0.1:{port}/api/gmail/callback").strip(),
+            gmail_sync_interval_minutes=max(1, int(os.environ.get("GMAIL_SYNC_INTERVAL_MINUTES", "15") or "15")),
+            discord_webhook_url=os.environ.get("DISCORD_WEBHOOK_URL", "").strip(),
+            openrouter_api_key=os.environ.get("OPENROUTER_API_KEY", "").strip(),
+            openrouter_default_model=os.environ.get("OPENROUTER_DEFAULT_MODEL", "google/gemini-2.0-flash-lite-001").strip(),
+            openrouter_monthly_budget_usd=float(os.environ.get("OPENROUTER_MONTHLY_BUDGET_USD", "10.0") or "10.0"),
+            vault_dir=_expand_path(os.environ.get("CORTEX_VAULT_DIR", "~/Documents/Cortex-Vault")),
+            advisor_scan_interval_minutes=max(5, int(os.environ.get("ADVISOR_SCAN_INTERVAL_MINUTES", "60") or "60")),
+            allow_unsafe_bind=os.environ.get("CORTEX_ALLOW_UNSAFE_BIND", "").strip() in ("1", "true", "yes"),
+            allow_lan=os.environ.get("CORTEX_ALLOW_LAN", "").strip() in ("1", "true", "yes"),
+        )
+        install_data = load_install_settings(cfg.install_settings_path)
+        if install_data.get("ollama_model"):
+            cfg.ollama_default_model = str(install_data["ollama_model"]).strip()
+        if install_data.get("ollama_base_url"):
+            cfg.ollama_base_url = str(install_data["ollama_base_url"]).strip().rstrip("/")
+        return cfg
+
+
+def load_install_settings(path: Path) -> dict[str, Any]:
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_install_settings(path: Path, updates: dict[str, Any]) -> dict[str, Any]:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    current = load_install_settings(path)
+    for k, v in updates.items():
+        if v is not None:
+            current[k] = v
+    path.write_text(json.dumps(current, indent=2), encoding="utf-8")
+    return current

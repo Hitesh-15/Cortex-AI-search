@@ -13,6 +13,8 @@ class CortexLocalAIGatewayEngine {
         this.STORAGE_KEY = 'cortex_local_ai_config';
         this.PREFERRED_MODEL = 'gpt-oss:20b';
         this.LEGACY_DEFAULT_MODEL = 'qwen2.5:7b';
+        this.PERSONAL_DATA_SCOPES = new Set(['email', 'emails', 'notes', 'note', 'threads', 'thread', 'vault', 'holdings', 'plans', 'user_data', 'personal', 'logs']);
+        this.PUBLIC_DATA_SCOPES = new Set(['public', 'public_web', 'public_market', 'public_news']);
         this.config = this.loadConfig();
     }
 
@@ -70,7 +72,19 @@ class CortexLocalAIGatewayEngine {
         return Boolean(this.config.enabled && this.config.endpoint);
     }
 
-    allowsOpenRouterFallback() {
+    classifyDataScope(dataScope = 'public') {
+        const normalized = String(dataScope || '').trim().toLowerCase();
+        if (this.PUBLIC_DATA_SCOPES.has(normalized)) return 'public';
+        return 'personal';
+    }
+
+    isCloudAllowed(dataScope = 'personal') {
+        if (this.classifyDataScope(dataScope) !== 'public') return false;
+        return this.allowsOpenRouterFallback();
+    }
+
+    allowsOpenRouterFallback(dataScope = 'public') {
+        if (this.classifyDataScope(dataScope) !== 'public') return false;
         return Boolean(this.config.enabled && this.config.allowOpenRouterFallback);
     }
 
@@ -330,7 +344,16 @@ class CortexLocalAIGatewayEngine {
         }
     }
 
-    async openRouterComplete(systemPrompt, userPrompt) {
+    async openRouterComplete(systemPrompt, userPrompt, dataScope = 'public') {
+        if (this.classifyDataScope(dataScope) !== 'public') {
+            return {
+                success: false,
+                text: '',
+                modelUsed: '',
+                cloudBlocked: true,
+                error: 'Personal data is strictly blocked from leaving your laptop to any cloud provider.'
+            };
+        }
         const key = this.readDeviceOpenRouterKey();
         const valid = window.CortexDeviceKey
             ? window.CortexDeviceKey.looksLikeProviderKey(key)
@@ -399,7 +422,8 @@ class CortexLocalAIGatewayEngine {
      * Watchdog and radar summaries. Uses the local model, then the cloud gateway only
      * when the user has allowed that fallback.
      */
-    async summarizeStructured(kind, subject, sources, extraText) {
+    async summarizeStructured(kind, subject, sources, extraText, options = {}) {
+        const dataScope = (options && options.dataScope) || 'personal';
         const system = [
             'You are Cortex (ai.ambulkar.com), a precise research desk.',
             'Reply with JSON only: {"thesis":"one or two sentences","pillars":[{"title":"","desc":"","metric":"","confidence":""}]}.',
@@ -425,7 +449,7 @@ class CortexLocalAIGatewayEngine {
                 error: ''
             };
         }
-        if (!this.allowsOpenRouterFallback()) {
+        if (!this.isCloudAllowed(dataScope)) {
             return {
                 success: false,
                 via: 'none',
@@ -436,7 +460,7 @@ class CortexLocalAIGatewayEngine {
                 fallbackBlocked: true
             };
         }
-        const remote = await this.openRouterComplete(system, user);
+        const remote = await this.openRouterComplete(system, user, dataScope);
         if (remote.success) {
             return {
                 success: true,
@@ -513,7 +537,29 @@ class CortexLocalAIGatewayEngine {
     /**
      * Desk routing. Cloud fallback stays closed unless the user allowed it.
      */
-    async tryDeskAnswer(query, sources, onStreamChunk) {
+    async tryDeskAnswer(query, sources, onStreamChunk, options = {}) {
+        const dataScope = (options && options.dataScope) || 'public';
+        if (this.classifyDataScope(dataScope) === 'personal') {
+            const localOnlyRes = await this.generateCompletion(query, sources, onStreamChunk);
+            if (localOnlyRes && localOnlyRes.success && localOnlyRes.html) {
+                return {
+                    active: true,
+                    allowCloud: false,
+                    html: localOnlyRes.html,
+                    modelUsed: localOnlyRes.modelUsed,
+                    costUSD: 0
+                };
+            }
+            return {
+                active: true,
+                allowCloud: false,
+                html: '',
+                modelUsed: 'Local Only (cloud fallback blocked for personal data)',
+                costUSD: 0,
+                error: (localOnlyRes && localOnlyRes.error) || 'The local model did not respond.',
+                useExtractive: true
+            };
+        }
         if (!this.isEnabled()) {
             return { active: false, allowCloud: true };
         }
@@ -527,7 +573,7 @@ class CortexLocalAIGatewayEngine {
                 costUSD: 0
             };
         }
-        if (!this.allowsOpenRouterFallback()) {
+        if (!this.isCloudAllowed(dataScope)) {
             return {
                 active: true,
                 allowCloud: false,

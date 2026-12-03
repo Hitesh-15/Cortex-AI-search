@@ -2,19 +2,20 @@
 
 - **Branch**: `feature/private-assistant`
 - **Base Commit**: `ec58c63` (`main`)
-- **Last Commit**: (pending Step 0 commit)
-- **What's Next**: Req 1 — Local model only for personal data
+- **Last Commit**: `897fd65` (Step 0) -> committing `req 1`
+- **Draft PR URL**: `https://github.com/Hitesh-15/Cortex-AI-search/pull/new/feature/private-assistant` (open draft PR via browser since `gh` CLI is not installed)
+- **What's Next**: Req 2 — Local SQLite storage & Firebase Auth-only
 - **Environment Notes / Blockers**:
   - Python 3.14.6 (`sqlite3`, `cryptography`, `google-auth`, `requests`, `selenium` installed).
   - Ollama is running at `http://localhost:11434` with `gpt-oss:20b` available.
-  - `node`, `gh` CLI, and `tailscale` are not installed on this laptop; new test suites use Python `unittest` (`tests/test_req*.py`) and PR creation URL on GitHub is noted after the first checkpoint.
+  - `node`, `gh` CLI, and `tailscale` are not installed on this laptop; new test suites use Python `unittest` (`tests/test_req*.py`) and PR creation URL on GitHub is noted above.
   - Real credentials (`.env` with Firebase Project ID, Gmail OAuth client, Discord Webhook URL, Tailscale setup) are left for the user to fill manually after completion.
 
 ## Requirement Status (Build Order: 1, 2, 7, 8, 14, 3, 4, 5, 6, 9, 10, 11, 12, 13, 15, 16)
 
 | Order | Req | Description | Status | Test Command & Summary | Commit |
 |---|---|---|---|---|---|
-| 1 | Req 1 | Local model only for personal data | NOT STARTED | - | - |
+| 1 | Req 1 | Local model only for personal data | DONE | `python -m unittest tests/test_req1_local_only.py -v` (5/5 OK, live Ollama `gpt-oss:20b` confirmed); `python scratch/check_js.py` (0 errors) | pending |
 | 2 | Req 2 | Local SQLite storage & Firebase Auth-only | NOT STARTED | - | - |
 | 3 | Req 7 | Safety rules (read/summarize/alert/draft only & secret redaction) | NOT STARTED | - | - |
 | 4 | Req 8 | Guardrails in code (allowlist, rate limits, plain-English errors) | NOT STARTED | - | - |
