@@ -1,0 +1,32 @@
+# PROGRESS.md — Cortex Private Personal Assistant
+
+- **Branch**: `feature/private-assistant`
+- **Base Commit**: `ec58c63` (`main`)
+- **Last Commit**: (pending Step 0 commit)
+- **What's Next**: Req 1 — Local model only for personal data
+- **Environment Notes / Blockers**:
+  - Python 3.14.6 (`sqlite3`, `cryptography`, `google-auth`, `requests`, `selenium` installed).
+  - Ollama is running at `http://localhost:11434` with `gpt-oss:20b` available.
+  - `node`, `gh` CLI, and `tailscale` are not installed on this laptop; new test suites use Python `unittest` (`tests/test_req*.py`) and PR creation URL on GitHub is noted after the first checkpoint.
+  - Real credentials (`.env` with Firebase Project ID, Gmail OAuth client, Discord Webhook URL, Tailscale setup) are left for the user to fill manually after completion.
+
+## Requirement Status (Build Order: 1, 2, 7, 8, 14, 3, 4, 5, 6, 9, 10, 11, 12, 13, 15, 16)
+
+| Order | Req | Description | Status | Test Command & Summary | Commit |
+|---|---|---|---|---|---|
+| 1 | Req 1 | Local model only for personal data | NOT STARTED | - | - |
+| 2 | Req 2 | Local SQLite storage & Firebase Auth-only | NOT STARTED | - | - |
+| 3 | Req 7 | Safety rules (read/summarize/alert/draft only & secret redaction) | NOT STARTED | - | - |
+| 4 | Req 8 | Guardrails in code (allowlist, rate limits, plain-English errors) | NOT STARTED | - | - |
+| 5 | Req 14 | Discord alert deep links (`/items/<id>` + 404 fix) | NOT STARTED | - | - |
+| 6 | Req 3 | Read-only Gmail tracking (`gmail.readonly`, encrypted tokens, 15m sync) | NOT STARTED | - | - |
+| 7 | Req 4 | Phone alerts via Discord webhook | NOT STARTED | - | - |
+| 8 | Req 5 | Phone access via Tailscale + `docs/TAILSCALE.md` | NOT STARTED | - | - |
+| 9 | Req 6 | Multi-user isolation, invite allowlist & shared Ollama queue | NOT STARTED | - | - |
+| 10 | Req 9 | Per-user Action Log readable by user & assistant | NOT STARTED | - | - |
+| 11 | Req 10 | First-run onboarding & Help page | NOT STARTED | - | - |
+| 12 | Req 11 | Private knowledge library (local Vault RAG) + `docs/BACKUP.md` | NOT STARTED | - | - |
+| 13 | Req 12 | Always-on host docs & `/health` dashboard | NOT STARTED | - | - |
+| 14 | Req 13 | Cost controls & public-only OpenRouter routing | NOT STARTED | - | - |
+| 15 | Req 15 | Private advisor loop (Stage 2 foundation) | NOT STARTED | - | - |
+| 16 | Req 16 | Prove-it scorecard (immutable ledger & 30/90/180d benchmarks) | NOT STARTED | - | - |

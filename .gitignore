@@ -11,7 +11,18 @@ dist/
 scratch/
 __pycache__/
 *.pyc
+private_assistant/__pycache__/
+tests/__pycache__/
 briefs/
 alerts_config.json
+
+# Private Assistant local DB & encrypted tokens
+data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.token
+*.enc
 
 
