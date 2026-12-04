@@ -6,6 +6,7 @@ import base64
 import json
 import sqlite3
 import threading
+import time
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -87,7 +88,34 @@ def validate_readonly_scopes(scope_str: str) -> list[str]:
     return scopes
 
 
-def build_auth_url(config: AppConfig, user_id: str, state: str = "") -> dict[str, Any]:
+def create_oauth_state(crypto: TokenCrypto, user_id: str) -> str:
+    """Create a short-lived Fernet-signed OAuth state token binding callback redirects to user_id."""
+    return crypto.encrypt_dict({"user_id": user_id, "ts": int(time.time()), "nonce": uuid.uuid4().hex})
+
+
+def verify_oauth_state(crypto: TokenCrypto, state_token: str, max_age_seconds: int = 600) -> str:
+    """Decrypt and validate signed OAuth state token, returning the bound user_id."""
+    if not (state_token or "").strip():
+        raise ValueError("Missing Gmail OAuth state token.")
+    try:
+        payload = crypto.decrypt_dict(state_token.strip())
+    except Exception as exc:
+        raise ValueError("Invalid Gmail OAuth state token.") from exc
+    uid = str(payload.get("user_id") or "").strip()
+    ts = int(payload.get("ts") or 0)
+    if not uid or ts <= 0:
+        raise ValueError("Malformed Gmail OAuth state payload.")
+    if (time.time() - ts) > max_age_seconds:
+        raise ValueError("Gmail OAuth state expired. Start Connect Gmail again from Cortex.")
+    return uid
+
+
+def build_auth_url(
+    config: AppConfig,
+    user_id: str,
+    state: str = "",
+    crypto: TokenCrypto | None = None,
+) -> dict[str, Any]:
     """Generate read-only Gmail OAuth2 consent URL for a secondary account."""
     if not config.gmail_client_id:
         return format_error(
@@ -96,6 +124,7 @@ def build_auth_url(config: AppConfig, user_id: str, state: str = "") -> dict[str
             "Set GMAIL_CLIENT_ID and GMAIL_CLIENT_SECRET in .env and restart Cortex.",
         )
     OutboundGuard.validate_url(GOOGLE_AUTH_ENDPOINT, purpose="gmail_oauth", data_scope="personal", method="GET")
+    resolved_state = state.strip() if state else (create_oauth_state(crypto, user_id) if crypto is not None else user_id)
     params = {
         "client_id": config.gmail_client_id,
         "redirect_uri": config.gmail_redirect_uri,
@@ -103,12 +132,13 @@ def build_auth_url(config: AppConfig, user_id: str, state: str = "") -> dict[str
         "scope": GMAIL_READONLY_SCOPE,
         "access_type": "offline",
         "prompt": "consent",
-        "state": state or user_id,
+        "state": resolved_state,
     }
     return {
         "ok": True,
         "auth_url": f"{GOOGLE_AUTH_ENDPOINT}?{urlencode(params)}",
         "scope": GMAIL_READONLY_SCOPE,
+        "state": resolved_state,
     }
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html as html_lib
 import json
 import mimetypes
 import socketserver
@@ -60,6 +61,7 @@ from private_assistant.gmail_service import (
     exchange_code as exchange_gmail_code,
     set_gmail_schedule,
     sync_user_gmail,
+    verify_oauth_state,
 )
 from private_assistant.guardrails import PerUserRateLimiter, format_error
 from private_assistant.health import collect_health, render_health_html
@@ -293,6 +295,56 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             self._send_json(200 if models_info.get("ok") else 503, models_info)
             return
 
+        if path == "/api/gmail/callback":
+            qs = parse_qs(parsed.query)
+            accept = (self.headers.get("Accept") or "").lower()
+            wants_json = "application/json" in accept
+            oauth_err = (qs.get("error") or [""])[0]
+            if oauth_err:
+                payload = format_error("GMAIL_OAUTH_DENIED", f"Google sign-in returned `{oauth_err}`.", "Return to Cortex Onboarding/Settings and click Connect Gmail again.")
+                if wants_json:
+                    self._send_json(400, payload)
+                else:
+                    self._send_html(400, f"<html><body style='background:#090d16;color:#f8fafc;font-family:sans-serif;padding:32px'><h2>Gmail Connection Cancelled</h2><p>{html_lib.escape(payload['error'])}</p><p>{html_lib.escape(payload['next_step'])}</p><a href='/' style='color:#38bdf8'>Back to Cortex</a></body></html>")
+                return
+
+            state_tok = (qs.get("state") or [""])[0]
+            code = (qs.get("code") or [""])[0]
+            try:
+                resolved_uid = verify_oauth_state(self.ctx.crypto, state_tok)
+            except ValueError as exc:
+                payload = format_error("GMAIL_OAUTH_BAD_STATE", str(exc), "Return to Cortex and click Connect Gmail again.")
+                if wants_json:
+                    self._send_json(400, payload)
+                else:
+                    self._send_html(400, f"<html><body style='background:#090d16;color:#f8fafc;font-family:sans-serif;padding:32px'><h2>Invalid Gmail OAuth State</h2><p>{html_lib.escape(payload['error'])}</p><p>{html_lib.escape(payload['next_step'])}</p><a href='/' style='color:#38bdf8'>Back to Cortex</a></body></html>")
+                return
+
+            if not code:
+                payload = format_error("MISSING_CODE", "Missing OAuth authorization code.", "Complete Google consent screen.")
+                if wants_json:
+                    self._send_json(400, payload)
+                else:
+                    self._send_html(400, f"<html><body style='background:#090d16;color:#f8fafc;font-family:sans-serif;padding:32px'><h2>Missing Authorization Code</h2><p>{html_lib.escape(payload['error'])}</p><a href='/' style='color:#38bdf8'>Back to Cortex</a></body></html>")
+                return
+
+            res = exchange_gmail_code(self.ctx.conn, self.ctx.crypto, self.ctx.config, resolved_uid, code)
+            log_action(
+                self.ctx.conn,
+                resolved_uid,
+                "gmail_oauth",
+                "gmail_oauth",
+                "success" if res.get("ok") else "failed",
+                "Connected secondary Gmail (gmail.readonly)." if res.get("ok") else str(res.get("error") or "OAuth failed"),
+            )
+            if wants_json:
+                self._send_json(200 if res.get("ok") else 400, res)
+            elif res.get("ok"):
+                self._send_html(200, "<html><body style='background:#090d16;color:#f8fafc;font-family:sans-serif;padding:32px'><h2 style='color:#34d399'>Gmail Connected (Read-Only)</h2><p>Your secondary Gmail inbox is now linked with encrypted local tokens using <code>gmail.readonly</code> only.</p><p><a href='/' style='color:#38bdf8'>← Back to Cortex</a> &nbsp;•&nbsp; <a href='/health' style='color:#38bdf8'>Health Check</a></p></body></html>")
+            else:
+                self._send_html(400, f"<html><body style='background:#090d16;color:#f8fafc;font-family:sans-serif;padding:32px'><h2 style='color:#f87171'>Gmail Connection Failed</h2><p>{html_lib.escape(str(res.get('error', '')))}</p><p>{html_lib.escape(str(res.get('next_step', '')))}</p><a href='/help' style='color:#38bdf8'>Help</a> &nbsp;•&nbsp; <a href='/' style='color:#38bdf8'>Back to Cortex</a></body></html>")
+            return
+
         if path == "/api/admin/users":
             admin = self._require_admin()
             if not admin:
@@ -333,16 +385,7 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             self._send_json(200, {"ok": True, "user_id": uid, "emails": list_emails(self.ctx.conn, uid)})
             return
         if path == "/api/gmail/auth-url":
-            res = build_gmail_auth_url(self.ctx.config, uid)
-            self._send_json(200 if res.get("ok") else 400, res)
-            return
-        if path == "/api/gmail/callback":
-            qs = parse_qs(parsed.query)
-            code = (qs.get("code") or [""])[0]
-            if not code:
-                self._send_json(400, format_error("MISSING_CODE", "Missing OAuth authorization code.", "Complete Google consent screen."))
-                return
-            res = exchange_gmail_code(self.ctx.conn, self.ctx.crypto, self.ctx.config, uid, code)
+            res = build_gmail_auth_url(self.ctx.config, uid, crypto=self.ctx.crypto)
             self._send_json(200 if res.get("ok") else 400, res)
             return
         if path == "/api/settings":
