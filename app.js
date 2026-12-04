@@ -1211,7 +1211,7 @@ function selectResearchDesk(mode) {
     const searchInput = document.getElementById("searchInput");
     if (searchInput) {
         const basePh = String(config.placeholder || "Ask anything or drop files...");
-        searchInput.placeholder = basePh.includes("@") ? basePh : `${basePh} (Type @ for frontier models, @compare for head-to-head)`;
+        searchInput.placeholder = basePh.includes("@") ? basePh : `${basePh} (Type @ to pick a frontier model)`;
         searchInput.focus();
     }
 
@@ -1253,7 +1253,7 @@ function toggleDeepResearchStudio(forceState = null) {
         } else {
             const config = RESEARCH_DESK_CONFIG[appState.activeFocusMode] || RESEARCH_DESK_CONFIG.web;
             const basePh = String(config.placeholder || "Ask anything or drop files...");
-            searchInput.placeholder = basePh.includes("@") ? basePh : `${basePh} (Type @ for frontier models, @compare for head-to-head)`;
+            searchInput.placeholder = basePh.includes("@") ? basePh : `${basePh} (Type @ to pick a frontier model)`;
         }
     }
 }
@@ -1639,12 +1639,6 @@ const TRUSTED_FRONTIER_FAMILIES = [
     { id: "meta-llama", prefix: "meta-llama/", label: "Meta Llama" }
 ];
 
-const WORKFLOW_AT_MENTIONS = [
-    { tag: "@auto", name: "Auto Cost-Efficient Frontier", desc: "Picks latest best-value model (6h sync)", isWorkflow: true },
-    { tag: "@compare", name: "Multi-Model Compare", desc: "Side-by-Side Head-to-Head Matrix", isWorkflow: true },
-    { tag: "@parallel", name: "Parallel Pipeline", desc: "Chained: Fast Extractor ➔ Deep Reasoner", isWorkflow: true }
-];
-
 const SEEDED_FRONTIER_AT_MENTIONS = [
     { tag: "@openai/gpt-6-luna-pro", name: "GPT-6 Luna Pro", family: "openai", familyLabel: "OpenAI GPT", desc: "$0.10/$0.50 per 1M · 1M ctx" },
     { tag: "@anthropic/claude-haiku-5.5", name: "Claude Haiku 5.5", family: "anthropic", familyLabel: "Anthropic Claude", desc: "$0.10/$0.50 per 1M · 1M ctx" },
@@ -1657,7 +1651,7 @@ const SEEDED_FRONTIER_AT_MENTIONS = [
 ];
 
 let LIVE_TRUSTED_FRONTIER_MODELS = [];
-let AT_MENTION_MODELS = [...WORKFLOW_AT_MENTIONS, ...SEEDED_FRONTIER_AT_MENTIONS];
+let AT_MENTION_MODELS = [...SEEDED_FRONTIER_AT_MENTIONS];
 
 function formatCompactContext(ctxLen) {
     const n = Number(ctxLen || 0);
@@ -1706,7 +1700,7 @@ function buildTrustedFrontierMentionList(fetchedModels) {
     cleanModels.sort((a, b) => (b.created - a.created) || (b.contextLength - a.contextLength));
     LIVE_TRUSTED_FRONTIER_MODELS = cleanModels;
 
-    const curated = [...WORKFLOW_AT_MENTIONS];
+    const curated = [];
     for (const fam of TRUSTED_FRONTIER_FAMILIES) {
         const famItems = cleanModels.filter(m => m.family === fam.id).slice(0, 3);
         if (famItems.length > 0) {
@@ -1822,7 +1816,7 @@ function handleAtMentionQuery() {
         filtered = AT_MENTION_MODELS;
     } else {
         const searchPool = LIVE_TRUSTED_FRONTIER_MODELS.length > 0
-            ? [...WORKFLOW_AT_MENTIONS, ...LIVE_TRUSTED_FRONTIER_MODELS]
+            ? LIVE_TRUSTED_FRONTIER_MODELS
             : AT_MENTION_MODELS;
         filtered = searchPool.filter(m =>
             m.tag.toLowerCase().includes(query) ||
@@ -1868,15 +1862,6 @@ function applyChosenMentionTag(tag) {
     _lastMentionAppliedAt = now;
     const input = document.getElementById("searchInput");
     if (!input) return;
-
-    if (tag === "@compare") {
-        input.value = input.value.replace(/(?:^|\s)@[a-zA-Z0-9\.\-\_\:\/]*$/, "").trim();
-        closeAtMentionMenu();
-        if (typeof toggleComparisonMode === "function") {
-            toggleComparisonMode(true);
-        }
-        return;
-    }
 
     const val = input.value;
     const cursor = input.selectionStart || val.length;
