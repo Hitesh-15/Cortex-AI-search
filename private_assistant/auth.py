@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+import time
 from typing import Any, Callable
 
 from google.auth.transport import requests as google_requests
@@ -126,3 +127,61 @@ def authorize_claims(conn: sqlite3.Connection, config: AppConfig, claims: dict[s
             )
 
     return ensure_user(conn, uid, email, display_name=display_name, is_admin=is_admin)
+
+
+SESSION_COOKIE_NAME = "cortex_session"
+DEFAULT_SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 7  # 7 days
+
+
+def create_session_cookie_value(
+    crypto: Any,
+    user_id: str,
+    email: str,
+    display_name: str = "",
+) -> str:
+    """Create a Fernet-encrypted HttpOnly browser session cookie payload."""
+    clean_uid = str(user_id or "").strip()
+    clean_email = str(email or "").strip().lower()
+    if not clean_uid or not clean_email:
+        raise AuthError(401, "INVALID_CLAIMS", "Cannot create session without user ID and email.", "Sign in again.")
+    payload = {
+        "typ": "cortex_session",
+        "uid": clean_uid,
+        "email": clean_email,
+        "name": str(display_name or "").strip(),
+        "iat": int(time.time()),
+    }
+    return str(crypto.encrypt_dict(payload))
+
+
+def verify_session_cookie_value(
+    crypto: Any,
+    cookie_value: str,
+    max_age_seconds: int = DEFAULT_SESSION_MAX_AGE_SECONDS,
+) -> dict[str, Any]:
+    """Decrypt and validate a browser session cookie back into auth claims."""
+    raw = (cookie_value or "").strip()
+    if not raw:
+        raise AuthError(401, "INVALID_SESSION", "Session cookie is missing.", "Sign in again with Firebase Auth.")
+    try:
+        data = crypto.decrypt_dict(raw)
+    except Exception as exc:
+        raise AuthError(401, "INVALID_SESSION", "Session cookie is invalid.", "Sign in again with Firebase Auth.") from exc
+    if not isinstance(data, dict) or data.get("typ") != "cortex_session":
+        raise AuthError(401, "INVALID_SESSION", "Session cookie is malformed.", "Sign in again with Firebase Auth.")
+    try:
+        issued_at = int(data.get("iat") or 0)
+    except (TypeError, ValueError) as exc:
+        raise AuthError(401, "INVALID_SESSION", "Session timestamp is invalid.", "Sign in again with Firebase Auth.") from exc
+    if issued_at <= 0 or (int(time.time()) - issued_at) > max_age_seconds:
+        raise AuthError(401, "SESSION_EXPIRED", "Your Cortex session expired.", "Sign in again to refresh your session.")
+    uid = str(data.get("uid") or "").strip()
+    email = str(data.get("email") or "").strip().lower()
+    if not uid or not email:
+        raise AuthError(401, "INVALID_SESSION", "Session payload missing user identity.", "Sign in again with Firebase Auth.")
+    return {
+        "user_id": uid,
+        "sub": uid,
+        "email": email,
+        "name": str(data.get("name") or "").strip(),
+    }

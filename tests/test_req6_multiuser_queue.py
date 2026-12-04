@@ -157,6 +157,61 @@ class TestReq6MultiUserQueue(unittest.TestCase):
             else:
                 self.fail(f"Job {jid} did not complete within deadline")
 
+    def test_httponly_session_cookie_enables_direct_item_and_scorecard_routes_and_respects_revocation(self):
+        admin_h = {"Authorization": "Bearer tok-admin"}
+        alice_h = {"Authorization": "Bearer tok-alice"}
+        bob_h = {"Authorization": "Bearer tok-bob"}
+
+        # Invite Alice and Bob
+        self.assertEqual(requests.post(f"{self.base_url}/api/admin/invites", headers=admin_h, json={"email": "alice@example.com"}, timeout=5).status_code, 200)
+        self.assertEqual(requests.post(f"{self.base_url}/api/admin/invites", headers=admin_h, json={"email": "bob@example.com"}, timeout=5).status_code, 200)
+
+        # Unauthenticated direct browser navigation to /items/<id> or /scorecard is blocked (401)
+        self.assertEqual(requests.get(f"{self.base_url}/scorecard", timeout=5).status_code, 401)
+
+        # Create a private item as Alice
+        created = requests.post(
+            f"{self.base_url}/api/items",
+            headers=alice_h,
+            json={"title": "NVDA Alert", "summary": "Breaking resistance"},
+            timeout=5,
+        )
+        self.assertEqual(created.status_code, 200)
+        item_id = created.json()["item"]["id"]
+
+        # Alice exchanges Firebase Bearer token for HttpOnly session cookie
+        alice_sess = requests.Session()
+        sess_resp = alice_sess.post(f"{self.base_url}/api/auth/session", headers=alice_h, json={}, timeout=5)
+        self.assertEqual(sess_resp.status_code, 200)
+        set_cookie = sess_resp.headers.get("Set-Cookie", "")
+        self.assertIn("cortex_session=", set_cookie)
+        self.assertIn("HttpOnly", set_cookie)
+        self.assertIn("SameSite=Lax", set_cookie)
+
+        # Direct browser navigation with ONLY the cookie (no Authorization header) works for /items/<id> and /scorecard
+        item_page = alice_sess.get(f"{self.base_url}/items/{item_id}", timeout=5)
+        self.assertEqual(item_page.status_code, 200)
+        self.assertIn("NVDA Alert", item_page.text)
+
+        scorecard_page = alice_sess.get(f"{self.base_url}/scorecard", timeout=5)
+        self.assertEqual(scorecard_page.status_code, 200)
+
+        # Bob's session cookie cannot access Alice's item (404)
+        bob_sess = requests.Session()
+        self.assertEqual(bob_sess.post(f"{self.base_url}/api/auth/session", headers=bob_h, json={}, timeout=5).status_code, 200)
+        self.assertEqual(bob_sess.get(f"{self.base_url}/items/{item_id}", timeout=5).status_code, 404)
+
+        # Revoking Alice's invite immediately rejects Alice's existing session cookie with 403
+        self.assertEqual(requests.delete(f"{self.base_url}/api/admin/invites/alice@example.com", headers=admin_h, timeout=5).status_code, 200)
+        self.assertEqual(alice_sess.get(f"{self.base_url}/items/{item_id}", timeout=5).status_code, 403)
+        self.assertEqual(alice_sess.get(f"{self.base_url}/scorecard", timeout=5).status_code, 403)
+
+        # Logout clears cookie (Max-Age=0) and rejects further cookie requests (401)
+        logout_resp = bob_sess.post(f"{self.base_url}/api/auth/logout", json={}, timeout=5)
+        self.assertEqual(logout_resp.status_code, 200)
+        self.assertIn("Max-Age=0", logout_resp.headers.get("Set-Cookie", ""))
+        self.assertEqual(bob_sess.get(f"{self.base_url}/scorecard", timeout=5).status_code, 401)
+
 
 if __name__ == "__main__":
     unittest.main()

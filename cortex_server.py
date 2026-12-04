@@ -8,6 +8,7 @@ import mimetypes
 import socketserver
 import threading
 import time
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Any
@@ -25,13 +26,17 @@ from private_assistant.advisor import (
     upsert_holding,
 )
 from private_assistant.auth import (
+    DEFAULT_SESSION_MAX_AGE_SECONDS,
+    SESSION_COOKIE_NAME,
     AuthError,
     authorize_claims,
+    create_session_cookie_value,
     invite_user,
     list_invites_and_users,
     remove_user_and_access,
     revoke_invite,
     verify_firebase_id_token,
+    verify_session_cookie_value,
 )
 from private_assistant.config import REPO_ROOT, AppConfig, save_install_settings
 from private_assistant.cost_controls import fetch_openrouter_usage, route_model
@@ -133,13 +138,22 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
         )
         return False
 
-    def _send_json(self, status: int, payload: dict[str, Any], download_filename: str | None = None) -> None:
+    def _send_json(
+        self,
+        status: int,
+        payload: dict[str, Any],
+        download_filename: str | None = None,
+        extra_headers: dict[str, str] | None = None,
+    ) -> None:
         body = json.dumps(payload, indent=2).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
         if download_filename:
             self.send_header("Content-Disposition", f'attachment; filename="{download_filename}"')
+        if extra_headers:
+            for h_name, h_val in extra_headers.items():
+                self.send_header(h_name, h_val)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -180,6 +194,25 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                 return authorize_claims(self.ctx.conn, self.ctx.config, claims)
             uid = dev_user or f"token_{abs(hash(token_val)) % 100000}"
             return ensure_user(self.ctx.conn, uid, f"{uid}@local")
+
+        cookie_header = (self.headers.get("Cookie") or "").strip()
+        if cookie_header:
+            jar = SimpleCookie()
+            try:
+                jar.load(cookie_header)
+            except Exception:
+                jar = SimpleCookie()
+            morsel = jar.get(SESSION_COOKIE_NAME)
+            if morsel and morsel.value:
+                claims = verify_session_cookie_value(self.ctx.crypto, morsel.value)
+                if self.ctx.config.firebase_project_id or self.ctx.token_verifier is not None:
+                    return authorize_claims(self.ctx.conn, self.ctx.config, claims)
+                return ensure_user(
+                    self.ctx.conn,
+                    claims["user_id"],
+                    claims["email"],
+                    display_name=claims.get("name", ""),
+                )
 
         if client_ip in ("127.0.0.1", "::1") and not (self.ctx.config.firebase_project_id or self.ctx.token_verifier is not None):
             uid = dev_user or "local-owner"
@@ -261,8 +294,17 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             user = None
             try:
                 user = self._resolve_user()
-            except AuthError:
-                user = None
+            except AuthError as exc:
+                self._send_html(
+                    exc.status,
+                    (
+                        "<html><body style='background:#090d16;color:#f8fafc;font-family:sans-serif;padding:32px'>"
+                        f"<h2>{html_lib.escape(exc.error)}</h2>"
+                        f"<p>{html_lib.escape(exc.next_step)}</p>"
+                        "<a href='/' style='color:#38bdf8'>Open Cortex</a></body></html>"
+                    ),
+                )
+                return
             if not user:
                 self._send_html(401, "<html><body><h2>Sign-in required</h2><a href='/'>Home</a></body></html>")
                 return
@@ -275,8 +317,17 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             user = None
             try:
                 user = self._resolve_user()
-            except AuthError:
-                user = None
+            except AuthError as exc:
+                self._send_html(
+                    exc.status,
+                    (
+                        "<html><body style='background:#090d16;color:#f8fafc;font-family:sans-serif;padding:32px'>"
+                        f"<h2>{html_lib.escape(exc.error)}</h2>"
+                        f"<p>{html_lib.escape(exc.next_step)}</p>"
+                        "<a href='/' style='color:#38bdf8'>Open Cortex</a></body></html>"
+                    ),
+                )
+                return
             if not user:
                 self._send_html(
                     401,
@@ -465,6 +516,16 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
         path = parsed.path
         body = self._read_json_body()
 
+        if path == "/api/auth/logout":
+            self._send_json(
+                200,
+                {"ok": True, "signed_out": True},
+                extra_headers={
+                    "Set-Cookie": f"{SESSION_COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0",
+                },
+            )
+            return
+
         if path == "/api/admin/invites":
             admin = self._require_admin()
             if not admin:
@@ -480,6 +541,25 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
         if not user:
             return
         uid = user["user_id"]
+
+        if path == "/api/auth/session":
+            cookie_val = create_session_cookie_value(
+                self.ctx.crypto,
+                user["user_id"],
+                user["email"],
+                display_name=user.get("display_name") or "",
+            )
+            self._send_json(
+                200,
+                {"ok": True, "user_id": user["user_id"], "email": user["email"]},
+                extra_headers={
+                    "Set-Cookie": (
+                        f"{SESSION_COOKIE_NAME}={cookie_val}; HttpOnly; SameSite=Lax; "
+                        f"Path=/; Max-Age={DEFAULT_SESSION_MAX_AGE_SECONDS}"
+                    ),
+                },
+            )
+            return
 
         if path == "/api/assistant/chat":
             prompt = str(body.get("prompt") or "").strip()

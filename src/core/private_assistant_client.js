@@ -128,7 +128,32 @@
             }
         }
 
+        async syncSessionCookie() {
+            if (!this.backendAvailable) return null;
+            try {
+                const { res, data } = await this.apiFetch('/api/auth/session', {
+                    method: 'POST',
+                    body: JSON.stringify({})
+                });
+                return res.ok ? data : null;
+            } catch (e) {
+                return null;
+            }
+        }
+
+        async clearServerSession() {
+            if (!this.backendAvailable) return;
+            try {
+                await fetch('/api/auth/logout', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({})
+                });
+            } catch (e) {}
+        }
+
         async onSignedIn(user) {
+            await this.syncSessionCookie();
             await this.loadInstalledModels();
             await this.checkOnboarding();
             return user;

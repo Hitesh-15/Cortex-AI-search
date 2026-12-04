@@ -276,6 +276,9 @@
 
         async signOut(cleanLocalDevice = false) {
             localStorage.removeItem('cortex_firebase_enabled');
+            if (window.CortexPrivateAssistant && typeof window.CortexPrivateAssistant.clearServerSession === 'function') {
+                await window.CortexPrivateAssistant.clearServerSession();
+            }
             if (this.auth && this.sdk?.authMod) {
                 await this.sdk.authMod.signOut(this.auth);
             }
