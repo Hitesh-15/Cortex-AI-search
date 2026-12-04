@@ -1062,6 +1062,21 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
 
+        if path == "/api/auth/firebase-config":
+            install_data = load_install_settings(self.ctx.config.install_settings_path)
+            if "firebase_web_config" in install_data:
+                install_data.pop("firebase_web_config", None)
+                self.ctx.config.install_settings_path.parent.mkdir(parents=True, exist_ok=True)
+                self.ctx.config.install_settings_path.write_text(json.dumps(install_data, indent=2), encoding="utf-8")
+            self._send_json(
+                200,
+                {"ok": True, "configured": False},
+                extra_headers={
+                    "Set-Cookie": f"{SESSION_COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0",
+                },
+            )
+            return
+
         if path.startswith("/api/admin/invites/"):
             admin = self._require_admin()
             if not admin:

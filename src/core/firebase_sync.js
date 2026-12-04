@@ -84,15 +84,38 @@
             }
         }
 
-        clearSavedConfig() {
-            this.signOut().catch(() => {});
+        async clearSavedConfig() {
+            await this.signOut(false).catch(() => {});
             localStorage.removeItem(STORAGE_CONFIG_KEY);
+            localStorage.removeItem('cortex_firebase_enabled');
+            if (window.CortexPrivateAssistant && window.CortexPrivateAssistant.backendAvailable) {
+                await fetch('/api/auth/firebase-config', {
+                    method: 'DELETE',
+                    credentials: 'same-origin'
+                }).catch(() => {});
+            }
+            const cfgInput = document.getElementById('firebaseConfigInput');
+            if (cfgInput) cfgInput.value = '';
+            const emailInput = document.getElementById('firebaseEmailInput');
+            if (emailInput) emailInput.value = '';
+            const passInput = document.getElementById('firebasePasswordInput');
+            if (passInput) passInput.value = '';
+            const qrWrap = document.getElementById('firebasePhoneQrWrap');
+            if (qrWrap) qrWrap.style.display = 'none';
+            const statusEl = document.getElementById('firebaseSyncStatusMsg');
+            if (statusEl) {
+                statusEl.textContent = '';
+                statusEl.style.display = 'none';
+            }
             this.app = null;
             this.auth = null;
             this.isInitialized = false;
             this.user = null;
             this.updateUI();
-            this.showStatus('Firebase Auth config removed.', 'info');
+            if (typeof window.closeAuthModal === 'function') window.closeAuthModal();
+            if (typeof window.showToast === 'function') {
+                window.showToast('Disconnected and cleared Firebase config.', 'info');
+            }
         }
 
         async autoBootIfConfigured() {

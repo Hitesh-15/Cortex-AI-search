@@ -265,6 +265,16 @@ class TestReq6MultiUserQueue(unittest.TestCase):
         self.assertTrue(tk_json["ok"])
         self.assertIsInstance(tk_json["tickers"], dict)
 
+        # DELETE /api/auth/firebase-config removes saved config & clears cookie
+        del_resp = requests.delete(f"{self.base_url}/api/auth/firebase-config", timeout=5)
+        self.assertEqual(del_resp.status_code, 200)
+        self.assertFalse(del_resp.json()["configured"])
+        self.assertIn("Max-Age=0", del_resp.headers.get("Set-Cookie", ""))
+        after_del = requests.get(f"{self.base_url}/api/auth/firebase-config", timeout=5)
+        self.assertEqual(after_del.status_code, 200)
+        self.assertFalse(after_del.json()["configured"])
+        self.assertIsNone(after_del.json()["config"])
+
 
 if __name__ == "__main__":
     unittest.main()
