@@ -1399,60 +1399,47 @@ async function fetchDynamicTrendingPrompts(targetMode = null) {
     }
 
     if (activeMode === "finance") {
-        const hasBackend = Boolean(window.CortexPrivateAssistant && window.CortexPrivateAssistant.backendAvailable);
         try {
             const finController = new AbortController();
             const finTimeout = setTimeout(() => finController.abort(), 4500);
-            let liveFinCards = [];
-            if (hasBackend) {
-                const finRes = await fetch('/api/trending?mode=finance', { signal: finController.signal, cache: 'no-store' });
-                clearTimeout(finTimeout);
-                if (finRes.ok) {
-                    const finData = await finRes.json().catch(() => null);
-                    if (finData && finData.ok && Array.isArray(finData.cards)) {
-                        liveFinCards = finData.cards;
+            const rssUrl = "https://feeds.finance.yahoo.com/rss/2.0/headline?s=%5EGSPC,%5EIXIC,%5EDJI,%5ETNX,GC=F,CL=F&region=US&lang=en-US";
+            const apiUrl = `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(rssUrl)}`;
+            const finRes = await fetch(apiUrl, { signal: finController.signal, cache: 'no-store' });
+            clearTimeout(finTimeout);
+            if (finRes.ok) {
+                const finData = await finRes.json().catch(() => null);
+                if (finData && finData.status === 'ok' && Array.isArray(finData.items)) {
+                    const seenTitles = new Set();
+                    const rawCards = [];
+                    for (const item of finData.items) {
+                        const title = String(item.title || '').trim();
+                        if (!title || title.length < 15 || title.length > 105) continue;
+                        const key = title.toLowerCase();
+                        if (seenTitles.has(key)) continue;
+                        seenTitles.add(key);
+                        rawCards.push({
+                            icon: "fa-chart-line",
+                            tagClass: "tag-finance",
+                            tagText: "Live Market",
+                            title: title,
+                            sub: "Live Market • Yahoo Finance",
+                            meta: "Live Market Signal",
+                            query: title
+                        });
                     }
-                }
-            } else {
-                const rssUrl = "https://feeds.finance.yahoo.com/rss/2.0/headline?s=%5EGSPC,%5EIXIC,%5EDJI,%5ETNX,GC=F,CL=F&region=US&lang=en-US";
-                const apiUrl = `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(rssUrl)}`;
-                const finRes = await fetch(apiUrl, { signal: finController.signal, cache: 'no-store' });
-                clearTimeout(finTimeout);
-                if (finRes.ok) {
-                    const finData = await finRes.json().catch(() => null);
-                    if (finData && finData.status === 'ok' && Array.isArray(finData.items)) {
-                        const seenTitles = new Set();
-                        const rawCards = [];
-                        for (const item of finData.items) {
-                            const title = String(item.title || '').trim();
-                            if (!title || title.length < 15 || title.length > 105) continue;
-                            const key = title.toLowerCase();
-                            if (seenTitles.has(key)) continue;
-                            seenTitles.add(key);
-                            rawCards.push({
-                                icon: "fa-chart-line",
-                                tagClass: "tag-finance",
-                                tagText: "Live Market",
-                                title: title,
-                                sub: "Live Market • Yahoo Finance",
-                                meta: "Live Market Signal",
-                                query: title
-                            });
+                    const liveFinCards = diversifyFinanceCards(rawCards);
+                    if (liveFinCards.length > 0) {
+                        appState.dynamicSuggestions.finance = liveFinCards.slice(0, 6);
+                        localStorage.setItem("cortex_live_trends_v13", JSON.stringify({ savedAt: Date.now(), desks: appState.dynamicSuggestions }));
+                        if (typeof cortexTemporal !== "undefined" && cortexTemporal.markFeedSynced) {
+                            cortexTemporal.markFeedSynced("trends-finance");
                         }
-                        liveFinCards = diversifyFinanceCards(rawCards);
+                        if ((appState.activeFocusMode || "web") === "finance") {
+                            renderSuggestedCards("finance");
+                        }
+                        return;
                     }
                 }
-            }
-            if (liveFinCards.length > 0) {
-                appState.dynamicSuggestions.finance = liveFinCards.slice(0, 6);
-                localStorage.setItem("cortex_live_trends_v13", JSON.stringify({ savedAt: Date.now(), desks: appState.dynamicSuggestions }));
-                if (typeof cortexTemporal !== "undefined" && cortexTemporal.markFeedSynced) {
-                    cortexTemporal.markFeedSynced("trends-finance");
-                }
-                if ((appState.activeFocusMode || "web") === "finance") {
-                    renderSuggestedCards("finance");
-                }
-                return;
             }
         } catch (e) {}
     }
