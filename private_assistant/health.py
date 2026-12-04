@@ -78,6 +78,12 @@ def collect_health(ctx: Any) -> dict[str, Any]:
             "llm_queue": {
                 "depth": int(queue_depth),
             },
+            "discord": {
+                "configured_in_env": bool(ctx.config.discord_webhook_url and "REPLACE_" not in ctx.config.discord_webhook_url),
+            },
+            "openrouter": {
+                "configured_in_env": bool((ctx.config.openrouter_api_key or "").strip()),
+            },
         },
     }
 

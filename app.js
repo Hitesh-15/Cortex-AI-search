@@ -9151,6 +9151,9 @@ function openSettingsModal() {
     }
 
     if (modal) modal.classList.add("active");
+    if (window.CortexPrivateAssistant && typeof window.CortexPrivateAssistant.hydrateSettingsModal === "function") {
+        window.CortexPrivateAssistant.hydrateSettingsModal();
+    }
 }
 
 function closeSettingsModal() {
@@ -9251,6 +9254,11 @@ async function testDiscordWebhook() {
     const input = document.getElementById("discordWebhookInput");
     if (!input) return;
     const url = input.value.trim();
+
+    if (!url && window.CortexPrivateAssistant && window.CortexPrivateAssistant.backendAvailable && typeof window.CortexPrivateAssistant.testDiscordAlert === "function") {
+        await window.CortexPrivateAssistant.testDiscordAlert();
+        return;
+    }
 
     const isTeams = url.includes("office.com") || url.includes("logic.azure.com") || url.includes("microsoft.com");
     const isDiscord = url.startsWith("https://discord.com/api/webhooks/") || url.startsWith("https://canary.discord.com/api/webhooks/");
@@ -10427,6 +10435,9 @@ function updateVaultStatusUI() { CortexAuthVault.updateAuthUI(); }
 function openReleaseNotesModal() {
     const modal = document.getElementById("releaseNotesModal");
     if (modal) modal.classList.add("active");
+    if (window.CortexPrivateAssistant && typeof window.CortexPrivateAssistant.hydrateSettingsModal === "function") {
+        window.CortexPrivateAssistant.hydrateSettingsModal();
+    }
 }
 
 function closeReleaseNotesModal() {

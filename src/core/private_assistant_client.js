@@ -4,6 +4,12 @@
  */
 (function () {
     class CortexPrivateAssistantClient {
+        constructor() {
+            this.backendAvailable = Boolean(
+                typeof document !== 'undefined' && document.querySelector('meta[name="cortex-backend"]')
+            );
+        }
+
         async headers(extra = {}) {
             const h = { 'Content-Type': 'application/json', ...extra };
             if (window.CortexFirebaseSync && typeof window.CortexFirebaseSync.getIdToken === 'function') {
@@ -205,6 +211,58 @@
             } catch (e) {
                 return null;
             }
+        }
+
+        async hydrateSettingsModal() {
+            if (!this.backendAvailable) return;
+            try {
+                const healthRes = await fetch('/health?format=json', { cache: 'no-store' });
+                if (!healthRes.ok) return;
+                const health = await healthRes.json().catch(() => null);
+                if (!health || !health.components) return;
+                this.backendAvailable = true;
+
+                const comp = health.components;
+                const discordInput = document.getElementById('discordWebhookInput');
+                const discordHelp = document.getElementById('discordWebhookHelpText');
+                if (comp.discord && comp.discord.configured_in_env) {
+                    if (discordInput && !discordInput.value.trim()) {
+                        discordInput.placeholder = 'Configured via server .env (optional per-user override)';
+                    }
+                    if (discordHelp) {
+                        discordHelp.style.color = '#34d399';
+                        discordHelp.textContent = '✓ Configured via server .env — leave blank above unless setting a per-user override.';
+                    }
+                }
+
+                const apiStatus = document.getElementById('apiKeyStatusMessage');
+                if (comp.openrouter && comp.openrouter.configured_in_env && apiStatus) {
+                    apiStatus.style.color = '#34d399';
+                    apiStatus.textContent = '✓ Public-only OpenRouter key configured via server .env (personal data stays 100% local).';
+                }
+
+                if (comp.ollama && comp.ollama.status === 'ok') {
+                    const models = Array.isArray(comp.ollama.installed_models) ? comp.ollama.installed_models : [];
+                    const selected = comp.ollama.selected_model || models[0] || '';
+                    if (models.length && typeof window.fillLocalModelChoices === 'function') {
+                        window.fillLocalModelChoices(models, selected);
+                    }
+                    const lToggle = document.getElementById('localAiEnabledToggle');
+                    const lCfg = window.CortexLocalAI && typeof window.CortexLocalAI.getConfig === 'function'
+                        ? window.CortexLocalAI.getConfig()
+                        : null;
+                    if (lToggle && (!lCfg || !lCfg.model)) {
+                        lToggle.checked = true;
+                    }
+                    const localStatus = document.getElementById('localAiStatusMessage');
+                    if (localStatus && selected) {
+                        localStatus.style.color = '#34d399';
+                        localStatus.textContent = `✓ Connected via local server (${selected}) — personal data never leaves this device.`;
+                    }
+                }
+
+                await this.loadCostSummary();
+            } catch (e) {}
         }
     }
 

@@ -232,6 +232,8 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             return
         mime, _ = mimetypes.guess_type(str(target))
         content = target.read_bytes()
+        if clean == "index.html":
+            content = content.replace(b"</head>", b'<meta name="cortex-backend" content="private-assistant">\n</head>', 1)
         self.send_response(200)
         self.send_header("Content-Type", mime or "application/octet-stream")
         self.send_header("Cache-Control", "no-cache")

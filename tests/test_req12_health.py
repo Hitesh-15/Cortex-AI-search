@@ -39,6 +39,8 @@ class TestReq12Health(unittest.TestCase):
         self.assertEqual(data["components"]["database"]["status"], "ok")
         self.assertTrue(data["components"]["network"]["tailscale_only"])
         self.assertEqual(data["components"]["ollama"]["status"], "offline")
+        self.assertFalse(data["components"]["discord"]["configured_in_env"])
+        self.assertFalse(data["components"]["openrouter"]["configured_in_env"])
         self.assertIn("ollama serve", " ".join(data["degraded_reasons"]).lower())
 
         h_resp = requests.get(f"{self.base_url}/health", timeout=5)
