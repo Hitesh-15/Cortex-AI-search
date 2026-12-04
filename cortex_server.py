@@ -14,7 +14,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 import requests
 
@@ -32,6 +32,7 @@ from private_assistant.advisor import (
 from private_assistant.auth import (
     DEFAULT_SESSION_MAX_AGE_SECONDS,
     SESSION_COOKIE_NAME,
+    SESSION_SLIDING_REFRESH_AFTER_SECONDS,
     AuthError,
     authorize_claims,
     create_session_cookie_value,
@@ -354,14 +355,42 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _send_html(self, status: int, html: str) -> None:
+    def _send_html(
+        self,
+        status: int,
+        html: str,
+        extra_headers: dict[str, str] | None = None,
+    ) -> None:
         body = html.encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
+        if extra_headers:
+            for h_name, h_val in extra_headers.items():
+                self.send_header(h_name, h_val)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def _build_session_cookie_header(self, user: dict[str, Any]) -> str:
+        cookie_val = create_session_cookie_value(
+            self.ctx.crypto,
+            user["user_id"],
+            user["email"],
+            display_name=user.get("display_name") or "",
+        )
+        is_https = (self.headers.get("X-Forwarded-Proto") or "").strip().lower() == "https"
+        secure_attr = "; Secure" if is_https else ""
+        return (
+            f"{SESSION_COOKIE_NAME}={cookie_val}; HttpOnly; SameSite=Lax; "
+            f"Path=/; Max-Age={DEFAULT_SESSION_MAX_AGE_SECONDS}{secure_attr}"
+        )
+
+    def _maybe_sliding_cookie_headers(self, user: dict[str, Any]) -> dict[str, str] | None:
+        iat = int(getattr(self, "_session_cookie_iat", 0) or 0)
+        if iat > 0 and (int(time.time()) - iat) >= SESSION_SLIDING_REFRESH_AFTER_SECONDS:
+            return {"Set-Cookie": self._build_session_cookie_header(user)}
+        return None
 
     def _read_json_body(self) -> dict[str, Any]:
         length = int(self.headers.get("Content-Length", "0") or "0")
@@ -387,6 +416,7 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
         if not morsel or not morsel.value:
             return None
         claims = verify_session_cookie_value(self.ctx.crypto, morsel.value)
+        self._session_cookie_iat = int(claims.get("iat") or 0)
         if self.ctx.config.firebase_project_id or self.ctx.token_verifier is not None:
             return authorize_claims(self.ctx.conn, self.ctx.config, claims)
         return ensure_user(
@@ -503,52 +533,66 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/scorecard":
+            next_qs = "/?next=" + quote("/scorecard", safe="/")
             user = None
             try:
                 user = self._resolve_user()
             except AuthError as exc:
+                signin_target = html_lib.escape(next_qs if exc.status == 401 else "/")
                 self._send_html(
                     exc.status,
                     (
                         "<html><body style='background:#090d16;color:#f8fafc;font-family:sans-serif;padding:32px'>"
                         f"<h2>{html_lib.escape(exc.error)}</h2>"
                         f"<p>{html_lib.escape(exc.next_step)}</p>"
-                        "<a href='/' style='color:#38bdf8'>Open Cortex</a></body></html>"
-                    ),
-                )
-                return
-            if not user:
-                self._send_html(401, "<html><body><h2>Sign-in required</h2><a href='/'>Home</a></body></html>")
-                return
-            dash = get_scorecard_dashboard(self.ctx.conn, user["user_id"])
-            self._send_html(200, render_scorecard_html(dash))
-            return
-
-        if path.startswith("/items/"):
-            item_id = path.split("/items/", 1)[1].strip("/")
-            user = None
-            try:
-                user = self._resolve_user()
-            except AuthError as exc:
-                self._send_html(
-                    exc.status,
-                    (
-                        "<html><body style='background:#090d16;color:#f8fafc;font-family:sans-serif;padding:32px'>"
-                        f"<h2>{html_lib.escape(exc.error)}</h2>"
-                        f"<p>{html_lib.escape(exc.next_step)}</p>"
-                        "<a href='/' style='color:#38bdf8'>Open Cortex</a></body></html>"
+                        f"<a href='{signin_target}' style='color:#38bdf8'>Open Cortex</a></body></html>"
                     ),
                 )
                 return
             if not user:
                 self._send_html(
                     401,
-                    "<html><body style='background:#090d16;color:#f8fafc;font-family:sans-serif;padding:32px'><h2>Sign-In Required</h2><p>Please sign in on your Cortex dashboard to view this private item.</p><a href='/' style='color:#38bdf8'>Open Cortex</a></body></html>",
+                    (
+                        "<html><body style='background:#090d16;color:#f8fafc;font-family:sans-serif;padding:32px'>"
+                        "<h2>Sign-in required</h2>"
+                        "<p>Please sign in on Cortex to view your scorecard.</p>"
+                        f"<a href='{html_lib.escape(next_qs)}' style='color:#38bdf8'>Sign in &amp; open Scorecard</a></body></html>"
+                    ),
+                )
+                return
+            dash = get_scorecard_dashboard(self.ctx.conn, user["user_id"])
+            self._send_html(200, render_scorecard_html(dash), extra_headers=self._maybe_sliding_cookie_headers(user))
+            return
+
+        if path.startswith("/items/"):
+            item_id = path.split("/items/", 1)[1].strip("/")
+            safe_next_target = f"/items/{quote(item_id, safe='')}"
+            next_href = html_lib.escape(f"/?next={quote(safe_next_target, safe='/')}")
+            user = None
+            try:
+                user = self._resolve_user()
+            except AuthError as exc:
+                signin_target = next_href if exc.status == 401 else "/"
+                self._send_html(
+                    exc.status,
+                    (
+                        "<html><body style='background:#090d16;color:#f8fafc;font-family:sans-serif;padding:32px'>"
+                        f"<h2>{html_lib.escape(exc.error)}</h2>"
+                        f"<p>{html_lib.escape(exc.next_step)}</p>"
+                        f"<a href='{signin_target}' style='color:#38bdf8'>Open Cortex</a></body></html>"
+                    ),
+                )
+                return
+            if not user:
+                self._send_html(
+                    401,
+                    "<html><body style='background:#090d16;color:#f8fafc;font-family:sans-serif;padding:32px'><h2>Sign-In Required</h2><p>Please sign in on your Cortex dashboard to view this private item.</p>"
+                    f"<a href='{next_href}' style='color:#38bdf8'>Sign in &amp; open Item</a></body></html>",
                 )
                 return
             item = get_item(self.ctx.conn, item_id, user["user_id"])
             status_code, html_doc = render_item_page(item, item_id)
-            self._send_html(status_code, html_doc)
+            self._send_html(status_code, html_doc, extra_headers=self._maybe_sliding_cookie_headers(user))
             return
 
         if not path.startswith("/api/"):
@@ -808,20 +852,11 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
         uid = user["user_id"]
 
         if path == "/api/auth/session":
-            cookie_val = create_session_cookie_value(
-                self.ctx.crypto,
-                user["user_id"],
-                user["email"],
-                display_name=user.get("display_name") or "",
-            )
             self._send_json(
                 200,
                 {"ok": True, "user_id": user["user_id"], "email": user["email"]},
                 extra_headers={
-                    "Set-Cookie": (
-                        f"{SESSION_COOKIE_NAME}={cookie_val}; HttpOnly; SameSite=Lax; "
-                        f"Path=/; Max-Age={DEFAULT_SESSION_MAX_AGE_SECONDS}"
-                    ),
+                    "Set-Cookie": self._build_session_cookie_header(user),
                 },
             )
             return

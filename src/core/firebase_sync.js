@@ -240,18 +240,41 @@
             this.auth = authMod.getAuth(this.app);
             this.isInitialized = true;
 
+            let handledInitialAuthPrompt = false;
             authMod.onAuthStateChanged(this.auth, async (user) => {
                 this.user = user || null;
                 if (user) {
                     localStorage.setItem('cortex_firebase_enabled', 'true');
                     if (window.CortexPrivateAssistant && typeof window.CortexPrivateAssistant.onSignedIn === 'function') {
-                        window.CortexPrivateAssistant.onSignedIn(user).catch(() => {});
+                        await window.CortexPrivateAssistant.onSignedIn(user).catch(() => {});
+                    }
+                    const nextPath = this.getSafeNextPath();
+                    if (nextPath) {
+                        window.location.assign(nextPath);
+                        return;
+                    }
+                } else if (!handledInitialAuthPrompt && this.getSafeNextPath()) {
+                    handledInitialAuthPrompt = true;
+                    if (typeof window.openAuthModal === 'function') {
+                        window.openAuthModal();
                     }
                 }
+                handledInitialAuthPrompt = true;
                 this.updateUI();
             });
 
             return true;
+        }
+
+        getSafeNextPath() {
+            try {
+                const nextRaw = new URLSearchParams(window.location.search || '').get('next') || '';
+                const cleaned = nextRaw.trim();
+                if (/^\/(?:items\/[A-Za-z0-9_\-]+|scorecard)$/.test(cleaned)) {
+                    return cleaned;
+                }
+            } catch (e) {}
+            return '';
         }
 
         isSignedIn() {
@@ -289,6 +312,11 @@
                         await window.CortexPrivateAssistant.syncSessionCookie();
                     }
                     this.updateUI();
+                    const nextPath = this.getSafeNextPath();
+                    if (nextPath) {
+                        window.location.assign(nextPath);
+                        return;
+                    }
                 }
                 if (typeof window.showToast === 'function') {
                     window.showToast('Signed in via Firebase Auth • Data stored locally in SQLite', 'success');
@@ -321,6 +349,11 @@
                         await window.CortexPrivateAssistant.syncSessionCookie();
                     }
                     this.updateUI();
+                    const nextPath = this.getSafeNextPath();
+                    if (nextPath) {
+                        window.location.assign(nextPath);
+                        return;
+                    }
                 }
                 if (typeof window.showToast === 'function') {
                     window.showToast('Signed in via Firebase Auth • Local SQLite active', 'success');

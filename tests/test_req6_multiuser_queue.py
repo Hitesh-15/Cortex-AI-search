@@ -295,6 +295,30 @@ class TestReq6MultiUserQueue(unittest.TestCase):
         self.assertEqual(missing_key.status_code, 503)
         self.assertEqual(missing_key.json()["code"], "OPENROUTER_NOT_CONFIGURED")
 
+    def test_30_day_session_cookie_https_secure_flag_and_next_redirect(self):
+        from private_assistant.auth import DEFAULT_SESSION_MAX_AGE_SECONDS
+
+        self.assertEqual(DEFAULT_SESSION_MAX_AGE_SECONDS, 30 * 86400)
+        unauth_item = requests.get(f"{self.base_url}/items/item_xyz_99", timeout=5)
+        self.assertEqual(unauth_item.status_code, 401)
+        self.assertIn("/?next=/items/item_xyz_99", unauth_item.text)
+
+        unauth_sc = requests.get(f"{self.base_url}/scorecard", timeout=5)
+        self.assertEqual(unauth_sc.status_code, 401)
+        self.assertIn("/?next=/scorecard", unauth_sc.text)
+
+        sess_resp = requests.post(
+            f"{self.base_url}/api/auth/session",
+            headers={"Authorization": "Bearer tok-admin", "X-Forwarded-Proto": "https"},
+            timeout=5,
+        )
+        self.assertEqual(sess_resp.status_code, 200)
+        cookie_hdr = sess_resp.headers.get("Set-Cookie", "")
+        self.assertIn("HttpOnly", cookie_hdr)
+        self.assertIn("SameSite=Lax", cookie_hdr)
+        self.assertIn(f"Max-Age={30 * 86400}", cookie_hdr)
+        self.assertIn("Secure", cookie_hdr)
+
 
 if __name__ == "__main__":
     unittest.main()

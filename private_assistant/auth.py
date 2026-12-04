@@ -130,7 +130,8 @@ def authorize_claims(conn: sqlite3.Connection, config: AppConfig, claims: dict[s
 
 
 SESSION_COOKIE_NAME = "cortex_session"
-DEFAULT_SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 7  # 7 days
+DEFAULT_SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30  # 30 days
+SESSION_SLIDING_REFRESH_AFTER_SECONDS = 60 * 60 * 24  # Refresh cookie every 24h when active
 
 
 def create_session_cookie_value(
@@ -184,4 +185,5 @@ def verify_session_cookie_value(
         "sub": uid,
         "email": email,
         "name": str(data.get("name") or "").strip(),
+        "iat": issued_at,
     }
