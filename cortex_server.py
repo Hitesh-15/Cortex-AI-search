@@ -13,6 +13,16 @@ from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
 from private_assistant.action_log import answer_log_question, get_user_logs, log_action
+from private_assistant.advisor import (
+    AdvisorScheduler,
+    delete_holding,
+    fetch_public_news_cards,
+    generate_research_ideas,
+    list_advisor_suggestions,
+    list_holdings,
+    list_news_cards,
+    upsert_holding,
+)
 from private_assistant.auth import (
     AuthError,
     authorize_claims,
@@ -78,6 +88,7 @@ class ServerContext:
         )
         self.rate_limiter = PerUserRateLimiter(max_requests=120, window_seconds=60.0)
         self.gmail_scheduler = GmailScheduler(self.conn, self.crypto, self.config, self.ollama)
+        self.advisor_scheduler = AdvisorScheduler(self.conn, self.config, self.ollama)
         self.llm_queue = OllamaRequestQueue(self.ollama)
         self.token_verifier = token_verifier
         self.started_at_epoch = time.time()
@@ -85,6 +96,7 @@ class ServerContext:
     def close(self) -> None:
         self.llm_queue.stop()
         self.gmail_scheduler.stop()
+        self.advisor_scheduler.stop()
         self.conn.close()
 
 
@@ -366,6 +378,15 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             usage["personal_route"] = route_model("personal", user_settings=settings, local_default=self.ctx.ollama.default_model)
             self._send_json(200 if usage.get("ok") else 502, usage)
             return
+        if path == "/api/holdings":
+            self._send_json(200, {"ok": True, "user_id": uid, "holdings": list_holdings(self.ctx.conn, uid)})
+            return
+        if path == "/api/advisor/news":
+            self._send_json(200, {"ok": True, "cards": list_news_cards(self.ctx.conn)})
+            return
+        if path == "/api/advisor/suggestions":
+            self._send_json(200, {"ok": True, "user_id": uid, "suggestions": list_advisor_suggestions(self.ctx.conn, uid)})
+            return
 
         self._send_json(404, format_error("UNKNOWN_ROUTE", f"Unknown API endpoint: {path}", "Check the API route."))
 
@@ -453,6 +474,34 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
 
         if path == "/api/gmail/sync":
             res = sync_user_gmail(self.ctx.conn, self.ctx.crypto, self.ctx.config, uid, self.ctx.ollama)
+            self._send_json(200 if res.get("ok") else 400, res)
+            return
+        if path == "/api/holdings":
+            try:
+                saved = upsert_holding(
+                    self.ctx.conn,
+                    uid,
+                    asset_type=str(body.get("asset_type") or ""),
+                    symbol_or_name=str(body.get("symbol_or_name") or ""),
+                    quantity=float(body.get("quantity") or 0.0),
+                    cost_basis=float(body.get("cost_basis") or 0.0),
+                    currency=str(body.get("currency") or "USD"),
+                    account_label=str(body.get("account_label") or ""),
+                    notes=str(body.get("notes") or ""),
+                    price_source=str(body.get("price_source") or "user_entered"),
+                    price_timestamp=body.get("price_timestamp"),
+                    holding_id=body.get("id"),
+                )
+                self._send_json(200, {"ok": True, "holding": saved})
+            except (ValueError, PermissionError) as exc:
+                self._send_json(400, format_error("HOLDING_INVALID", str(exc), "Provide valid asset_type, symbol_or_name, and price_source."))
+            return
+        if path == "/api/advisor/news":
+            res = fetch_public_news_cards(self.ctx.conn, topics=body.get("topics"))
+            self._send_json(200, res)
+            return
+        if path == "/api/advisor/run":
+            res = generate_research_ideas(self.ctx.conn, self.ctx.config, uid, self.ctx.ollama)
             self._send_json(200 if res.get("ok") else 400, res)
             return
 
@@ -588,6 +637,11 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
         if path.startswith("/api/notes/"):
             nid = path.split("/api/notes/", 1)[1]
             ok = delete_note(self.ctx.conn, uid, nid)
+            self._send_json(200 if ok else 404, {"ok": ok, "deleted": ok})
+            return
+        if path.startswith("/api/holdings/"):
+            hid = path.split("/api/holdings/", 1)[1]
+            ok = delete_holding(self.ctx.conn, uid, hid)
             self._send_json(200 if ok else 404, {"ok": ok, "deleted": ok})
             return
         if path == "/api/data/all":
