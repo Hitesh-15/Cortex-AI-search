@@ -2,9 +2,9 @@
 
 - **Branch**: `feature/private-assistant`
 - **Base Commit**: `ec58c63` (`main`)
-- **Last Commit**: `37700aa` (Req 14) -> committing `req 3`
+- **Last Commit**: `13cd1fb` (Req 3) -> committing `req 4`
 - **Draft PR URL**: `https://github.com/Hitesh-15/Cortex-AI-search/pull/new/feature/private-assistant` (open draft PR via browser since `gh` CLI is not installed)
-- **What's Next**: Req 4 — Phone alerts via Discord webhook
+- **What's Next**: Req 5 — Phone access via Tailscale + `docs/TAILSCALE.md`
 - **Environment Notes / Blockers**:
   - Python 3.14.6 (`sqlite3`, `cryptography`, `google-auth`, `requests`, `selenium` installed).
   - Ollama is running at `http://localhost:11434` with `gpt-oss:20b` available.
@@ -20,8 +20,8 @@
 | 3 | Req 7 | Safety rules (read/summarize/alert/draft only & secret redaction) | DONE | `python -m unittest tests/test_req7_safety.py -v` (3/3 OK) | `840d7b5` |
 | 4 | Req 8 | Guardrails in code (allowlist, rate limits, plain-English errors) | DONE | `python -m unittest tests/test_req8_guardrails.py -v` (3/3 OK; Req 1+8 8/8 OK) | `023a09d` |
 | 5 | Req 14 | Discord alert deep links (`/items/<id>` + 404 fix) | DONE | `python -m unittest tests/test_req14_deep_links.py -v` (3/3 OK); `python scratch/check_js.py` (0 errors) | `37700aa` |
-| 6 | Req 3 | Read-only Gmail tracking (`gmail.readonly`, encrypted tokens, 15m sync) | DONE | `python -m unittest tests/test_req3_gmail_readonly.py -v` (3/3 OK) | pending |
-| 7 | Req 4 | Phone alerts via Discord webhook | NOT STARTED | - | - |
+| 6 | Req 3 | Read-only Gmail tracking (`gmail.readonly`, encrypted tokens, 15m sync) | DONE | `python -m unittest tests/test_req3_gmail_readonly.py -v` (3/3 OK) | `13cd1fb` |
+| 7 | Req 4 | Phone alerts via Discord webhook | DONE | `python -m unittest tests/test_req4_discord_alerts.py -v` (3/3 OK) | pending |
 | 8 | Req 5 | Phone access via Tailscale + `docs/TAILSCALE.md` | NOT STARTED | - | - |
 | 9 | Req 6 | Multi-user isolation, invite allowlist & shared Ollama queue | NOT STARTED | - | - |
 | 10 | Req 9 | Per-user Action Log readable by user & assistant | NOT STARTED | - | - |

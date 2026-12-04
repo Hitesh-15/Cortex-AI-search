@@ -12,6 +12,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from private_assistant.config import REPO_ROOT, AppConfig, save_install_settings
+from private_assistant.discord_alerts import send_discord_alert
 from private_assistant.db import (
     delete_note,
     delete_thread,
@@ -259,6 +260,29 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             res = set_gmail_schedule(self.ctx.conn, uid, interval)
             self._send_json(200, res)
             return
+        if path == "/api/alerts/test":
+            settings = get_user_settings(self.ctx.conn, uid)
+            webhook = str(body.get("webhook_url") or settings.get("discord_webhook_url") or self.ctx.config.discord_webhook_url or "").strip()
+            test_item = create_item(
+                self.ctx.conn,
+                uid,
+                item_type="test_alert",
+                title="Cortex Discord Alert Test",
+                summary="Test notification verifying Tailscale deep links and tag filtering.",
+                tag="needs-reply",
+                source_url="",
+            )
+            res = send_discord_alert(
+                webhook_url=webhook,
+                item_id=test_item["id"],
+                title=test_item["title"],
+                summary=test_item["summary"],
+                tag=test_item["tag"],
+                base_url=self.ctx.config.tailscale_base_url,
+                sender="system@cortex.local",
+            )
+            self._send_json(200 if res.get("ok") else 400, res)
+            return
 
         self._send_json(404, {"ok": False, "error": f"Unknown API endpoint: {path}", "next_step": "Check the API route."})
 
@@ -333,6 +357,29 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             res = set_gmail_schedule(self.ctx.conn, uid, interval)
             self._send_json(200, res)
             return
+        if path == "/api/alerts/test":
+            settings = get_user_settings(self.ctx.conn, uid)
+            webhook = str(body.get("webhook_url") or settings.get("discord_webhook_url") or self.ctx.config.discord_webhook_url or "").strip()
+            test_item = create_item(
+                self.ctx.conn,
+                uid,
+                item_type="test_alert",
+                title="Cortex Discord Alert Test",
+                summary="Test notification verifying Tailscale deep links and tag filtering.",
+                tag="needs-reply",
+                source_url="",
+            )
+            res = send_discord_alert(
+                webhook_url=webhook,
+                item_id=test_item["id"],
+                title=test_item["title"],
+                summary=test_item["summary"],
+                tag=test_item["tag"],
+                base_url=self.ctx.config.tailscale_base_url,
+                sender="system@cortex.local",
+            )
+            self._send_json(200 if res.get("ok") else 400, res)
+            return
 
         self._send_json(404, {"ok": False, "error": f"Unknown API endpoint: {path}", "next_step": "Check the API route."})
 
@@ -366,6 +413,29 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             interval = int(body.get("gmail_interval_min") or 15)
             res = set_gmail_schedule(self.ctx.conn, uid, interval)
             self._send_json(200, res)
+            return
+        if path == "/api/alerts/test":
+            settings = get_user_settings(self.ctx.conn, uid)
+            webhook = str(body.get("webhook_url") or settings.get("discord_webhook_url") or self.ctx.config.discord_webhook_url or "").strip()
+            test_item = create_item(
+                self.ctx.conn,
+                uid,
+                item_type="test_alert",
+                title="Cortex Discord Alert Test",
+                summary="Test notification verifying Tailscale deep links and tag filtering.",
+                tag="needs-reply",
+                source_url="",
+            )
+            res = send_discord_alert(
+                webhook_url=webhook,
+                item_id=test_item["id"],
+                title=test_item["title"],
+                summary=test_item["summary"],
+                tag=test_item["tag"],
+                base_url=self.ctx.config.tailscale_base_url,
+                sender="system@cortex.local",
+            )
+            self._send_json(200 if res.get("ok") else 400, res)
             return
 
         self._send_json(404, {"ok": False, "error": f"Unknown API endpoint: {path}", "next_step": "Check the API route."})
@@ -407,6 +477,29 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             interval = int(body.get("gmail_interval_min") or 15)
             res = set_gmail_schedule(self.ctx.conn, uid, interval)
             self._send_json(200, res)
+            return
+        if path == "/api/alerts/test":
+            settings = get_user_settings(self.ctx.conn, uid)
+            webhook = str(body.get("webhook_url") or settings.get("discord_webhook_url") or self.ctx.config.discord_webhook_url or "").strip()
+            test_item = create_item(
+                self.ctx.conn,
+                uid,
+                item_type="test_alert",
+                title="Cortex Discord Alert Test",
+                summary="Test notification verifying Tailscale deep links and tag filtering.",
+                tag="needs-reply",
+                source_url="",
+            )
+            res = send_discord_alert(
+                webhook_url=webhook,
+                item_id=test_item["id"],
+                title=test_item["title"],
+                summary=test_item["summary"],
+                tag=test_item["tag"],
+                base_url=self.ctx.config.tailscale_base_url,
+                sender="system@cortex.local",
+            )
+            self._send_json(200 if res.get("ok") else 400, res)
             return
 
         self._send_json(404, {"ok": False, "error": f"Unknown API endpoint: {path}", "next_step": "Check the API route."})
