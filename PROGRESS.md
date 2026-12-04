@@ -2,9 +2,9 @@
 
 - **Branch**: `feature/private-assistant`
 - **Base Commit**: `ec58c63` (`main`)
-- **Last Commit**: `366ee39` (Req 16) -> committing `v7.3.0` release & verification summary
-- **Draft PR URL**: `https://github.com/Hitesh-15/Cortex-AI-search/pull/new/feature/private-assistant` (open PR from this link; `gh` CLI is not installed on this machine)
-- **What's Next**: User manual configuration (populate `.env`, install Tailscale, set Windows AC power/lid settings, authorize secondary Gmail OAuth) & merge PR after review
+- **Last Commit**: `c6fbd7c` (`v7.3.0` release & verification summary)
+- **Pull Request**: https://github.com/Hitesh-15/Cortex-AI-search/pull/2 (PR #2 — `MERGED -> main`)
+- **What's Next**: Step 1 user configuration (`.env` secrets, Tailscale, Windows AC power/lid settings, secondary Gmail OAuth consent)
 - **Environment Notes / Blockers**:
   - Python 3.14.6 (`sqlite3`, `cryptography`, `google-auth`, `requests`, `selenium` installed).
   - Ollama is running at `http://localhost:11434` with `gpt-oss:20b` available.
