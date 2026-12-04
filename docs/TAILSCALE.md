@@ -52,3 +52,39 @@ Cortex isolates every person's data (threads, notes, Gmail, alerts, Vault, holdi
    - In Cortex (signed in as `ADMIN_EMAIL` set in `.env`), add their Google/Firebase sign-in email via **Admin -> Invite User** (or `POST /api/admin/invites`).
    - Uninvited users are blocked with HTTP `403`, even if they reach the Tailscale IP.
    - When they sign in with their own Firebase account, all Ollama prompts queue safely so multiple users never crash your laptop.
+
+---
+
+## 5. Always-On Windows Laptop Setup (32 GB Host)
+Keep your Windows laptop acting as a silent, private 24/7 home server (Tailscale-only — never exposed to public internet):
+
+### A. Keep Laptop Awake on AC Power (Do Not Sleep When Lid Closes)
+Run these commands in an Administrator PowerShell prompt (or set via Control Panel → Power Options):
+```powershell
+# Never sleep when plugged into AC power
+powercfg /change standby-timeout-ac 0
+powercfg /change hibernate-timeout-ac 0
+# Set "Close the lid" action on AC power to "Do nothing" (0 = Do nothing)
+powercfg /setacvalueindex SCHEME_CURRENT SUB_BUTTONS LIDACTION 0
+powercfg /setactive SCHEME_CURRENT
+```
+*(Plug the laptop into power and keep vents clear so `gpt-oss:20b` runs cool.)*
+
+### B. Auto-Start Tailscale, Ollama, and Cortex on Windows Boot
+1. **Tailscale**: Enable *Run unattended / Start Tailscale when Windows starts* in Tailscale Preferences (or service mode).
+2. **Ollama**: Ensure Ollama launches at sign-in/boot (`ollama serve`), or register a Scheduled Task:
+   ```powershell
+   schtasks /create /tn "CortexOllama" /tr "ollama serve" /sc ONLOGON /f
+   ```
+3. **Cortex Server**: Register a Scheduled Task to start `cortex_server.py` automatically when Windows starts:
+   ```powershell
+   schtasks /create /tn "CortexPrivateAssistant" /tr "python C:\Users\<YOU>\Cortex-AI-search\cortex_server.py" /sc ONLOGON /f
+   ```
+
+### C. Verify Live Health
+Open your browser (on laptop or phone via Tailscale) and visit:
+```text
+http://100.x.y.z:8080/health
+```
+The Health Check page reports SQLite status, Ollama reachability + installed models, bind-safety status, Gmail sync state, Vault index counts, and queue depth.
+

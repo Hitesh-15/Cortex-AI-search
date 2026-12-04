@@ -51,6 +51,7 @@ from private_assistant.gmail_service import (
     sync_user_gmail,
 )
 from private_assistant.guardrails import PerUserRateLimiter, format_error
+from private_assistant.health import collect_health, render_health_html
 from private_assistant.items import build_item_url, create_item, get_item, render_item_page
 from private_assistant.llm_queue import OllamaRequestQueue
 from private_assistant.network import is_client_ip_allowed, validate_bind_host
@@ -221,6 +222,16 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             return
         parsed = urlparse(self.path)
         path = parsed.path
+
+        if path == "/health":
+            qs = parse_qs(parsed.query)
+            accept = (self.headers.get("Accept") or "").lower()
+            report = collect_health(self.ctx)
+            if "json" in (qs.get("format") or []) or "application/json" in accept:
+                self._send_json(200, report)
+            else:
+                self._send_html(200, render_health_html(report))
+            return
 
         if path.startswith("/items/"):
             item_id = path.split("/items/", 1)[1].strip("/")
