@@ -162,8 +162,8 @@ class CortexInstitutionalRadarEngine {
     }
 
     /**
-     * Synthesizes a cross-asset Global Smart Money Buy/Sell & Allocation Matrix
-     * spanning Equities, Commodities/Hard Assets, Sovereign Yields/Credit, and Global Macro.
+     * Synthesizes live public institutional headlines paired with direct links to primary filing directories
+     * (zero hardcoded Buy/Sell recommendations or synthetic asset ratings).
      */
     async synthesizeGlobalSmartMoneyRadar() {
         const liveSources = [];
@@ -173,84 +173,29 @@ class CortexInstitutionalRadarEngine {
                     'institutional 13F filings insider buying central bank gold reserves treasury yields commodity flows',
                     'finance'
                 );
-                if (Array.isArray(fetched)) liveSources.push(...fetched.slice(0, 5));
+                if (Array.isArray(fetched)) liveSources.push(...fetched.slice(0, 8));
             }
         } catch (e) {}
 
-        const matrix = [
-            {
-                assetClass: "Hard Assets, Monetary & Industrial Metals (Gold, Silver, Copper)",
-                signal: "HIGH-CONVICTION ACCUMULATION",
-                direction: "buy",
-                catalysts: "Central bank reserve diversification (BIS / World Gold Council), electrification & AI datacenter grid copper deficits, and sovereign fiscal deficit hedging.",
-                trackedVia: [
-                    { name: "BIS Central Bank Reports", url: "https://www.bis.org/" },
-                    { name: "FRED Commodity & Real Yield Series", url: "https://fred.stlouisfed.org/" },
-                    { name: "Macrotrends Gold/Yield Ratios", url: "https://www.macrotrends.net/" }
-                ]
-            },
-            {
-                assetClass: "Quality Cash-Flow Compounders & Insider Cluster Buys (Global Equities)",
-                signal: "SELECTIVE ACCUMULATION ON PULLBACKS",
-                direction: "buy",
-                catalysts: "Multi-executive Form 4 open-market cluster buying in energy infrastructure, grid power, cybersecurity, and cash-generative industrials alongside 13F value concentration.",
-                trackedVia: [
-                    { name: "OpenInsider Cluster Buys", url: "http://openinsider.com/latest-cluster-buys" },
-                    { name: "Dataroma Superinvestor Consensus", url: "https://www.dataroma.com/m/home.php" },
-                    { name: "SEC EDGAR 13F & Form 4", url: "https://www.sec.gov/edgar/searchedgar/companysearch" }
-                ]
-            },
-            {
-                assetClass: "Short-Duration Sovereign T-Bills & Inflation-Protected Debt (TIPS / Global Short Rates)",
-                signal: "CORE LIQUIDITY BALLAST",
-                direction: "hold_accumulate",
-                catalysts: "Berkshire-style record short-term Treasury bill dry-powder positioning earning positive real carry with zero duration convexity risk while awaiting credit spread widening.",
-                trackedVia: [
-                    { name: "Berkshire Hathaway Reports", url: "https://www.berkshirehathaway.com/letters/letters.html" },
-                    { name: "Federal Reserve H.15 Yields", url: "https://www.federalreserve.gov/newsevents.htm" },
-                    { name: "Damodaran Country Risk & ERP", url: "https://pages.stern.nyu.edu/~adamodar/" }
-                ]
-            },
-            {
-                assetClass: "Unprofitable High-Multiple Momentum & Tight-Spread High-Yield Credit",
-                signal: "DISTRIBUTION / INSIDER SELLING WARNING",
-                direction: "sell_trim",
-                catalysts: "Elevated C-suite Form 4 scheduled/opportunistic selling where equity risk premiums are compressed and high-yield credit spreads price near-zero default risk (Oaktree / GMO cycle warnings).",
-                trackedVia: [
-                    { name: "Oaktree Credit Cycle Memos", url: "https://www.oaktreecapital.com/insights/memos" },
-                    { name: "GMO 7-Year Asset Class Forecasts", url: "https://www.gmo.com/americas/research-library/" },
-                    { name: "Capitol Trades & Insider Sales", url: "http://openinsider.com/latest-insider-trading" }
-                ]
-            },
-            {
-                assetClass: "Global Energy, Uranium, Power Grid & Non-US Value Markets",
-                signal: "CONTRARIAN REAL-ASSET ALLOCATION",
-                direction: "buy",
-                catalysts: "Baseload power bottlenecks for hyperscale compute, multi-year underinvestment in physical extraction (Our Finite World), and wide valuation discounts in international cash-flow leaders (ETFdb / Curvo).",
-                trackedVia: [
-                    { name: "ETFdb Global Asset Flows", url: "https://etfdb.com/" },
-                    { name: "Our Finite World Energy Macro", url: "https://ourfiniteworld.com/" },
-                    { name: "J.P. Morgan Guide to the Markets", url: "https://am.jpmorgan.com/us/en/asset-management/adv/insights/market-insights/guide-to-the-markets/" }
-                ]
-            }
+        const primaryLinks = [
+            { name: "SEC EDGAR Filings", url: "https://www.sec.gov/edgar/searchedgar/companysearch" },
+            { name: "OpenInsider Form 4", url: "http://openinsider.com/latest-cluster-buys" },
+            { name: "Dataroma 13F Consensus", url: "https://www.dataroma.com/m/home.php" },
+            { name: "FRED Macro Series", url: "https://fred.stlouisfed.org/" },
+            { name: "Federal Reserve", url: "https://www.federalreserve.gov/newsevents.htm" },
+            { name: "BIS Statistics", url: "https://www.bis.org/" },
+            { name: "Oaktree Memos", url: "https://www.oaktreecapital.com/insights/memos" },
+            { name: "Damodaran Valuation Data", url: "https://pages.stern.nyu.edu/~adamodar/" }
         ];
 
         let narrative = null;
-        if (window.CortexLocalAI && window.CortexLocalAI.isEnabled() && typeof window.CortexLocalAI.summarizeStructured === 'function') {
-            const summarySources = liveSources.length
-                ? liveSources
-                : matrix.flatMap((row) => (row.trackedVia || []).map((link) => ({
-                    title: link.name,
-                    url: link.url,
-                    snippet: row.catalysts
-                })));
-            const extra = matrix.map((row) => `${row.assetClass}: ${row.signal}. ${row.catalysts}`).join('\n');
+        if (liveSources.length > 0 && window.CortexLocalAI && window.CortexLocalAI.isEnabled() && typeof window.CortexLocalAI.summarizeStructured === 'function') {
             try {
                 const summary = await window.CortexLocalAI.summarizeStructured(
                     'smart money radar summary',
-                    'Cross-asset institutional positioning',
-                    summarySources,
-                    extra
+                    'Cross-asset institutional positioning from live retrieved headlines',
+                    liveSources,
+                    ''
                 );
                 if (summary && summary.success) {
                     const text = (summary.parsed && summary.parsed.thesis)
@@ -273,9 +218,10 @@ class CortexInstitutionalRadarEngine {
             totalTrackedSites: this.sources.length,
             dailySitesCount: this.getDailyTrackableSources().length,
             liveHeadlines: liveSources,
-            allocationMatrix: matrix,
+            primaryLinks,
+            allocationMatrix: [],
             narrative,
-            disclaimer: "Institutional flow & valuation synthesis for research purposes only — verify filings independently before allocating capital."
+            disclaimer: "Live retrieved headlines & curated primary filing directory — click through to verify official SEC/central bank disclosures directly."
         };
     }
 }

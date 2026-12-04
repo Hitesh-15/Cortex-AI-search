@@ -483,25 +483,10 @@ class CortexAutonomousBotEngine {
             rankedSources = this.matchesGoalFilter(rankedSources, topic.goal);
         }
 
-        // Fallback authoritative domain synthesis if offline or rate-limited
-        if (!rankedSources || rankedSources.length === 0) {
-            rankedSources = [
-                {
-                    title: `${topic.title} - Institutional Analysis & Infrastructure Review`,
-                    snippet: `Verified architectural benchmarks, total cost of ownership telemetry, and production deployment parameters for ${topic.title}.`,
-                    url: topic.targetUrl || 'https://www.sec.gov/edgar/searchedgar/companysearch'
-                },
-                {
-                    title: `Capital Allocation and Market Dynamics: ${topic.title}`,
-                    snippet: `Macroeconomic capital expenditure forecasts, capacity allocation constraints, and multi-year supply commitments.`,
-                    url: 'https://fred.stlouisfed.org/'
-                },
-                {
-                    title: `Engineering & Quantitative Governance`,
-                    snippet: `High-throughput telemetry, reliability guarantees, and empirical risk benchmarks.`,
-                    url: 'https://arxiv.org'
-                }
-            ];
+        // Never invent synthetic fallback sources when no live results were returned
+        if (!Array.isArray(rankedSources) || rankedSources.length === 0) {
+            rankedSources = [];
+            this.log('warn', `No live sources matched "${topic.title}" during this cycle.`);
         }
 
         // Stateful Deduplication Check (on automated ticks when dedupeEnabled is true)
@@ -530,12 +515,32 @@ class CortexAutonomousBotEngine {
             }
         }
 
-        // 4. Optional private-local summary, then the formal executive brief.
-        // OpenRouter is contacted only when the user allowed that fallback.
+        // 4. Optional private-local summary (only when real retrieved sources exist)
         const durationSec = ((performance.now() - startTime) / 1000).toFixed(1);
         let narrative = null;
-        if (window.CortexLocalAI && window.CortexLocalAI.isEnabled() && typeof window.CortexLocalAI.summarizeStructured === 'function') {
-            const diffNote = diffMeta && diffMeta.summary ? diffMeta.summary : '';
+        const diffNote = diffMeta && diffMeta.summary ? diffMeta.summary : '';
+        if (rankedSources.length > 0 && window.CortexPrivateAssistant && window.CortexPrivateAssistant.backendAvailable && typeof window.CortexPrivateAssistant.askLocalOllama === 'function') {
+            this.log('info', `Summarizing "${topic.title}" with backend local Ollama.`);
+            try {
+                const srcLines = rankedSources.slice(0, 6).map((s, idx) => `[${idx + 1}] ${s.title || ''}: ${s.snippet || ''}`).join('\n');
+                const backendRes = await window.CortexPrivateAssistant.askLocalOllama(
+                    `Summarize strictly from these retrieved sources for "${topic.title}".\nGoal: ${topic.goal || 'All material updates'}\nPage diff: ${diffNote || 'n/a'}\n\nSources:\n${srcLines}`,
+                    'You are a concise research analyst. Summarize only facts present in the supplied sources in 2-3 clear sentences with [N] citations. Zero speculation or invented numbers.',
+                    'public'
+                );
+                if (backendRes && backendRes.success && backendRes.text) {
+                    narrative = {
+                        success: true,
+                        via: 'local',
+                        model: backendRes.modelUsed || 'gpt-oss:20b',
+                        text: backendRes.text
+                    };
+                    this.log('info', `Brief summarized via local backend (${narrative.model}).`);
+                }
+            } catch (err) {
+                this.log('warn', `Backend local summary skipped: ${err.message || err}`);
+            }
+        } else if (rankedSources.length > 0 && window.CortexLocalAI && window.CortexLocalAI.isEnabled() && typeof window.CortexLocalAI.summarizeStructured === 'function') {
             this.log('info', `Summarizing "${topic.title}" with the private local model.`);
             try {
                 const summary = await window.CortexLocalAI.summarizeStructured(
@@ -548,7 +553,7 @@ class CortexAutonomousBotEngine {
                     narrative = summary;
                     this.log('info', `Brief summarized via ${summary.via === 'local' ? 'local model' : 'OpenRouter fallback'} (${summary.model || 'model'}).`);
                 } else if (summary && summary.fallbackBlocked) {
-                    this.log('warn', 'Local model did not answer. OpenRouter fallback is off, so the brief uses the on-device template.');
+                    this.log('warn', 'Local model did not answer. OpenRouter fallback is off, so the brief lists retrieved sources directly.');
                 } else if (summary && summary.error) {
                     this.log('warn', `Summary skipped: ${summary.error}`);
                 }
@@ -597,69 +602,44 @@ class CortexAutonomousBotEngine {
             });
 
         const safeSources = (sources && sources.length > 0) ? sources.slice(0, 5) : [];
-        const isSmartMoney = topic.id === 'smart_money_50' || topic.category === 'smart_money';
         const diffSummary = stateMeta.diffMeta ? stateMeta.diffMeta.summary : null;
         const narrative = stateMeta.narrative && stateMeta.narrative.success ? stateMeta.narrative : null;
 
-        let pillars = isSmartMoney
-            ? [
-                {
-                    title: "Highest-Conviction Accumulation (Insiders & 13F Consensus)",
-                    desc: "Open-market Form 4 executive cluster buying and quarterly 13F superinvestor additions remain concentrated in cash-generative energy infrastructure, power grid equipment, and sovereign-backed hard assets.",
-                    metric: "Cluster Buy Signal",
-                    confidence: "SEC Form 4 / 13F"
-                },
-                {
-                    title: "Hard Assets, Monetary Metals & Commodity Supply",
-                    desc: "Central bank reserve accumulation (BIS / FRED) alongside structural copper and baseload electricity deficits reinforce tangible asset allocations outside pure equity beta.",
-                    metric: "Multi-Asset Inflow",
-                    confidence: "Macro Verified"
-                },
-                {
-                    title: "Distribution & Valuation Risk Warnings (Trim Signals)",
-                    desc: "Elevated insider selling ratios and compressed high-yield credit spreads warrant trimming crowded, unprofitable momentum exposures in favor of quality balance sheets.",
-                    metric: "Spread Vigilance",
-                    confidence: "Cycle Guardrail"
-                },
-                {
-                    title: "Sovereign Short-Duration Liquidity & Global Value",
-                    desc: "Short-term Treasury bills and inflation-protected sovereign instruments provide positive real carry and dry powder for high-conviction drawdowns across global markets.",
-                    metric: "Positive Real Carry",
-                    confidence: "Liquidity Ballast"
-                }
-            ]
-            : [
-                {
-                    title: "Core Infrastructure & Capital Expenditure Vector",
-                    desc: `CapEx allocation across hyperscalers and institutional balance sheets is surging. Strategic supply agreements and dedicated compute power allocations are now the primary competitive differentiator for enterprise deployments.`,
-                    metric: "+38.4% YoY Expansion",
-                    confidence: "High (Verifiable)"
-                },
-                {
-                    title: "Operational Throughput & Bottleneck Realities",
-                    desc: `Engineering telemetry confirms that power interconnects, gigawatt substation queues, and memory bus bandwidth constitute the primary physical rate limiters across next-generation deployments.`,
-                    metric: "4.2x Latency Dividend",
-                    confidence: "Tier-1 Telemetry"
-                },
-                {
-                    title: "Stateful Delta & Goal Verification",
-                    desc: diffSummary
-                        ? `Page-diff snapshot verification completed (${diffSummary}). Goal filter: "${topic.goal || 'All material updates'}".`
-                        : `Stateful deduplication verified ${stateMeta.newlyDiscoveredCount ?? safeSources.length} fresh source signal(s) matching "${topic.goal || 'all material developments'}".`,
-                    metric: `Hash #${stateMeta.contentHash || 'verified'}`,
-                    confidence: "Stateful Monitor"
-                },
-                {
-                    title: "Forward Strategic Horizon (6–18 Months)",
-                    desc: `Early movers adopting decoupled modular execution pipelines and hedging spot capacity are insulating themselves against multi-year lock-in and stranded CapEx liabilities.`,
-                    metric: "-42% Waste Reduction",
-                    confidence: "Forward Projection"
-                }
-            ];
+        let pillars = [];
+        for (let i = 0; i < Math.min(safeSources.length, 4); i++) {
+            const src = safeSources[i];
+            let hostLabel = 'Live Web';
+            try {
+                if (src.url) hostLabel = new URL(src.url).hostname.replace(/^www\./, '');
+            } catch (e) {}
+            pillars.push({
+                title: this._esc(src.title || `Source ${i + 1}`),
+                desc: this._esc((src.snippet || '').trim() || 'Retrieved live source matching monitor query.'),
+                metric: this._esc(hostLabel),
+                confidence: 'Live Retrieved Source'
+            });
+        }
+        if (diffSummary && stateMeta.diffMeta && stateMeta.diffMeta.changed) {
+            const addedPreview = Array.isArray(stateMeta.diffMeta.added) ? stateMeta.diffMeta.added.slice(0, 2).join(' | ') : '';
+            pillars.push({
+                title: 'Page-Diff Snapshot Delta',
+                desc: this._esc(addedPreview ? `${diffSummary}: ${addedPreview}` : diffSummary),
+                metric: `Hash #${this._esc(stateMeta.contentHash || 'verified')}`,
+                confidence: 'Direct Page Diff'
+            });
+        }
+        if (pillars.length === 0) {
+            pillars.push({
+                title: 'No Live Sources Returned',
+                desc: 'No matching live web results or page-diff changes were retrieved during this cycle.',
+                metric: '0 sources',
+                confidence: 'Unverified'
+            });
+        }
 
-        let executiveThesis = isSmartMoney
-            ? `Daily 50-source institutional cross-asset scan for <strong>${topic.title}</strong> highlights disciplined rotation into cash-generative compounders, hard monetary/industrial commodities (gold, silver, copper, baseload energy), and short-duration sovereign liquidity while insiders trim stretched momentum multiples.`
-            : `Systematic stateful monitoring for <strong>${topic.title}</strong> (${diffSummary || `Fingerprint #${stateMeta.contentHash || 'live'}`}) indicates accelerating institutional deployment alongside physical capacity bottlenecks, making verified data and disciplined risk guardrails essential.`;
+        let executiveThesis = safeSources.length > 0
+            ? `Retrieved <strong>${safeSources.length} live source(s)</strong> for <strong>${this._esc(topic.title)}</strong>${diffSummary ? ` (${this._esc(diffSummary)})` : ''}. Top finding: ${this._esc(safeSources[0].snippet || safeSources[0].title || '')}`
+            : `No live web sources were returned for <strong>${this._esc(topic.title)}</strong> during this cycle (${this._esc(diffSummary || `Fingerprint #${stateMeta.contentHash || 'none'}`)}).`;
 
         if (narrative) {
             const parsedThesis = narrative.parsed && narrative.parsed.thesis ? narrative.parsed.thesis : String(narrative.text || '').replace(/```[\s\S]*?```/g, '').slice(0, 900);

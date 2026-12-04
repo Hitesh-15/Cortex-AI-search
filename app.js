@@ -12110,36 +12110,40 @@ async function runLiveSmartMoneyRadarUI() {
 
     try {
         const radar = await window.CortexInstitutionalRadar.synthesizeGlobalSmartMoneyRadar();
-        const badgeColor = (dir) => dir === "buy" ? "#34d399" : (dir === "sell_trim" ? "#f87171" : "#fbbf24");
-        const badgeBg = (dir) => dir === "buy" ? "rgba(16,185,129,0.14)" : (dir === "sell_trim" ? "rgba(239,68,68,0.14)" : "rgba(245,158,11,0.14)");
+        const headlines = Array.isArray(radar.liveHeadlines) ? radar.liveHeadlines : [];
+        const links = Array.isArray(radar.primaryLinks) ? radar.primaryLinks : [];
 
         const narrativeBlock = (radar.narrative && radar.narrative.text)
             ? `<div style="background: rgba(16,185,129,0.08); border: 1px solid rgba(16,185,129,0.28); border-radius: 10px; padding: 12px 14px; margin-bottom: 14px;"><div style="font-size: 0.84rem; color: #e2e8f0; line-height: 1.55;">${escapeHTML(radar.narrative.text)}</div><div style="font-size: 0.72rem; color: #94a3b8; margin-top: 6px;">${escapeHTML(radar.narrative.attribution || '')}</div></div>`
             : '';
 
+        const headlinesHtml = headlines.length > 0
+            ? headlines.map((item) => `
+                <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 12px 15px;">
+                    <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 4px;">
+                        <a href="${escapeHTML(item.url || '#')}" target="_blank" rel="noopener" style="font-size: 0.86rem; font-weight: 600; color: #38bdf8; text-decoration: none;">${escapeHTML(item.title || 'Live Market Report')}</a>
+                        <span style="font-size: 0.70rem; color: #94a3b8;">${escapeHTML(item.domain || 'Web Source')}</span>
+                    </div>
+                    <div style="font-size: 0.79rem; color: #cbd5e1; line-height: 1.5;">${escapeHTML(item.snippet || '')}</div>
+                </div>
+            `).join('')
+            : `<div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 12px 15px; font-size: 0.81rem; color: #94a3b8;">No live headlines returned right now — open any primary filing source below directly.</div>`;
+
         out.innerHTML = `
             <div style="background: rgba(15, 23, 42, 0.92); border: 1px solid rgba(56, 189, 248, 0.32); border-radius: 14px; padding: 18px 22px; box-shadow: 0 10px 30px rgba(0,0,0,0.35);">
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 10px;">
-                    <strong style="color: #f8fafc; font-size: 0.96rem;"><i class="fa-solid fa-earth-americas text-cyan"></i> Cross-Asset Global Buy/Sell & Positioning Matrix (${radar.totalTrackedSites} Sites)</strong>
+                    <strong style="color: #f8fafc; font-size: 0.96rem;"><i class="fa-solid fa-earth-americas text-cyan"></i> Live Institutional Headlines &amp; Primary Source Directory (${radar.totalTrackedSites} Curated Sites)</strong>
                     <div style="display: flex; align-items: center; gap: 12px;">
-                        <span style="font-size: 0.75rem; color: #94a3b8;">${radar.dailySitesCount} High-Frequency Feeds Active</span>
+                        <span style="font-size: 0.75rem; color: #94a3b8;">${headlines.length} Live Result(s)</span>
                         <button type="button" class="btn-topic-action" onclick="document.getElementById('smartMoneyDynamicOutput').innerHTML=''" title="Collapse panel">Collapse &times;</button>
                     </div>
                 </div>
                 ${narrativeBlock}
-                <div style="display: flex; flex-direction: column; gap: 12px;">
-                    ${radar.allocationMatrix.map(row => `
-                        <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 13px 16px;">
-                            <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 6px;">
-                                <span style="font-size: 0.88rem; font-weight: 700; color: #f8fafc;">${escapeHTML(row.assetClass)}</span>
-                                <span style="font-size: 0.71rem; font-weight: 700; color: ${badgeColor(row.direction)}; background: ${badgeBg(row.direction)}; padding: 3px 9px; border-radius: 6px;">${escapeHTML(row.signal)}</span>
-                            </div>
-                            <div style="font-size: 0.80rem; color: #cbd5e1; line-height: 1.55; margin-bottom: 9px;">${escapeHTML(row.catalysts)}</div>
-                            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                                ${row.trackedVia.map(link => `<a href="${escapeHTML(link.url)}" target="_blank" rel="noopener" class="brief-source-chip"><i class="fa-solid fa-link"></i> ${escapeHTML(link.name)}</a>`).join('')}
-                            </div>
-                        </div>
-                    `).join('')}
+                <div style="display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px;">
+                    ${headlinesHtml}
+                </div>
+                <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                    ${links.map(link => `<a href="${escapeHTML(link.url)}" target="_blank" rel="noopener" class="brief-source-chip"><i class="fa-solid fa-link"></i> ${escapeHTML(link.name)}</a>`).join('')}
                 </div>
                 <div style="font-size: 0.74rem; color: #64748b; margin-top: 12px; font-style: italic;">${escapeHTML(radar.disclaimer)}</div>
             </div>

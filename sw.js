@@ -4,7 +4,7 @@
  * - Cache-first for static brand icons and manifest
  * - Strict bypass for all live search, market telemetry, and Firebase API requests
  */
-const CACHE_NAME = 'cortex-pwa-v7.3.2';
+const CACHE_NAME = 'cortex-pwa-v7.3.3';
 const APP_SHELL = [
     './',
     './index.html',
@@ -19,7 +19,7 @@ const APP_SHELL = [
 self.addEventListener('install', (event) => {
     event.waitUntil(
         caches.open(CACHE_NAME)
-            .then((cache) => cache.addAll(APP_SHELL).catch(() => {}))
+            .then((cache) => cache.addAll(APP_SHELL).catch(() => { }))
             .then(() => self.skipWaiting())
     );
 });

@@ -3,7 +3,8 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport"
+        content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no">
     <!-- PWA & Mobile Web App Standalone Meta Tags -->
     <meta name="theme-color" content="#030712">
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -24,12 +25,14 @@
     <meta http-equiv="Expires" content="0">
 
     <title>Cortex | Autonomous AI Market Intelligence & Research Desk</title>
-    <meta name="description" content="Executive Market Intelligence Workdesk with live web citations, frontier model gateway, deep autonomous research synthesis, local-first encryption, and optional cross-device cloud sync.">
+    <meta name="description"
+        content="Executive Market Intelligence Workdesk with live web citations, frontier model gateway, deep autonomous research synthesis, local-first encryption, and optional cross-device cloud sync.">
 
     <!-- Open Graph & Social Cards -->
     <meta property="og:site_name" content="Cortex AI Search">
     <meta property="og:title" content="Cortex | Autonomous AI Market Intelligence & Research Desk">
-    <meta property="og:description" content="Executive Market Intelligence Workdesk with live web citations, frontier model gateway, deep autonomous research synthesis, local-first encryption, and optional cross-device cloud sync.">
+    <meta property="og:description"
+        content="Executive Market Intelligence Workdesk with live web citations, frontier model gateway, deep autonomous research synthesis, local-first encryption, and optional cross-device cloud sync.">
     <meta property="og:image" content="og-image.png">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
@@ -38,14 +41,17 @@
     <meta property="og:url" content="https://ai.ambulkar.com/">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="Cortex | Autonomous AI Market Intelligence & Research Desk">
-    <meta name="twitter:description" content="Executive Market Intelligence Workdesk with live web citations, frontier model gateway, deep autonomous research synthesis, local-first encryption, and optional cross-device cloud sync.">
+    <meta name="twitter:description"
+        content="Executive Market Intelligence Workdesk with live web citations, frontier model gateway, deep autonomous research synthesis, local-first encryption, and optional cross-device cloud sync.">
     <meta name="twitter:image" content="og-image.png">
     <meta name="twitter:image:alt" content="Cortex Autonomous Market Intelligence and Research Workstation">
 
     <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
+        rel="stylesheet">
     <!-- Font Awesome Icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <!-- Custom CSS -->
@@ -75,7 +81,8 @@
                 </button>
             </div>
 
-            <button id="btnNewThread" class="btn-new-thread" onclick="resetToNewSearch()" title="Start New Search (Ctrl+K)">
+            <button id="btnNewThread" class="btn-new-thread" onclick="resetToNewSearch()"
+                title="Start New Search (Ctrl+K)">
                 <i class="fa-solid fa-plus"></i>
                 <span>New Search</span>
                 <span class="sidebar-kbd-hint">Ctrl K</span>
@@ -85,23 +92,28 @@
             <div class="sidebar-focus-section">
                 <span class="sidebar-section-title">Research Desks</span>
                 <div class="focus-nav">
-                    <div class="focus-nav-item active" data-mode="web" onclick="selectResearchDesk('web')" role="button" tabindex="0">
+                    <div class="focus-nav-item active" data-mode="web" onclick="selectResearchDesk('web')" role="button"
+                        tabindex="0">
                         <i class="fa-solid fa-globe text-cyan"></i>
                         <span>Market & Web</span>
                     </div>
-                    <div class="focus-nav-item" data-mode="finance" onclick="selectResearchDesk('finance')" role="button" tabindex="0">
+                    <div class="focus-nav-item" data-mode="finance" onclick="selectResearchDesk('finance')"
+                        role="button" tabindex="0">
                         <i class="fa-solid fa-chart-line text-cyan"></i>
                         <span>Financial Markets</span>
                     </div>
-                    <div class="focus-nav-item" data-mode="academic" onclick="selectResearchDesk('academic')" role="button" tabindex="0">
+                    <div class="focus-nav-item" data-mode="academic" onclick="selectResearchDesk('academic')"
+                        role="button" tabindex="0">
                         <i class="fa-solid fa-graduation-cap text-purple"></i>
                         <span>Academic & Research</span>
                     </div>
-                    <div class="focus-nav-item" data-mode="code" onclick="selectResearchDesk('code')" role="button" tabindex="0">
+                    <div class="focus-nav-item" data-mode="code" onclick="selectResearchDesk('code')" role="button"
+                        tabindex="0">
                         <i class="fa-solid fa-code text-emerald"></i>
                         <span>Engineering & Code</span>
                     </div>
-                    <div class="focus-nav-item" data-mode="writing" onclick="selectResearchDesk('writing')" role="button" tabindex="0">
+                    <div class="focus-nav-item" data-mode="writing" onclick="selectResearchDesk('writing')"
+                        role="button" tabindex="0">
                         <i class="fa-solid fa-pen-nib text-rose"></i>
                         <span>Executive Memos</span>
                     </div>
@@ -119,21 +131,27 @@
 
             <!-- CLEAN MINIMAL SIDEBAR FOOTER -->
             <div class="sidebar-footer">
-                <button id="btnOpenAutonomousBot" class="btn-sidebar-digest btn-sidebar-bot" onclick="openAutonomousBotModal()" title="Autonomous Research & Intelligence Monitoring Bot">
+                <button id="btnOpenAutonomousBot" class="btn-sidebar-digest btn-sidebar-bot"
+                    onclick="openAutonomousBotModal()" title="Autonomous Research & Intelligence Monitoring Bot">
                     <span><i class="fa-solid fa-robot text-cyan"></i> Autonomous Bot</span>
                     <span id="sidebarBotStatusDot" class="bot-status-indicator-dot"></span>
                 </button>
-                <button id="btnGenerateMorningDigest" class="btn-sidebar-digest" onclick="generateExecutiveMorningDigest()" title="Synthesize 24-Hour Executive Daily Digest across active topics">
+                <button id="btnGenerateMorningDigest" class="btn-sidebar-digest"
+                    onclick="generateExecutiveMorningDigest()"
+                    title="Synthesize 24-Hour Executive Daily Digest across active topics">
                     <i class="fa-solid fa-sun text-gold"></i> <span>Executive Daily Digest</span>
                 </button>
                 <div class="sidebar-icon-bar">
-                    <button id="btnOpenLibrary" class="btn-icon-footer" onclick="openLibraryModal()" title="Research Library & Saved Memos">
+                    <button id="btnOpenLibrary" class="btn-icon-footer" onclick="openLibraryModal()"
+                        title="Research Library & Saved Memos">
                         <i class="fa-solid fa-bookmark text-teal"></i>
                     </button>
-                    <button id="btnOpenSettings" class="btn-icon-footer" onclick="openSettingsModal()" title="Cortex Settings & AI Gateway">
+                    <button id="btnOpenSettings" class="btn-icon-footer" onclick="openSettingsModal()"
+                        title="Cortex Settings & AI Gateway">
                         <i class="fa-solid fa-gear"></i>
                     </button>
-                    <button id="btnClearHistory" class="btn-icon-footer text-muted" onclick="clearWorkspaceHistory()" title="Clear Workspace Search History">
+                    <button id="btnClearHistory" class="btn-icon-footer text-muted" onclick="clearWorkspaceHistory()"
+                        title="Clear Workspace Search History">
                         <i class="fa-solid fa-trash-can"></i>
                     </button>
                 </div>
@@ -148,7 +166,8 @@
                     <button id="btnMobileToggle" class="btn-mobile-toggle" aria-label="Toggle Mobile Navigation Menu">
                         <i class="fa-solid fa-bars"></i>
                     </button>
-                    <div class="header-brand-badge" onclick="switchToDashboardView()" title="Return to Search Home" style="cursor: pointer;">
+                    <div class="header-brand-badge" onclick="switchToDashboardView()" title="Return to Search Home"
+                        style="cursor: pointer;">
                         <i class="fa-solid fa-brain text-cyan"></i>
                         <span class="header-brand-title">CORTEX</span>
                         <span class="header-brand-sub">AI SEARCH</span>
@@ -158,35 +177,51 @@
                 <!-- DESKTOP MARKET TELEMETRY & LIVE INTELLIGENCE TICKER STRIP -->
                 <div class="desktop-header-content">
                     <div class="header-ticker-group">
-                        <button type="button" class="ticker-pill" data-ticker="gold" onclick="executeSearch('Gold spot price, inflation hedge, and macroeconomic demand analysis')" title="Gold Spot (XAU/USD)">
+                        <button type="button" class="ticker-pill" data-ticker="gold"
+                            onclick="executeSearch('Gold spot price, inflation hedge, and macroeconomic demand analysis')"
+                            title="Gold Spot (XAU/USD)">
                             <span class="ticker-symbol">GOLD</span>
                             <span class="ticker-val">—</span>
                         </button>
-                        <button type="button" class="ticker-pill" data-ticker="silver" onclick="executeSearch('Silver spot price, industrial demand, and solar manufacturing consumption')" title="Silver Spot (XAG/USD)">
+                        <button type="button" class="ticker-pill" data-ticker="silver"
+                            onclick="executeSearch('Silver spot price, industrial demand, and solar manufacturing consumption')"
+                            title="Silver Spot (XAG/USD)">
                             <span class="ticker-symbol">SILVER</span>
                             <span class="ticker-val">—</span>
                         </button>
-                        <button type="button" class="ticker-pill" data-ticker="copper" onclick="executeSearch('Copper Comex futures and global electrification grid demand')" title="Copper High Grade Futures">
+                        <button type="button" class="ticker-pill" data-ticker="copper"
+                            onclick="executeSearch('Copper Comex futures and global electrification grid demand')"
+                            title="Copper High Grade Futures">
                             <span class="ticker-symbol">COPPER</span>
                             <span class="ticker-val">—</span>
                         </button>
-                        <button type="button" class="ticker-pill" data-ticker="oil" onclick="executeSearch('Crude Oil Brent benchmark price and OPEC+ supply quotas')" title="Brent Crude Oil">
+                        <button type="button" class="ticker-pill" data-ticker="oil"
+                            onclick="executeSearch('Crude Oil Brent benchmark price and OPEC+ supply quotas')"
+                            title="Brent Crude Oil">
                             <span class="ticker-symbol">OIL</span>
                             <span class="ticker-val">—</span>
                         </button>
-                        <button type="button" class="ticker-pill" data-ticker="sp500" onclick="executeSearch('S&P 500 benchmark performance and valuation analysis')" title="S&P 500 Index">
+                        <button type="button" class="ticker-pill" data-ticker="sp500"
+                            onclick="executeSearch('S&P 500 benchmark performance and valuation analysis')"
+                            title="S&P 500 Index">
                             <span class="ticker-symbol">S&P 500</span>
                             <span class="ticker-val">—</span>
                         </button>
-                        <button type="button" class="ticker-pill" data-ticker="nasdaq" onclick="executeSearch('NASDAQ Composite technology sector rally and earnings analysis')" title="NASDAQ Composite">
+                        <button type="button" class="ticker-pill" data-ticker="nasdaq"
+                            onclick="executeSearch('NASDAQ Composite technology sector rally and earnings analysis')"
+                            title="NASDAQ Composite">
                             <span class="ticker-symbol">NASDAQ</span>
                             <span class="ticker-val">—</span>
                         </button>
-                        <button type="button" class="ticker-pill" data-ticker="us10y" onclick="executeSearch('US 10-Year Treasury Yield and FOMC monetary policy trajectory')" title="US 10-Year Yield">
+                        <button type="button" class="ticker-pill" data-ticker="us10y"
+                            onclick="executeSearch('US 10-Year Treasury Yield and FOMC monetary policy trajectory')"
+                            title="US 10-Year Yield">
                             <span class="ticker-symbol">US 10Y</span>
                             <span class="ticker-val">—</span>
                         </button>
-                        <button type="button" class="ticker-pill" data-ticker="vix" onclick="executeSearch('CBOE VIX volatility index and market risk sentiment')" title="CBOE Volatility Index">
+                        <button type="button" class="ticker-pill" data-ticker="vix"
+                            onclick="executeSearch('CBOE VIX volatility index and market risk sentiment')"
+                            title="CBOE Volatility Index">
                             <span class="ticker-symbol">VIX</span>
                             <span class="ticker-val">—</span>
                         </button>
@@ -196,22 +231,29 @@
                 <!-- RIGHT ACTION ICONS & TIER CONTROLS -->
                 <div class="header-right-actions">
                     <!-- LIVE REAL-TIME CLOCK & UTC COUNTER -->
-                    <div class="header-live-clock" id="headerLiveClock" role="button" tabindex="0" onclick="syncLiveTelemetryClock()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();syncLiveTelemetryClock();}" title="Cortex Live Telemetry Clock • Click to Force Live Sync">
+                    <div class="header-live-clock" id="headerLiveClock" role="button" tabindex="0"
+                        onclick="syncLiveTelemetryClock()"
+                        onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();syncLiveTelemetryClock();}"
+                        title="Cortex Live Telemetry Clock • Click to Force Live Sync">
                         <span class="live-clock-dot"></span>
                         <span id="cortexLiveClockDate"></span>
                         <span id="cortexLiveClockTime" class="clock-time-mono"></span>
                     </div>
 
-                    <button type="button" class="header-icon-action" id="btnOpenReleaseNotes" onclick="openReleaseNotesModal()" title="System Alerts & Continuous Release Notes">
+                    <button type="button" class="header-icon-action" id="btnOpenReleaseNotes"
+                        onclick="openReleaseNotesModal()" title="System Alerts & Continuous Release Notes">
                         <i class="fa-regular fa-bell" style="color: #38bdf8;"></i>
                         <span class="header-alert-indicator"></span>
                     </button>
-                    <button type="button" class="header-icon-action" onclick="openSettingsModal()" title="Settings & API Key Vault">
+                    <button type="button" class="header-icon-action" onclick="openSettingsModal()"
+                        title="Settings & API Key Vault">
                         <i class="fa-solid fa-gear" style="color: #94a3b8;"></i>
                     </button>
                     <div id="headerAuthContainer">
-                        <button type="button" id="btnHeaderAuth" class="btn-header-auth" onclick="openAuthModal()" title="AI Reasoning Tier • Click to Manage">
-                            <span id="headerAuthBadge"><span class="auth-tier-free"><i class="fa-solid fa-gift text-cyan"></i> Free Tier</span></span>
+                        <button type="button" id="btnHeaderAuth" class="btn-header-auth" onclick="openAuthModal()"
+                            title="AI Reasoning Tier • Click to Manage">
+                            <span id="headerAuthBadge"><span class="auth-tier-free"><i
+                                        class="fa-solid fa-gift text-cyan"></i> Free Tier</span></span>
                         </button>
                     </div>
                 </div>
@@ -233,55 +275,85 @@
                             Where knowledge begins.
                         </h2>
                         <p class="pure-search-hero-subtitle" id="heroSubtitle">
-                            Synthesize deep answers, verified citations, and autonomous deliverable reports across live web & market intelligence.
+                            Synthesize deep answers, verified citations, and autonomous deliverable reports across live
+                            web & market intelligence.
                         </p>
 
                         <!-- CLEAN BLOCK SECTION: TRENDING RESEARCH PROMPT CARDS -->
                         <div class="trending-research-section">
                             <div class="trending-header-row">
                                 <div class="trending-header-left">
-                                    <span class="trending-section-label" id="trendingSectionLabel"><i class="fa-solid fa-arrow-trend-up text-cyan"></i> Trending Research Topics</span>
-                                    <span class="trending-live-indicator" id="trendingLiveIndicator" title="Live stream active • Continuous verified ingest"><span class="pulse-indicator-dot"></span> Live</span>
+                                    <span class="trending-section-label" id="trendingSectionLabel"><i
+                                            class="fa-solid fa-arrow-trend-up text-cyan"></i> Trending Research
+                                        Topics</span>
+                                    <span class="trending-live-indicator" id="trendingLiveIndicator"
+                                        title="Live stream active • Continuous verified ingest"><span
+                                            class="pulse-indicator-dot"></span> Live</span>
                                 </div>
-                                <button type="button" class="btn-refresh-trends" id="btnRefreshTrends" onclick="refreshLiveTrendingCards(true)" title="Fetch latest breaking topics, news & market trends">
-                                    <i class="fa-solid fa-arrows-rotate" id="refreshTrendsIcon"></i> <span>Refresh</span>
+                                <button type="button" class="btn-refresh-trends" id="btnRefreshTrends"
+                                    onclick="refreshLiveTrendingCards(true)"
+                                    title="Fetch latest breaking topics, news & market trends">
+                                    <i class="fa-solid fa-arrows-rotate" id="refreshTrendsIcon"></i>
+                                    <span>Refresh</span>
                                 </button>
                             </div>
                             <div class="trending-cards-grid suggested-cards-grid" id="trendingCardsGrid">
-                                <button type="button" class="trending-card suggested-card" onclick="executeSearch(this.getAttribute('data-query'))" data-query="Global macro market intelligence, tech sector momentum, and frontier AI forecast">
+                                <button type="button" class="trending-card suggested-card"
+                                    onclick="executeSearch(this.getAttribute('data-query'))"
+                                    data-query="Global macro market intelligence, tech sector momentum, and frontier AI forecast">
                                     <div class="trending-card-top">
-                                        <span class="trending-card-tag tag-finance"><i class="fa-solid fa-chart-line"></i> Markets & Tech</span>
+                                        <span class="trending-card-tag tag-finance"><i
+                                                class="fa-solid fa-chart-line"></i> Markets & Tech</span>
                                         <i class="fa-solid fa-arrow-right trending-arrow"></i>
                                     </div>
-                                    <div class="trending-card-title suggested-card-text suggested-card-title">Global macro market intelligence, tech sector momentum, and frontier AI forecast</div>
-                                    <div class="trending-card-meta suggested-card-sub">Live equity analysis • Inflation data • Semis & hyperscalers</div>
+                                    <div class="trending-card-title suggested-card-text suggested-card-title">Global
+                                        macro market intelligence, tech sector momentum, and frontier AI forecast</div>
+                                    <div class="trending-card-meta suggested-card-sub">Live equity analysis • Inflation
+                                        data • Semis & hyperscalers</div>
                                 </button>
 
-                                <button type="button" class="trending-card suggested-card" onclick="executeSearch(this.getAttribute('data-query'))" data-query="Generative AI enterprise deployment architectures, reasoning models, and agent workflows">
+                                <button type="button" class="trending-card suggested-card"
+                                    onclick="executeSearch(this.getAttribute('data-query'))"
+                                    data-query="Generative AI enterprise deployment architectures, reasoning models, and agent workflows">
                                     <div class="trending-card-top">
-                                        <span class="trending-card-tag tag-ai"><i class="fa-solid fa-brain"></i> Frontier AI</span>
+                                        <span class="trending-card-tag tag-ai"><i class="fa-solid fa-brain"></i>
+                                            Frontier AI</span>
                                         <i class="fa-solid fa-arrow-right trending-arrow"></i>
                                     </div>
-                                    <div class="trending-card-title suggested-card-text suggested-card-title">Generative AI enterprise deployment architectures, reasoning models, and agent workflows</div>
-                                    <div class="trending-card-meta suggested-card-sub">Test-time compute • Agent swarms • RAG vs Fine-tuning</div>
+                                    <div class="trending-card-title suggested-card-text suggested-card-title">Generative
+                                        AI enterprise deployment architectures, reasoning models, and agent workflows
+                                    </div>
+                                    <div class="trending-card-meta suggested-card-sub">Test-time compute • Agent swarms
+                                        • RAG vs Fine-tuning</div>
                                 </button>
 
-                                <button type="button" class="trending-card suggested-card" onclick="executeSearch(this.getAttribute('data-query'))" data-query="Quantum computing commercial breakthroughs, qubit scaling, and quantum encryption">
+                                <button type="button" class="trending-card suggested-card"
+                                    onclick="executeSearch(this.getAttribute('data-query'))"
+                                    data-query="Quantum computing commercial breakthroughs, qubit scaling, and quantum encryption">
                                     <div class="trending-card-top">
-                                        <span class="trending-card-tag tag-tech"><i class="fa-solid fa-atom"></i> Deep Tech</span>
+                                        <span class="trending-card-tag tag-tech"><i class="fa-solid fa-atom"></i> Deep
+                                            Tech</span>
                                         <i class="fa-solid fa-arrow-right trending-arrow"></i>
                                     </div>
-                                    <div class="trending-card-title suggested-card-text suggested-card-title">Quantum computing commercial breakthroughs, qubit scaling, and quantum encryption</div>
-                                    <div class="trending-card-meta suggested-card-sub">Topological qubits • Post-quantum crypto • Commercial timelines</div>
+                                    <div class="trending-card-title suggested-card-text suggested-card-title">Quantum
+                                        computing commercial breakthroughs, qubit scaling, and quantum encryption</div>
+                                    <div class="trending-card-meta suggested-card-sub">Topological qubits • Post-quantum
+                                        crypto • Commercial timelines</div>
                                 </button>
 
-                                <button type="button" class="trending-card suggested-card" onclick="executeSearch(this.getAttribute('data-query'))" data-query="Executive whitepaper and 5-slide presentation deck on Autonomous AI Agent Architectures in Enterprise">
+                                <button type="button" class="trending-card suggested-card"
+                                    onclick="executeSearch(this.getAttribute('data-query'))"
+                                    data-query="Executive whitepaper and 5-slide presentation deck on Autonomous AI Agent Architectures in Enterprise">
                                     <div class="trending-card-top">
-                                        <span class="trending-card-tag tag-strategy"><i class="fa-solid fa-file-powerpoint"></i> Deliverable Studio</span>
+                                        <span class="trending-card-tag tag-strategy"><i
+                                                class="fa-solid fa-file-powerpoint"></i> Deliverable Studio</span>
                                         <i class="fa-solid fa-arrow-right trending-arrow"></i>
                                     </div>
-                                    <div class="trending-card-title suggested-card-text suggested-card-title">Executive whitepaper and 5-slide presentation deck on Autonomous AI Agent Architectures in Enterprise</div>
-                                    <div class="trending-card-meta suggested-card-sub">Multi-modal synthesis • Word & PowerPoint exports</div>
+                                    <div class="trending-card-title suggested-card-text suggested-card-title">Executive
+                                        whitepaper and 5-slide presentation deck on Autonomous AI Agent Architectures in
+                                        Enterprise</div>
+                                    <div class="trending-card-meta suggested-card-sub">Multi-modal synthesis • Word &
+                                        PowerPoint exports</div>
                                 </button>
                             </div>
                         </div>
@@ -306,25 +378,30 @@
                     <!-- Dynamically populated by app.js -->
                 </div>
 
-                <form id="searchForm" class="search-box-container" ondragover="handleSearchDragOver(event)" ondragleave="handleSearchDragLeave(event)" ondrop="handleSearchDrop(event)">
+                <form id="searchForm" class="search-box-container" ondragover="handleSearchDragOver(event)"
+                    ondragleave="handleSearchDragLeave(event)" ondrop="handleSearchDrop(event)">
                     <!-- ATTACHED DOCUMENTS PILL BAR -->
                     <div id="attachedFilesBar" class="attached-files-bar" style="display: none;"></div>
 
                     <div class="search-input-row" id="standardInputRow">
-                        <input type="file" id="docFileInput" multiple accept=".pdf,.txt,.md,.json,.csv,.doc,.docx" style="display: none;" onchange="handleDocFileUpload(event)">
-                        <button type="button" class="btn-attach-doc" onclick="document.getElementById('docFileInput').click()" title="Attach Document, PDF, or SEC 10-K for Live Cross-Examination">
+                        <input type="file" id="docFileInput" multiple accept=".pdf,.txt,.md,.json,.csv,.doc,.docx"
+                            style="display: none;" onchange="handleDocFileUpload(event)">
+                        <button type="button" class="btn-attach-doc"
+                            onclick="document.getElementById('docFileInput').click()"
+                            title="Attach Document, PDF, or SEC 10-K for Live Cross-Examination">
                             <i class="fa-solid fa-paperclip"></i>
                         </button>
                         <input type="text" id="searchInput" class="search-input"
                             placeholder="Ask anything or drop files... (Type @ for models, @compare for head-to-head)"
                             autocomplete="off">
                         <div class="submit-btn-group">
-                            <button type="submit" class="btn-submit-search" id="btnSubmitSearch" title="Execute Research">
+                            <button type="submit" class="btn-submit-search" id="btnSubmitSearch"
+                                title="Execute Research">
                                 <i class="fa-solid fa-arrow-up"></i>
                             </button>
                         </div>
                     </div>
-                    
+
                     <!-- HEAD-TO-HEAD COMPARISON DUAL INPUT ROW -->
                     <div class="compare-input-row" id="compareInputRow" style="display: none;">
                         <div class="compare-field-wrapper">
@@ -339,10 +416,12 @@
                                 placeholder="Entity B (e.g. Vue 3, AMD, Databricks)..." autocomplete="off">
                         </div>
                         <div class="submit-btn-group">
-                            <button type="button" class="btn-submit-search btn-compare-submit" id="btnSubmitCompare" onclick="executeComparisonSearch()" title="Launch Head-to-Head Comparison Matrix">
+                            <button type="button" class="btn-submit-search btn-compare-submit" id="btnSubmitCompare"
+                                onclick="executeComparisonSearch()" title="Launch Head-to-Head Comparison Matrix">
                                 <i class="fa-solid fa-scale-balanced"></i>
                             </button>
-                            <button type="button" class="btn-cancel-compare" id="btnCancelCompare" onclick="toggleComparisonMode(false)" title="Exit Comparison Mode">
+                            <button type="button" class="btn-cancel-compare" id="btnCancelCompare"
+                                onclick="toggleComparisonMode(false)" title="Exit Comparison Mode">
                                 <i class="fa-solid fa-xmark"></i>
                             </button>
                         </div>
@@ -350,19 +429,32 @@
                     <div class="search-actions-row">
                         <!-- MODEL & WORKFLOW ROUTING CHIPS -->
                         <div class="search-hints-strip" id="searchHintsStrip">
-                            <button type="button" class="hint-tag-btn" id="btnHeroStartResearch" onclick="handleAutoResearchClick()" title="Start Autonomous Research"><i class="fa-solid fa-bolt text-cyan"></i> Auto Research</button>
-                            <button type="button" class="hint-tag-btn" onclick="toggleComparisonMode(true)" title="Launch Side-by-Side Comparison Matrix"><i class="fa-solid fa-scale-balanced text-cyan"></i> Compare</button>
-                            <button type="button" class="hint-tag-btn" onclick="insertAtTag('@parallel ')" title="Chained Fast Scraper ➔ Deep Thinker"><i class="fa-solid fa-network-wired text-purple"></i> @parallel</button>
-                            <button type="button" class="hint-tag-btn" onclick="insertAtTag('@gemini ')" title="Gemini 3.7 Flash (Sub-Second Search)">@gemini</button>
-                            <button type="button" class="hint-tag-btn" onclick="insertAtTag('@sonnet ')" title="Claude Sonnet 5 (Hybrid Reasoning)">@sonnet</button>
-                            <button type="button" class="hint-tag-btn" onclick="insertAtTag('@opus ')" title="Claude Opus 5 (Frontier Intelligence)">@opus</button>
-                            <button type="button" class="hint-tag-btn" onclick="insertAtTag('@grok ')" title="Grok 4.6 (Real-time Indexing)">@grok</button>
-                            <button type="button" class="hint-tag-btn" onclick="insertAtTag('@deepseek ')" title="DeepSeek R1 (Open Reasoning)">@deepseek</button>
+                            <button type="button" class="hint-tag-btn" id="btnHeroStartResearch"
+                                onclick="handleAutoResearchClick()" title="Start Autonomous Research"><i
+                                    class="fa-solid fa-bolt text-cyan"></i> Auto Research</button>
+                            <button type="button" class="hint-tag-btn" onclick="toggleComparisonMode(true)"
+                                title="Launch Side-by-Side Comparison Matrix"><i
+                                    class="fa-solid fa-scale-balanced text-cyan"></i> Compare</button>
+                            <button type="button" class="hint-tag-btn" onclick="insertAtTag('@parallel ')"
+                                title="Chained Fast Scraper ➔ Deep Thinker"><i
+                                    class="fa-solid fa-network-wired text-purple"></i> @parallel</button>
+                            <button type="button" class="hint-tag-btn" onclick="insertAtTag('@gemini ')"
+                                title="Gemini 3.7 Flash (Sub-Second Search)">@gemini</button>
+                            <button type="button" class="hint-tag-btn" onclick="insertAtTag('@sonnet ')"
+                                title="Claude Sonnet 5 (Hybrid Reasoning)">@sonnet</button>
+                            <button type="button" class="hint-tag-btn" onclick="insertAtTag('@opus ')"
+                                title="Claude Opus 5 (Frontier Intelligence)">@opus</button>
+                            <button type="button" class="hint-tag-btn" onclick="insertAtTag('@grok ')"
+                                title="Grok 4.6 (Real-time Indexing)">@grok</button>
+                            <button type="button" class="hint-tag-btn" onclick="insertAtTag('@deepseek ')"
+                                title="DeepSeek R1 (Open Reasoning)">@deepseek</button>
                         </div>
 
                         <!-- 24/7 BACKGROUND TOPIC TRACKER TOGGLE -->
                         <div class="watchdog-toggle-container">
-                            <button type="button" id="btnToggleWatchdog" class="btn-watchdog-toggle" onclick="toggleWatchdogState()" title="Track this topic: Receive alerts whenever major news or breakthroughs break">
+                            <button type="button" id="btnToggleWatchdog" class="btn-watchdog-toggle"
+                                onclick="toggleWatchdogState()"
+                                title="Track this topic: Receive alerts whenever major news or breakthroughs break">
                                 <i class="fa-solid fa-bell" id="watchdogIcon"></i>
                                 <span id="watchdogLabel">Track</span>
                             </button>
@@ -386,7 +478,9 @@
                     <a href="privacy.html">Privacy Policy</a>
                     <a href="terms.html">Terms of Service</a>
                     <a href="thank-you.html">Confirmation</a>
-                    <button type="button" onclick="openCookieSettings()" style="background: none; border: none; color: #94a3b8; cursor: pointer; font-size: 0.74rem; padding: 0;">Cookie Settings</button>
+                    <button type="button" onclick="openCookieSettings()"
+                        style="background: none; border: none; color: #94a3b8; cursor: pointer; font-size: 0.74rem; padding: 0;">Cookie
+                        Settings</button>
                 </div>
             </footer>
         </main>
@@ -400,30 +494,36 @@
                     <i class="fa-solid fa-shield-halved text-cyan" style="font-size: 1.35rem;"></i>
                     <div>
                         <h3 style="margin: 0; font-size: 1.12rem;">Cortex Account</h3>
-                        <p class="auth-modal-sub" style="margin: 2px 0 0 0; font-size: 0.76rem; color: #94a3b8;">Invite-only sign-in • Data stored locally in SQLite</p>
+                        <p class="auth-modal-sub" style="margin: 2px 0 0 0; font-size: 0.76rem; color: #94a3b8;">
+                            Invite-only sign-in • Data stored locally in SQLite</p>
                     </div>
                 </div>
                 <button class="modal-close" id="btnCloseAuthModal" onclick="closeAuthModal()">&times;</button>
             </div>
-            
+
             <!-- TIER STATUS BANNER (Compact hidden anchor; tier badge already visible in header) -->
             <div id="authCurrentStatusBanner" class="auth-status-banner free" style="display: none;">
                 <div class="auth-status-icon" id="authStatusIcon"><i class="fa-solid fa-gift"></i></div>
                 <div class="auth-status-info">
                     <div class="auth-status-tier" id="authStatusTierTitle">Free Neural Tier Active</div>
-                    <div class="auth-status-desc" id="authStatusTierDesc">Zero token spend ($0.00000). Enter your Master Password or Passcode / PIN to unlock Frontier AI (Claude Sonnet 5, Gemini 3.7 Flash, GPT-4o, DeepSeek R1).</div>
+                    <div class="auth-status-desc" id="authStatusTierDesc">Zero token spend ($0.00000). Enter your Master
+                        Password or Passcode / PIN to unlock Frontier AI (Claude Sonnet 5, Gemini 3.7 Flash, GPT-4o,
+                        DeepSeek R1).</div>
                 </div>
             </div>
 
             <!-- AUTH TABS (Hidden in streamlined single-view Account & Cloud Sync modal; IDs preserved for automated tests) -->
             <div class="auth-tabs-nav" id="authTabsNav" style="display: none;">
-                <button type="button" class="auth-tab-btn" id="tabBtnUnlock" onclick="switchAuthTab('unlock')" style="display: none;">
+                <button type="button" class="auth-tab-btn" id="tabBtnUnlock" onclick="switchAuthTab('unlock')"
+                    style="display: none;">
                     <i class="fa-solid fa-unlock-keyhole"></i> Unlock Pro
                 </button>
-                <button type="button" class="auth-tab-btn active" id="tabBtnCloudSync" onclick="switchAuthTab('cloudSync')">
+                <button type="button" class="auth-tab-btn active" id="tabBtnCloudSync"
+                    onclick="switchAuthTab('cloudSync')">
                     <i class="fa-solid fa-cloud-arrow-up"></i> Account &amp; Cloud Sync
                 </button>
-                <button type="button" class="auth-tab-btn" id="tabBtnSync" onclick="switchAuthTab('sync')" style="display: none;">
+                <button type="button" class="auth-tab-btn" id="tabBtnSync" onclick="switchAuthTab('sync')"
+                    style="display: none;">
                     <i class="fa-solid fa-mobile-screen-button"></i> Mobile QR
                 </button>
                 <button type="button" class="auth-tab-btn" id="tabBtnSetup" onclick="switchAuthTab('setup')">
@@ -435,27 +535,37 @@
             <div id="authTabUnlock" class="auth-tab-pane" style="display: none;">
                 <form id="authUnlockForm" onsubmit="handleAuthUnlockSubmit(event)">
                     <div class="form-group" style="margin-top: 10px;">
-                        <label for="authUnlockPassword"><i class="fa-solid fa-lock text-cyan"></i> Master Password or Passcode / PIN</label>
+                        <label for="authUnlockPassword"><i class="fa-solid fa-lock text-cyan"></i> Master Password or
+                            Passcode / PIN</label>
                         <div style="position: relative; margin-top: 6px;">
-                            <input type="password" id="authUnlockPassword" class="text-input" placeholder="Enter your Master Password or PIN..." required autocomplete="current-password" style="width: 100%; padding: 11px 42px 11px 12px; font-size: 0.92rem; border-radius: 8px; background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.15); color: #fff;">
-                            <button type="button" onclick="toggleAuthPasswordVisibility('authUnlockPassword', 'authUnlockEyeIcon')" style="position: absolute; right: 10px; top: 50%; transform: translateY(-50%); background: none; border: none; color: #94a3b8; cursor: pointer; padding: 4px;">
+                            <input type="password" id="authUnlockPassword" class="text-input"
+                                placeholder="Enter your Master Password or PIN..." required
+                                autocomplete="current-password"
+                                style="width: 100%; padding: 11px 42px 11px 12px; font-size: 0.92rem; border-radius: 8px; background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.15); color: #fff;">
+                            <button type="button"
+                                onclick="toggleAuthPasswordVisibility('authUnlockPassword', 'authUnlockEyeIcon')"
+                                style="position: absolute; right: 10px; top: 50%; transform: translateY(-50%); background: none; border: none; color: #94a3b8; cursor: pointer; padding: 4px;">
                                 <i class="fa-solid fa-eye" id="authUnlockEyeIcon"></i>
                             </button>
                         </div>
                     </div>
 
-                    <div style="display: flex; align-items: center; justify-content: space-between; margin: 12px 0 16px 0; font-size: 0.82rem;">
+                    <div
+                        style="display: flex; align-items: center; justify-content: space-between; margin: 12px 0 16px 0; font-size: 0.82rem;">
                         <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; color: #cbd5e1;">
-                            <input type="checkbox" id="authRememberDevice" checked style="accent-color: #38bdf8; width: 16px; height: 16px; cursor: pointer;">
+                            <input type="checkbox" id="authRememberDevice" checked
+                                style="accent-color: #38bdf8; width: 16px; height: 16px; cursor: pointer;">
                             <span>Remember this device (Stay logged in)</span>
                         </label>
                     </div>
 
                     <div id="authUnlockAlert" class="auth-feedback-msg" style="display: none;"></div>
 
-                    <div class="modal-footer" style="margin-top: 16px; display: flex; gap: 10px; justify-content: flex-end;">
+                    <div class="modal-footer"
+                        style="margin-top: 16px; display: flex; gap: 10px; justify-content: flex-end;">
                         <button type="button" class="btn-secondary" onclick="closeAuthModal()">Close</button>
-                        <button type="submit" class="btn-primary" id="btnSubmitUnlock" style="background: linear-gradient(135deg, #2563eb, #38bdf8); color: #fff; padding: 10px 20px; font-weight: 600;">
+                        <button type="submit" class="btn-primary" id="btnSubmitUnlock"
+                            style="background: linear-gradient(135deg, #2563eb, #38bdf8); color: #fff; padding: 10px 20px; font-weight: 600;">
                             <i class="fa-solid fa-bolt"></i> Authenticate & Unlock Pro
                         </button>
                     </div>
@@ -466,23 +576,28 @@
             <div id="authTabSync" class="auth-tab-pane" style="display: none;">
                 <div style="text-align: center; padding: 10px 0;">
                     <p style="font-size: 0.82rem; color: #cbd5e1; line-height: 1.5; margin-bottom: 14px;">
-                        Scan this QR code with your <strong>iPhone, Android, or Tablet</strong> camera to instantly sync your encrypted vault. Then simply enter your <strong>PIN</strong> to unlock on mobile!
+                        Scan this QR code with your <strong>iPhone, Android, or Tablet</strong> camera to instantly sync
+                        your encrypted vault. Then simply enter your <strong>PIN</strong> to unlock on mobile!
                     </p>
 
-                    <div id="qrCodeWrapper" style="display: flex; flex-direction: column; align-items: center; justify-content: center; margin: 12px auto; padding: 14px; background: #ffffff; border-radius: 12px; width: fit-content; box-shadow: 0 8px 30px rgba(0,0,0,0.5);">
+                    <div id="qrCodeWrapper"
+                        style="display: flex; flex-direction: column; align-items: center; justify-content: center; margin: 12px auto; padding: 14px; background: #ffffff; border-radius: 12px; width: fit-content; box-shadow: 0 8px 30px rgba(0,0,0,0.5);">
                         <div id="qrCodeCanvasContainer"></div>
                     </div>
 
                     <div style="margin-top: 14px; display: flex; gap: 8px; justify-content: center;">
-                        <button type="button" class="btn-secondary" id="btnCopySyncLink" onclick="copyVaultSyncLink()" style="font-size: 0.8rem; padding: 8px 14px;">
+                        <button type="button" class="btn-secondary" id="btnCopySyncLink" onclick="copyVaultSyncLink()"
+                            style="font-size: 0.8rem; padding: 8px 14px;">
                             <i class="fa-solid fa-copy text-cyan"></i> <span>Copy Sync Link</span>
                         </button>
-                        <button type="button" class="btn-secondary" onclick="switchAuthTab('unlock')" style="font-size: 0.8rem; padding: 8px 14px;">
+                        <button type="button" class="btn-secondary" onclick="switchAuthTab('unlock')"
+                            style="font-size: 0.8rem; padding: 8px 14px;">
                             <i class="fa-solid fa-arrow-left"></i> Back to Unlock
                         </button>
                     </div>
 
-                    <div style="margin-top: 14px; font-size: 0.74rem; color: #94a3b8; display: flex; align-items: center; justify-content: center; gap: 6px;">
+                    <div
+                        style="margin-top: 14px; font-size: 0.74rem; color: #94a3b8; display: flex; align-items: center; justify-content: center; gap: 6px;">
                         <i class="fa-solid fa-shield-halved text-emerald"></i>
                         <span>100% Client-Side Private • Zero data or keys sent over the internet</span>
                     </div>
@@ -493,26 +608,39 @@
             <div id="authTabSetup" class="auth-tab-pane" style="display: none;">
                 <form id="authSetupForm" onsubmit="handleAuthSetupSubmit(event)">
                     <p style="font-size: 0.8rem; color: #94a3b8; line-height: 1.5; margin: 10px 0 14px 0;">
-                        Enter your <strong>OpenRouter API Key</strong> once to unlock Frontier Pro models. If you are signed into <strong>Account &amp; Cloud Sync</strong>, your key syncs automatically to your other devices.
+                        Enter your <strong>OpenRouter API Key</strong> once to unlock Frontier Pro models. If you are
+                        signed into <strong>Account &amp; Cloud Sync</strong>, your key syncs automatically to your
+                        other devices.
                     </p>
 
                     <div class="form-group" style="margin-bottom: 12px;">
-                        <label for="authSetupApiKey"><i class="fa-solid fa-bolt text-cyan"></i> OpenRouter API Key (sk-or-v1-...)</label>
+                        <label for="authSetupApiKey"><i class="fa-solid fa-bolt text-cyan"></i> OpenRouter API Key
+                            (sk-or-v1-...)</label>
                         <div style="position: relative; margin-top: 4px;">
-                            <input type="password" id="authSetupApiKey" class="text-input" placeholder="sk-or-v1-..." required style="width: 100%; padding: 11px 42px 11px 12px; font-size: 0.92rem; border-radius: 8px; background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.15); color: #fff;">
-                            <button type="button" onclick="toggleAuthPasswordVisibility('authSetupApiKey', 'authKeyEyeIcon')" style="position: absolute; right: 10px; top: 50%; transform: translateY(-50%); background: none; border: none; color: #94a3b8; cursor: pointer; padding: 4px;">
+                            <input type="password" id="authSetupApiKey" class="text-input" placeholder="sk-or-v1-..."
+                                required
+                                style="width: 100%; padding: 11px 42px 11px 12px; font-size: 0.92rem; border-radius: 8px; background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.15); color: #fff;">
+                            <button type="button"
+                                onclick="toggleAuthPasswordVisibility('authSetupApiKey', 'authKeyEyeIcon')"
+                                style="position: absolute; right: 10px; top: 50%; transform: translateY(-50%); background: none; border: none; color: #94a3b8; cursor: pointer; padding: 4px;">
                                 <i class="fa-solid fa-eye" id="authKeyEyeIcon"></i>
                             </button>
                         </div>
                     </div>
 
                     <details style="margin-bottom: 12px; font-size: 0.78rem; color: #94a3b8;">
-                        <summary style="cursor: pointer; color: #cbd5e1; font-weight: 500;">Optional: Lock with an Offline Local PIN</summary>
+                        <summary style="cursor: pointer; color: #cbd5e1; font-weight: 500;">Optional: Lock with an
+                            Offline Local PIN</summary>
                         <div class="form-group" style="margin-top: 8px;">
-                            <label for="authSetupPassword"><i class="fa-solid fa-key text-gold"></i> Optional Local Passcode / PIN</label>
+                            <label for="authSetupPassword"><i class="fa-solid fa-key text-gold"></i> Optional Local
+                                Passcode / PIN</label>
                             <div style="position: relative; margin-top: 4px;">
-                                <input type="password" id="authSetupPassword" class="text-input" placeholder="Leave blank if using Google Cloud Sync..." autocomplete="new-password" style="width: 100%; padding: 10px 42px 10px 12px; font-size: 0.88rem; border-radius: 8px; background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.15); color: #fff;">
-                                <button type="button" onclick="toggleAuthPasswordVisibility('authSetupPassword', 'authSetupEyeIcon')" style="position: absolute; right: 10px; top: 50%; transform: translateY(-50%); background: none; border: none; color: #94a3b8; cursor: pointer; padding: 4px;">
+                                <input type="password" id="authSetupPassword" class="text-input"
+                                    placeholder="Leave blank if using Google Cloud Sync..." autocomplete="new-password"
+                                    style="width: 100%; padding: 10px 42px 10px 12px; font-size: 0.88rem; border-radius: 8px; background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.15); color: #fff;">
+                                <button type="button"
+                                    onclick="toggleAuthPasswordVisibility('authSetupPassword', 'authSetupEyeIcon')"
+                                    style="position: absolute; right: 10px; top: 50%; transform: translateY(-50%); background: none; border: none; color: #94a3b8; cursor: pointer; padding: 4px;">
                                     <i class="fa-solid fa-eye" id="authSetupEyeIcon"></i>
                                 </button>
                             </div>
@@ -521,9 +649,11 @@
 
                     <div id="authSetupAlert" class="auth-feedback-msg" style="display: none;"></div>
 
-                    <div class="modal-footer" style="margin-top: 16px; display: flex; gap: 10px; justify-content: flex-end;">
+                    <div class="modal-footer"
+                        style="margin-top: 16px; display: flex; gap: 10px; justify-content: flex-end;">
                         <button type="button" class="btn-secondary" onclick="closeAuthModal()">Cancel</button>
-                        <button type="submit" class="btn-primary" id="btnSubmitSetup" style="background: linear-gradient(135deg, #059669, #10b981); color: #fff; padding: 10px 20px; font-weight: 600;">
+                        <button type="submit" class="btn-primary" id="btnSubmitSetup"
+                            style="background: linear-gradient(135deg, #059669, #10b981); color: #fff; padding: 10px 20px; font-weight: 600;">
                             <i class="fa-solid fa-check"></i> Save &amp; Sync Key
                         </button>
                     </div>
@@ -534,73 +664,118 @@
             <div id="authTabCloudSync" class="auth-tab-pane active">
                 <div style="padding: 6px 0;">
                     <!-- FIREBASE AUTH SIGN-IN -->
-                    <div style="background: rgba(15, 23, 42, 0.55); border: 1px solid rgba(56, 189, 248, 0.26); border-radius: 10px; padding: 14px; margin-bottom: 12px;">
-                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px;">
-                            <div style="font-size: 0.88rem; font-weight: 700; color: #f8fafc;"><i class="fa-solid fa-user-shield text-cyan"></i> Account Sign-In</div>
+                    <div
+                        style="background: rgba(15, 23, 42, 0.55); border: 1px solid rgba(56, 189, 248, 0.26); border-radius: 10px; padding: 14px; margin-bottom: 12px;">
+                        <div
+                            style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px;">
+                            <div style="font-size: 0.88rem; font-weight: 700; color: #f8fafc;"><i
+                                    class="fa-solid fa-user-shield text-cyan"></i> Account Sign-In</div>
                             <div style="font-size: 0.72rem; color: #94a3b8;" id="firebaseProjectBadge">Local-Only</div>
                         </div>
 
                         <!-- SIGNED OUT VIEW -->
                         <div id="firebaseSignedOutView">
-                            <button type="button" class="btn-primary" onclick="CortexFirebaseSync.signInWithGoogle()" style="width: 100%; font-size: 0.86rem; padding: 10px 14px; margin-bottom: 10px;">
+                            <button type="button" class="btn-primary" onclick="CortexFirebaseSync.signInWithGoogle()"
+                                style="width: 100%; font-size: 0.86rem; padding: 10px 14px; margin-bottom: 10px;">
                                 <i class="fa-brands fa-google"></i> Sign in with Google
                             </button>
                             <details style="margin-top: 4px;">
-                                <summary style="cursor: pointer; font-size: 0.74rem; color: #94a3b8;">Or sign in with Email &amp; Password</summary>
+                                <summary style="cursor: pointer; font-size: 0.74rem; color: #94a3b8;">Or sign in with
+                                    Email &amp; Password</summary>
                                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0;">
-                                    <input type="email" id="firebaseEmailInput" placeholder="Email address" style="padding: 7px 10px; font-size: 0.8rem; border-radius: 6px; background: rgba(0,0,0,0.45); border: 1px solid rgba(255,255,255,0.12); color: #fff;">
-                                    <input type="password" id="firebasePasswordInput" placeholder="Password (6+ chars)" style="padding: 7px 10px; font-size: 0.8rem; border-radius: 6px; background: rgba(0,0,0,0.45); border: 1px solid rgba(255,255,255,0.12); color: #fff;">
+                                    <input type="email" id="firebaseEmailInput" placeholder="Email address"
+                                        style="padding: 7px 10px; font-size: 0.8rem; border-radius: 6px; background: rgba(0,0,0,0.45); border: 1px solid rgba(255,255,255,0.12); color: #fff;">
+                                    <input type="password" id="firebasePasswordInput" placeholder="Password (6+ chars)"
+                                        style="padding: 7px 10px; font-size: 0.8rem; border-radius: 6px; background: rgba(0,0,0,0.45); border: 1px solid rgba(255,255,255,0.12); color: #fff;">
                                 </div>
                                 <div style="display: flex; gap: 8px;">
-                                    <button type="button" class="btn-secondary" onclick="CortexFirebaseSync.signInWithEmail(false)" style="flex: 1; font-size: 0.76rem; padding: 6px 10px;">Sign In</button>
-                                    <button type="button" class="btn-secondary" onclick="CortexFirebaseSync.signInWithEmail(true)" style="flex: 1; font-size: 0.76rem; padding: 6px 10px;">Create Account</button>
+                                    <button type="button" class="btn-secondary"
+                                        onclick="CortexFirebaseSync.signInWithEmail(false)"
+                                        style="flex: 1; font-size: 0.76rem; padding: 6px 10px;">Sign In</button>
+                                    <button type="button" class="btn-secondary"
+                                        onclick="CortexFirebaseSync.signInWithEmail(true)"
+                                        style="flex: 1; font-size: 0.76rem; padding: 6px 10px;">Create Account</button>
                                 </div>
                             </details>
                         </div>
 
                         <!-- SIGNED IN VIEW -->
                         <div id="firebaseSignedInView" style="display: none;">
-                            <div style="display: flex; align-items: center; justify-content: space-between; background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.25); border-radius: 8px; padding: 9px 12px; margin-bottom: 10px;">
+                            <div
+                                style="display: flex; align-items: center; justify-content: space-between; background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.25); border-radius: 8px; padding: 9px 12px; margin-bottom: 10px;">
                                 <div>
-                                    <div style="font-size: 0.82rem; font-weight: 600; color: #34d399;"><i class="fa-solid fa-circle-check"></i> <span id="firebaseUserEmail">Signed In</span></div>
-                                    <div style="font-size: 0.72rem; color: #94a3b8;" id="firebaseSyncMeta">Firebase Auth Sign-In active • Data stored locally in SQLite</div>
+                                    <div style="font-size: 0.82rem; font-weight: 600; color: #34d399;"><i
+                                            class="fa-solid fa-circle-check"></i> <span id="firebaseUserEmail">Signed
+                                            In</span></div>
+                                    <div style="font-size: 0.72rem; color: #94a3b8;" id="firebaseSyncMeta">Firebase Auth
+                                        Sign-In active • Data stored locally in SQLite</div>
                                 </div>
-                                <button type="button" class="btn-secondary" onclick="CortexFirebaseSync.syncAllNow()" style="font-size: 0.74rem; padding: 5px 10px;">
+                                <button type="button" class="btn-secondary" onclick="CortexFirebaseSync.syncAllNow()"
+                                    style="font-size: 0.74rem; padding: 5px 10px;">
                                     <i class="fa-solid fa-arrows-rotate text-cyan"></i> Save Locally
                                 </button>
                             </div>
                             <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                                <button type="button" class="btn-secondary" id="btnExportMyData" onclick="window.CortexPrivateAssistant && CortexPrivateAssistant.exportMyData()" style="font-size: 0.74rem; padding: 6px 10px; color: #38bdf8;">
+                                <button type="button" class="btn-secondary" id="btnExportMyData"
+                                    onclick="window.CortexPrivateAssistant && CortexPrivateAssistant.exportMyData()"
+                                    style="font-size: 0.74rem; padding: 6px 10px; color: #38bdf8;">
                                     <i class="fa-solid fa-file-export"></i> Export My Data
                                 </button>
-                                <button type="button" class="btn-secondary" id="btnDeleteMyData" onclick="window.CortexPrivateAssistant && CortexPrivateAssistant.deleteAllMyData()" style="font-size: 0.74rem; padding: 6px 10px; color: #fca5a5;">
+                                <button type="button" class="btn-secondary" id="btnDeleteMyData"
+                                    onclick="window.CortexPrivateAssistant && CortexPrivateAssistant.deleteAllMyData()"
+                                    style="font-size: 0.74rem; padding: 6px 10px; color: #fca5a5;">
                                     <i class="fa-solid fa-trash-can"></i> Delete All My Data
                                 </button>
-                                <button type="button" class="btn-secondary" onclick="CortexFirebaseSync.signOut(true)" style="font-size: 0.74rem; padding: 6px 10px; color: #fbbf24;" title="Sign out and erase cached browser state from this device">
+                                <button type="button" class="btn-secondary" onclick="CortexFirebaseSync.signOut(true)"
+                                    style="font-size: 0.74rem; padding: 6px 10px; color: #fbbf24;"
+                                    title="Sign out and erase cached browser state from this device">
                                     <i class="fa-solid fa-broom"></i> Sign Out &amp; Clean Device
                                 </button>
-                                <button type="button" class="btn-secondary" onclick="CortexFirebaseSync.signOut(false)" style="font-size: 0.74rem; padding: 6px 10px; margin-left: auto;">
+                                <button type="button" class="btn-secondary" onclick="CortexFirebaseSync.signOut(false)"
+                                    style="font-size: 0.74rem; padding: 6px 10px; margin-left: auto;">
                                     <i class="fa-solid fa-right-from-bracket"></i> Sign Out
                                 </button>
                             </div>
                         </div>
 
-                        <div id="firebaseSyncStatusMsg" style="display: none; font-size: 0.74rem; margin-top: 8px;"></div>
+                        <div id="firebaseSyncStatusMsg" style="display: none; font-size: 0.74rem; margin-top: 8px;">
+                        </div>
 
-                        <details style="margin-top: 10px; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 8px;">
-                            <summary style="cursor: pointer; font-size: 0.75rem; color: #38bdf8; font-weight: 600;">Configure Firebase Project (Paste Web Config)</summary>
+                        <details
+                            style="margin-top: 10px; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 8px;">
+                            <summary style="cursor: pointer; font-size: 0.75rem; color: #38bdf8; font-weight: 600;">
+                                Configure Firebase Project (Paste Web Config)</summary>
                             <div style="margin-top: 8px;">
-                                <p style="font-size: 0.72rem; color: #94a3b8; margin: 0 0 6px 0;">Empty until you paste a config. It is stored only in this browser. Nothing here is a server or admin credential.</p>
-                                <textarea id="firebaseConfigInput" rows="4" placeholder='{"apiKey":"AIza...","authDomain":"your-app.firebaseapp.com","projectId":"your-app","appId":"1:..."}' style="width: 100%; box-sizing: border-box; padding: 8px; font-size: 0.74rem; font-family: monospace; border-radius: 6px; background: rgba(0,0,0,0.5); border: 1px solid rgba(255,255,255,0.14); color: #e2e8f0; margin-bottom: 6px;"></textarea>
+                                <p style="font-size: 0.72rem; color: #94a3b8; margin: 0 0 6px 0;">Empty until you paste
+                                    a config. It is stored only in this browser. Nothing here is a server or admin
+                                    credential.</p>
+                                <textarea id="firebaseConfigInput" rows="4"
+                                    placeholder='{"apiKey":"AIza...","authDomain":"your-app.firebaseapp.com","projectId":"your-app","appId":"1:..."}'
+                                    style="width: 100%; box-sizing: border-box; padding: 8px; font-size: 0.74rem; font-family: monospace; border-radius: 6px; background: rgba(0,0,0,0.5); border: 1px solid rgba(255,255,255,0.14); color: #e2e8f0; margin-bottom: 6px;"></textarea>
                                 <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                                    <button type="button" class="btn-primary" onclick="CortexFirebaseSync.saveConfigFromInput()" style="font-size: 0.74rem; padding: 5px 12px;">Save Firebase Config</button>
-                                    <button type="button" class="btn-secondary" onclick="CortexFirebaseSync.togglePhoneQr()" style="font-size: 0.74rem; padding: 5px 10px;"><i class="fa-solid fa-qrcode text-cyan"></i> Pair Phone (QR)</button>
-                                    <button type="button" class="btn-secondary" onclick="CortexFirebaseSync.copyPhoneSetupLink()" style="font-size: 0.74rem; padding: 5px 10px;"><i class="fa-solid fa-link"></i> Copy Link</button>
-                                    <button type="button" class="btn-secondary" onclick="CortexFirebaseSync.clearSavedConfig()" style="font-size: 0.74rem; padding: 5px 10px;">Disconnect</button>
+                                    <button type="button" class="btn-primary"
+                                        onclick="CortexFirebaseSync.saveConfigFromInput()"
+                                        style="font-size: 0.74rem; padding: 5px 12px;">Save Firebase Config</button>
+                                    <button type="button" class="btn-secondary"
+                                        onclick="CortexFirebaseSync.togglePhoneQr()"
+                                        style="font-size: 0.74rem; padding: 5px 10px;"><i
+                                            class="fa-solid fa-qrcode text-cyan"></i> Pair Phone (QR)</button>
+                                    <button type="button" class="btn-secondary"
+                                        onclick="CortexFirebaseSync.copyPhoneSetupLink()"
+                                        style="font-size: 0.74rem; padding: 5px 10px;"><i class="fa-solid fa-link"></i>
+                                        Copy Link</button>
+                                    <button type="button" class="btn-secondary"
+                                        onclick="CortexFirebaseSync.clearSavedConfig()"
+                                        style="font-size: 0.74rem; padding: 5px 10px;">Disconnect</button>
                                 </div>
-                                <div id="firebasePhoneQrWrap" style="display: none; margin-top: 10px; text-align: center; background: rgba(255,255,255,0.04); border: 1px solid rgba(56,189,248,0.22); border-radius: 8px; padding: 10px;">
-                                    <div style="font-size: 0.72rem; color: #cbd5e1; margin-bottom: 8px;">Scan with your Android or iPhone camera to auto-import Firebase config (zero manual typing):</div>
-                                    <div id="firebasePhoneQrCanvas" style="display: inline-block; padding: 8px; background: #ffffff; border-radius: 8px;"></div>
+                                <div id="firebasePhoneQrWrap"
+                                    style="display: none; margin-top: 10px; text-align: center; background: rgba(255,255,255,0.04); border: 1px solid rgba(56,189,248,0.22); border-radius: 8px; padding: 10px;">
+                                    <div style="font-size: 0.72rem; color: #cbd5e1; margin-bottom: 8px;">Scan with your
+                                        Android or iPhone camera to auto-import Firebase config (zero manual typing):
+                                    </div>
+                                    <div id="firebasePhoneQrCanvas"
+                                        style="display: inline-block; padding: 8px; background: #ffffff; border-radius: 8px;">
+                                    </div>
                                 </div>
                             </div>
                         </details>
@@ -611,26 +786,34 @@
             <!-- UNLOCKED SESSION VIEW (Shown when already authenticated) -->
             <div id="authTabUnlockedView" class="auth-tab-pane" style="display: none;" hidden>
                 <div style="text-align: center; padding: 15px 0;">
-                    <div style="width: 56px; height: 56px; margin: 0 auto 12px auto; border-radius: 50%; background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.4); display: flex; align-items: center; justify-content: center; font-size: 1.5rem; color: #34d399;">
+                    <div
+                        style="width: 56px; height: 56px; margin: 0 auto 12px auto; border-radius: 50%; background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.4); display: flex; align-items: center; justify-content: center; font-size: 1.5rem; color: #34d399;">
                         <i class="fa-solid fa-circle-check"></i>
                     </div>
-                    <h4 style="color: #f8fafc; font-size: 1.08rem; margin-bottom: 6px;">Pro Frontier AI Gateway is Unlocked</h4>
-                    <p style="color: #94a3b8; font-size: 0.84rem; max-width: 380px; margin: 0 auto 16px auto; line-height: 1.5;">
+                    <h4 style="color: #f8fafc; font-size: 1.08rem; margin-bottom: 6px;">Pro Frontier AI Gateway is
+                        Unlocked</h4>
+                    <p
+                        style="color: #94a3b8; font-size: 0.84rem; max-width: 380px; margin: 0 auto 16px auto; line-height: 1.5;">
                         An API key is saved on this device. Frontier models run only for requests from this browser.
                     </p>
-                    <div style="display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-bottom: 12px;">
-                        <button type="button" class="btn-primary" onclick="switchAuthTab('cloudSync')" style="background: linear-gradient(135deg, #0284c7, #38bdf8); color: #fff; font-size: 0.86rem; padding: 10px 18px; font-weight: 600; border-radius: 8px; box-shadow: 0 4px 14px rgba(56, 189, 248, 0.3);">
+                    <div
+                        style="display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-bottom: 12px;">
+                        <button type="button" class="btn-primary" onclick="switchAuthTab('cloudSync')"
+                            style="background: linear-gradient(135deg, #0284c7, #38bdf8); color: #fff; font-size: 0.86rem; padding: 10px 18px; font-weight: 600; border-radius: 8px; box-shadow: 0 4px 14px rgba(56, 189, 248, 0.3);">
                             <i class="fa-solid fa-cloud-arrow-up"></i> Live Cloud Auto-Sync (6-Digit Code)
                         </button>
                     </div>
                     <div style="display: flex; gap: 8px; justify-content: center; flex-wrap: wrap;">
-                        <button type="button" class="btn-secondary" onclick="switchAuthTab('sync')" style="font-size: 0.8rem; padding: 8px 14px;">
+                        <button type="button" class="btn-secondary" onclick="switchAuthTab('sync')"
+                            style="font-size: 0.8rem; padding: 8px 14px;">
                             <i class="fa-solid fa-mobile-screen-button text-cyan"></i> Mobile QR
                         </button>
-                        <button type="button" class="btn-secondary" onclick="switchAuthTab('setup')" style="font-size: 0.8rem; padding: 8px 14px;">
+                        <button type="button" class="btn-secondary" onclick="switchAuthTab('setup')"
+                            style="font-size: 0.8rem; padding: 8px 14px;">
                             <i class="fa-solid fa-key"></i> Key & PIN Setup
                         </button>
-                        <button type="button" onclick="handleAuthLogout()" style="font-size: 0.8rem; background: rgba(239, 68, 68, 0.2); border: 1px solid rgba(239, 68, 68, 0.4); color: #fca5a5; padding: 8px 14px; border-radius: 6px; cursor: pointer;">
+                        <button type="button" onclick="handleAuthLogout()"
+                            style="font-size: 0.8rem; background: rgba(239, 68, 68, 0.2); border: 1px solid rgba(239, 68, 68, 0.4); color: #fca5a5; padding: 8px 14px; border-radius: 6px; cursor: pointer;">
                             <i class="fa-solid fa-lock"></i> Logout
                         </button>
                     </div>
@@ -651,10 +834,15 @@
                 <div class="settings-vault-card" style="display: none;">
                     <div style="display: flex; justify-content: space-between; align-items: center;">
                         <div>
-                            <div style="font-size: 0.88rem; font-weight: 600; color: #f8fafc;"><i class="fa-solid fa-cloud-arrow-up text-cyan"></i> Cloud Account &amp; Cross-Device Sync</div>
-                            <div id="settingsVaultStatusText" style="font-size: 0.78rem; color: #94a3b8; margin-top: 2px;">Status: Free Tier Active</div>
+                            <div style="font-size: 0.88rem; font-weight: 600; color: #f8fafc;"><i
+                                    class="fa-solid fa-cloud-arrow-up text-cyan"></i> Cloud Account &amp; Cross-Device
+                                Sync</div>
+                            <div id="settingsVaultStatusText"
+                                style="font-size: 0.78rem; color: #94a3b8; margin-top: 2px;">Status: Free Tier Active
+                            </div>
                         </div>
-                        <button type="button" class="btn-primary" onclick="closeSettingsModal(); openAuthModal();" style="font-size: 0.78rem; padding: 6px 12px; border-radius: 6px;">
+                        <button type="button" class="btn-primary" onclick="closeSettingsModal(); openAuthModal();"
+                            style="font-size: 0.78rem; padding: 6px 12px; border-radius: 6px;">
                             <i class="fa-solid fa-cloud"></i> <span id="settingsVaultBtnLabel">Cloud Sync</span>
                         </button>
                     </div>
@@ -662,76 +850,114 @@
 
                 <!-- API KEY GROUP -->
                 <div class="form-group">
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                        <label for="apiKeyInput" id="apiKeyLabel"><i class="fa-solid fa-key text-gold"></i> OpenRouter API Key</label>
-                        <button type="button" id="btnTestApiKey" class="btn-secondary" onclick="testOpenRouterApiKeyNow()" style="font-size: 0.75rem; padding: 4px 10px; border-radius: 4px;">
+                    <div
+                        style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                        <label for="apiKeyInput" id="apiKeyLabel"><i class="fa-solid fa-key text-gold"></i> OpenRouter
+                            API Key</label>
+                        <button type="button" id="btnTestApiKey" class="btn-secondary"
+                            onclick="testOpenRouterApiKeyNow()"
+                            style="font-size: 0.75rem; padding: 4px 10px; border-radius: 4px;">
                             <i class="fa-solid fa-bolt text-cyan"></i> Test Key
                         </button>
                     </div>
                     <div style="position: relative;">
-                        <input type="password" id="apiKeyInput" class="text-input" placeholder="sk-or-v1-..." style="width: 100%; padding: 10px 40px 10px 12px; font-size: 0.88rem; border-radius: 6px; background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.15); color: #fff;">
-                        <button type="button" id="btnToggleKeyVis" onclick="toggleApiKeyVisibility()" style="position: absolute; right: 10px; top: 50%; transform: translateY(-50%); background: none; border: none; color: #94a3b8; cursor: pointer;">
+                        <input type="password" id="apiKeyInput" class="text-input" placeholder="sk-or-v1-..."
+                            style="width: 100%; padding: 10px 40px 10px 12px; font-size: 0.88rem; border-radius: 6px; background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.15); color: #fff;">
+                        <button type="button" id="btnToggleKeyVis" onclick="toggleApiKeyVisibility()"
+                            style="position: absolute; right: 10px; top: 50%; transform: translateY(-50%); background: none; border: none; color: #94a3b8; cursor: pointer;">
                             <i class="fa-solid fa-eye" id="apiKeyEyeIcon"></i>
                         </button>
                     </div>
-                    <div id="apiKeyStatusMessage" style="font-size: 0.78rem; margin-top: 6px; min-height: 18px; color: #94a3b8;">
-                        Optional (public web queries only — never used for personal data). Leave blank to stay 100% local ($0.00).
+                    <div id="apiKeyStatusMessage"
+                        style="font-size: 0.78rem; margin-top: 6px; min-height: 18px; color: #94a3b8;">
+                        Optional (public web queries only — never used for personal data). Leave blank to stay 100%
+                        local ($0.00).
                     </div>
                 </div>
 
                 <div class="form-group" style="margin-top: 18px;">
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                        <label for="discordWebhookInput"><i class="fa-brands fa-discord text-purple"></i> Discord Alert Webhook (Optional)</label>
-                        <button type="button" class="btn-secondary" onclick="testDiscordWebhook()" style="font-size: 0.75rem; padding: 4px 10px; border-radius: 4px;">
+                    <div
+                        style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                        <label for="discordWebhookInput"><i class="fa-brands fa-discord text-purple"></i> Discord Alert
+                            Webhook (Optional)</label>
+                        <button type="button" class="btn-secondary" onclick="testDiscordWebhook()"
+                            style="font-size: 0.75rem; padding: 4px 10px; border-radius: 4px;">
                             <i class="fa-solid fa-paper-plane text-teal"></i> Test Alert
                         </button>
                     </div>
-                    <input type="password" id="discordWebhookInput" class="text-input" placeholder="https://discord.com/api/webhooks/..." style="width: 100%; padding: 10px 12px; font-size: 0.88rem; border-radius: 6px; background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.15); color: #fff;">
-                    <span id="discordWebhookHelpText" class="help-text" style="font-size: 0.75rem; color: #94a3b8; margin-top: 4px; display: block;">Receive short phone alerts with /items/&lt;id&gt; links directly in Discord (never full email bodies).</span>
+                    <input type="password" id="discordWebhookInput" class="text-input"
+                        placeholder="https://discord.com/api/webhooks/..."
+                        style="width: 100%; padding: 10px 12px; font-size: 0.88rem; border-radius: 6px; background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.15); color: #fff;">
+                    <span id="discordWebhookHelpText" class="help-text"
+                        style="font-size: 0.75rem; color: #94a3b8; margin-top: 4px; display: block;">Receive short phone
+                        alerts with /items/&lt;id&gt; links directly in Discord (never full email bodies).</span>
                 </div>
 
                 <!-- ADVANCED: PRIVATE LOCAL AI RUNTIME (Collapsed by default) -->
-                <details id="localAiAdvancedSection" style="margin-top: 16px; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 10px;">
-                    <summary style="cursor: pointer; font-size: 0.76rem; color: #94a3b8; font-weight: 500;">Advanced: Private Local AI Server (<code>localhost</code>)</summary>
-                    <div class="form-group" style="margin-top: 10px; background: rgba(16, 185, 129, 0.06); border: 1px solid rgba(16, 185, 129, 0.25); border-radius: 8px; padding: 12px 14px;">
-                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 8px; flex-wrap: wrap;">
-                            <label for="localAiEndpointInput" style="margin: 0; font-size: 0.84rem; color: #f8fafc;"><i class="fa-solid fa-microchip text-emerald"></i> Local AI Endpoint</label>
+                <details id="localAiAdvancedSection"
+                    style="margin-top: 16px; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 10px;">
+                    <summary style="cursor: pointer; font-size: 0.76rem; color: #94a3b8; font-weight: 500;">Advanced:
+                        Private Local AI Server (<code>localhost</code>)</summary>
+                    <div class="form-group"
+                        style="margin-top: 10px; background: rgba(16, 185, 129, 0.06); border: 1px solid rgba(16, 185, 129, 0.25); border-radius: 8px; padding: 12px 14px;">
+                        <div
+                            style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 8px; flex-wrap: wrap;">
+                            <label for="localAiEndpointInput" style="margin: 0; font-size: 0.84rem; color: #f8fafc;"><i
+                                    class="fa-solid fa-microchip text-emerald"></i> Local AI Endpoint</label>
                             <div style="display: flex; align-items: center; gap: 10px;">
-                                <label style="display: inline-flex; align-items: center; gap: 5px; font-size: 0.76rem; color: #cbd5e1; cursor: pointer; margin: 0;">
+                                <label
+                                    style="display: inline-flex; align-items: center; gap: 5px; font-size: 0.76rem; color: #cbd5e1; cursor: pointer; margin: 0;">
                                     <input type="checkbox" id="localAiEnabledToggle" style="cursor: pointer;"> Enable
                                 </label>
-                                <button type="button" id="btnTestLocalAi" class="btn-secondary" onclick="testLocalAiGatewayNow()" style="font-size: 0.74rem; padding: 4px 10px; border-radius: 4px;">
+                                <button type="button" id="btnTestLocalAi" class="btn-secondary"
+                                    onclick="testLocalAiGatewayNow()"
+                                    style="font-size: 0.74rem; padding: 4px 10px; border-radius: 4px;">
                                     <i class="fa-solid fa-plug-circle-check text-emerald"></i> Detect &amp; Test
                                 </button>
                             </div>
                         </div>
                         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                            <input type="text" id="localAiEndpointInput" class="text-input" placeholder="http://localhost:11434" value="http://localhost:11434" style="flex: 2; min-width: 180px; padding: 8px 10px; font-size: 0.82rem;">
-                            <select id="localAiModelSelect" class="text-input" style="flex: 1; min-width: 140px; padding: 8px 10px; font-size: 0.82rem; background: rgba(0,0,0,0.4); color: #fff; border: 1px solid rgba(255,255,255,0.15); border-radius: 6px;">
+                            <input type="text" id="localAiEndpointInput" class="text-input"
+                                placeholder="http://localhost:11434" value="http://localhost:11434"
+                                style="flex: 2; min-width: 180px; padding: 8px 10px; font-size: 0.82rem;">
+                            <select id="localAiModelSelect" class="text-input"
+                                style="flex: 1; min-width: 140px; padding: 8px 10px; font-size: 0.82rem; background: rgba(0,0,0,0.4); color: #fff; border: 1px solid rgba(255,255,255,0.15); border-radius: 6px;">
                                 <option value="">Detect models first</option>
                             </select>
                         </div>
-                        <input type="text" id="localAiModelInput" class="text-input" placeholder="Or type a model id" value="" style="width: 100%; margin-top: 8px; padding: 8px 10px; font-size: 0.82rem;">
-                        <label style="display: flex; align-items: flex-start; gap: 8px; margin-top: 8px; font-size: 0.76rem; color: #cbd5e1; cursor: pointer;">
+                        <input type="text" id="localAiModelInput" class="text-input" placeholder="Or type a model id"
+                            value="" style="width: 100%; margin-top: 8px; padding: 8px 10px; font-size: 0.82rem;">
+                        <label
+                            style="display: flex; align-items: flex-start; gap: 8px; margin-top: 8px; font-size: 0.76rem; color: #cbd5e1; cursor: pointer;">
                             <input type="checkbox" id="localAiAllowFallback" style="margin-top: 2px; cursor: pointer;">
-                            <span>Allow cloud gateway fallback if the local server is unreachable. Leave this off to keep chat, watchdog, and radar summaries on-device ($0.00).</span>
+                            <span>Allow cloud gateway fallback if the local server is unreachable. Leave this off to
+                                keep chat, watchdog, and radar summaries on-device ($0.00).</span>
                         </label>
-                        <div id="localAiStatusMessage" style="font-size: 0.75rem; color: #94a3b8; margin-top: 6px; line-height: 1.45;">
-                            Optional self-hosted local model server on <code>localhost:11434</code> or a <code>/v1</code> endpoint.
-                            Detect &amp; Test lists installed models and selects <code>gpt-oss:20b</code> when it is installed.
+                        <div id="localAiStatusMessage"
+                            style="font-size: 0.75rem; color: #94a3b8; margin-top: 6px; line-height: 1.45;">
+                            Optional self-hosted local model server on <code>localhost:11434</code> or a
+                            <code>/v1</code> endpoint.
+                            Detect &amp; Test lists installed models and selects <code>gpt-oss:20b</code> when it is
+                            installed.
                             A localhost connection only works on the computer running the server.
-                            That server must allow this site's origin in its browser access settings, or the browser will block the call.
+                            That server must allow this site's origin in its browser access settings, or the browser
+                            will block the call.
                         </div>
-                        <div id="openRouterBudgetSummaryText" style="font-size: 0.74rem; color: #38bdf8; margin-top: 6px;">Local Ollama Mode ($0.00/mo) • Personal data never uses OpenRouter</div>
+                        <div id="openRouterBudgetSummaryText"
+                            style="font-size: 0.74rem; color: #38bdf8; margin-top: 6px;">Local Ollama Mode ($0.00/mo) •
+                            Personal data never uses OpenRouter</div>
                     </div>
                 </details>
 
-                <div class="modal-footer" style="margin-top: 24px; display: flex; justify-content: space-between; align-items: center;">
-                    <a href="/help" target="_blank" rel="noopener" style="font-size: 0.8rem; color: #38bdf8; text-decoration: none;">
+                <div class="modal-footer"
+                    style="margin-top: 24px; display: flex; justify-content: space-between; align-items: center;">
+                    <a href="/help" target="_blank" rel="noopener"
+                        style="font-size: 0.8rem; color: #38bdf8; text-decoration: none;">
                         <i class="fa-solid fa-circle-question"></i> Troubleshooting Help
                     </a>
                     <div style="display: flex; gap: 10px;">
-                        <button type="button" class="btn-secondary" id="btnCancelSettings" onclick="closeSettingsModal()">Cancel</button>
+                        <button type="button" class="btn-secondary" id="btnCancelSettings"
+                            onclick="closeSettingsModal()">Cancel</button>
                         <button type="submit" class="btn-primary">Save Settings</button>
                     </div>
                 </div>
@@ -747,33 +973,50 @@
                 <button class="modal-close" id="btnCloseLibraryModal" onclick="closeLibraryModal()">&times;</button>
             </div>
             <div style="padding-top: 4px;">
-                <div style="display: flex; justify-content: space-between; align-items: center; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; padding: 8px 12px; margin-bottom: 14px; gap: 8px; flex-wrap: wrap;">
+                <div
+                    style="display: flex; justify-content: space-between; align-items: center; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; padding: 8px 12px; margin-bottom: 14px; gap: 8px; flex-wrap: wrap;">
                     <div style="display: flex; align-items: center; gap: 8px;">
                         <i class="fa-solid fa-cloud-arrow-up text-cyan"></i>
-                        <span style="font-size: 0.8rem; color: #cbd5e1; font-weight: 500;">Multi-Device Workspace Sync & Thread Backup</span>
+                        <span style="font-size: 0.8rem; color: #cbd5e1; font-weight: 500;">Multi-Device Workspace Sync &
+                            Thread Backup</span>
                     </div>
                     <div style="display: flex; gap: 6px;">
-                        <button type="button" class="btn-lib-action" onclick="exportWorkspaceJSON()" style="background: rgba(56, 189, 248, 0.12); color: #38bdf8;" title="Export all threads, research memos, and settings to JSON">
+                        <button type="button" class="btn-lib-action" onclick="exportWorkspaceJSON()"
+                            style="background: rgba(56, 189, 248, 0.12); color: #38bdf8;"
+                            title="Export all threads, research memos, and settings to JSON">
                             <i class="fa-solid fa-download"></i> Export JSON
                         </button>
-                        <label class="btn-lib-action" style="background: rgba(168, 85, 247, 0.12); color: #c084fc; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; margin-bottom: 0;" title="Import threads and workspace from another laptop or phone">
+                        <label class="btn-lib-action"
+                            style="background: rgba(168, 85, 247, 0.12); color: #c084fc; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; margin-bottom: 0;"
+                            title="Import threads and workspace from another laptop or phone">
                             <i class="fa-solid fa-upload"></i> Import JSON
-                            <input type="file" id="importWorkspaceFileInput" accept=".json" onchange="importWorkspaceJSON(event)" style="display: none;">
+                            <input type="file" id="importWorkspaceFileInput" accept=".json"
+                                onchange="importWorkspaceJSON(event)" style="display: none;">
                         </label>
                     </div>
                 </div>
 
-                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px;">
+                <div
+                    style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px;">
                     <div style="display: flex; gap: 6px; flex-wrap: wrap;" id="libraryFilterChips">
-                        <button type="button" class="btn-lib-action active" onclick="filterLibraryMemos('all', this)" style="background: rgba(56, 189, 248, 0.15); color: #38bdf8; font-weight: 700;">All Memos (<span id="libTotalCount">0</span>)</button>
-                        <button type="button" class="btn-lib-action" onclick="filterLibraryMemos('finance', this)">Finance & Markets</button>
-                        <button type="button" class="btn-lib-action" onclick="filterLibraryMemos('ai', this)">Frontier AI</button>
-                        <button type="button" class="btn-lib-action" onclick="filterLibraryMemos('semiconductors', this)">Semiconductors</button>
-                        <button type="button" class="btn-lib-action" onclick="filterLibraryMemos('science', this)">Science & Energy</button>
-                        <button type="button" class="btn-lib-action" onclick="filterLibraryMemos('deals', this)">M&A & Deals</button>
-                        <button type="button" class="btn-lib-action" onclick="filterLibraryMemos('cloud', this)">Cloud Infra</button>
+                        <button type="button" class="btn-lib-action active" onclick="filterLibraryMemos('all', this)"
+                            style="background: rgba(56, 189, 248, 0.15); color: #38bdf8; font-weight: 700;">All Memos
+                            (<span id="libTotalCount">0</span>)</button>
+                        <button type="button" class="btn-lib-action"
+                            onclick="filterLibraryMemos('finance', this)">Finance & Markets</button>
+                        <button type="button" class="btn-lib-action" onclick="filterLibraryMemos('ai', this)">Frontier
+                            AI</button>
+                        <button type="button" class="btn-lib-action"
+                            onclick="filterLibraryMemos('semiconductors', this)">Semiconductors</button>
+                        <button type="button" class="btn-lib-action"
+                            onclick="filterLibraryMemos('science', this)">Science & Energy</button>
+                        <button type="button" class="btn-lib-action" onclick="filterLibraryMemos('deals', this)">M&A &
+                            Deals</button>
+                        <button type="button" class="btn-lib-action" onclick="filterLibraryMemos('cloud', this)">Cloud
+                            Infra</button>
                     </div>
-                    <button type="button" class="btn-lib-action delete" onclick="clearAllSavedLibraryMemos()" style="font-size: 0.72rem;">
+                    <button type="button" class="btn-lib-action delete" onclick="clearAllSavedLibraryMemos()"
+                        style="font-size: 0.72rem;">
                         <i class="fa-solid fa-trash-can"></i> Clear Saved
                     </button>
                 </div>
@@ -794,16 +1037,21 @@
                         <i class="fa-solid fa-robot text-cyan"></i>
                     </div>
                     <div>
-                        <h3 style="margin: 0; font-size: 1.24rem; font-weight: 700; color: #f8fafc; letter-spacing: -0.01em;">Autonomous Research & Intelligence Bot</h3>
-                        <p style="margin: 3px 0 0 0; font-size: 0.82rem; color: #94a3b8;">Continuous Market & Tech Watchdog • Stateful Page-Diffs • 50-Site Institutional Radar</p>
+                        <h3
+                            style="margin: 0; font-size: 1.24rem; font-weight: 700; color: #f8fafc; letter-spacing: -0.01em;">
+                            Autonomous Research & Intelligence Bot</h3>
+                        <p style="margin: 3px 0 0 0; font-size: 0.82rem; color: #94a3b8;">Continuous Market & Tech
+                            Watchdog • Stateful Page-Diffs • 50-Site Institutional Radar</p>
                     </div>
                 </div>
-                <button class="modal-close" id="btnCloseAutonomousBot" onclick="closeAutonomousBotModal()">&times;</button>
+                <button class="modal-close" id="btnCloseAutonomousBot"
+                    onclick="closeAutonomousBotModal()">&times;</button>
             </div>
 
             <!-- PINNED NAVIGATION TABS (Single crisp row, never scrolls out of view) -->
             <div class="bot-tabs-bar">
-                <button type="button" class="bot-tab-btn active" id="tabBtnWatchlist" onclick="switchBotTab('watchlist')">
+                <button type="button" class="bot-tab-btn active" id="tabBtnWatchlist"
+                    onclick="switchBotTab('watchlist')">
                     <i class="fa-solid fa-list-check text-cyan"></i>
                     <span>Monitored Watchlist</span>
                     <span class="bot-tab-count" id="botTopicCount">5</span>
@@ -835,20 +1083,24 @@
                                 <span class="bot-pulse-dot"></span>
                                 <span id="botStatusText">PAUSED</span>
                             </div>
-                            <button type="button" id="btnToggleBotActive" class="btn-bot-toggle" onclick="toggleAutonomousBotStatus()">
+                            <button type="button" id="btnToggleBotActive" class="btn-bot-toggle"
+                                onclick="toggleAutonomousBotStatus()">
                                 <i class="fa-solid fa-play"></i> Activate Bot
                             </button>
                         </div>
 
                         <div class="bot-frequency-container">
-                            <label for="botIntervalSelect" class="bot-control-label"><i class="fa-solid fa-clock-rotate-left text-cyan"></i> Frequency:</label>
+                            <label for="botIntervalSelect" class="bot-control-label"><i
+                                    class="fa-solid fa-clock-rotate-left text-cyan"></i> Frequency:</label>
                             <select id="botIntervalSelect" class="bot-select" onchange="changeBotInterval(this.value)">
                                 <option value="15">Every 15 Minutes (Active Watch)</option>
                                 <option value="60" selected>Every 1 Hour (Standard)</option>
                                 <option value="360">Every 6 Hours (Periodic)</option>
                                 <option value="1440">Every 24 Hours (Daily Digest)</option>
                             </select>
-                            <button type="button" id="btnRunImmediateBotCycle" class="btn-primary btn-run-cycle" onclick="runBotImmediateCycle()" title="Execute deep intelligence synthesis immediately">
+                            <button type="button" id="btnRunImmediateBotCycle" class="btn-primary btn-run-cycle"
+                                onclick="runBotImmediateCycle()"
+                                title="Execute deep intelligence synthesis immediately">
                                 <i class="fa-solid fa-bolt"></i> <span>Run Immediate Cycle</span>
                             </button>
                         </div>
@@ -857,16 +1109,21 @@
                     <!-- DISCORD ALERTS WEBHOOK CONNECTOR -->
                     <div class="bot-webhook-strip">
                         <i class="fa-brands fa-discord text-purple" style="font-size: 1.15rem; flex-shrink: 0;"></i>
-                        <input type="password" id="botDiscordWebhookInput" class="bot-input-field" placeholder="Discord Webhook URL (https://discord.com/api/webhooks/...)" onchange="saveBotDiscordWebhook(this.value)">
-                        <button type="button" class="btn-secondary" onclick="testBotDiscordWebhook()" style="padding: 8px 14px; font-size: 0.78rem; white-space: nowrap;">
+                        <input type="password" id="botDiscordWebhookInput" class="bot-input-field"
+                            placeholder="Discord Webhook URL (https://discord.com/api/webhooks/...)"
+                            onchange="saveBotDiscordWebhook(this.value)">
+                        <button type="button" class="btn-secondary" onclick="testBotDiscordWebhook()"
+                            style="padding: 8px 14px; font-size: 0.78rem; white-space: nowrap;">
                             <i class="fa-solid fa-paper-plane text-teal"></i> Test Ping
                         </button>
                     </div>
 
                     <div class="bot-pane-desc">
-                        <span>Configure institutional tracks or add Stateful Topic / Webpage-Diff monitors with goal filtering.</span>
+                        <span>Configure institutional tracks or add Stateful Topic / Webpage-Diff monitors with goal
+                            filtering.</span>
                         <label class="bot-dedupe-label">
-                            <input type="checkbox" id="botDedupeToggle" checked onchange="toggleBotDedupeMemory(this.checked)">
+                            <input type="checkbox" id="botDedupeToggle" checked
+                                onchange="toggleBotDedupeMemory(this.checked)">
                             <span>Stateful Dedupe (Skip Unchanged)</span>
                         </label>
                     </div>
@@ -874,11 +1131,13 @@
                     <!-- SPACIOUS 2-ROW CUSTOM MONITOR ADD FORM -->
                     <div class="bot-add-topic-form">
                         <div class="bot-form-row-top">
-                            <select id="botNewMonitorType" class="bot-select" onchange="handleBotMonitorTypeChange(this.value)">
+                            <select id="botNewMonitorType" class="bot-select"
+                                onchange="handleBotMonitorTypeChange(this.value)">
                                 <option value="search" selected>Topic Monitor</option>
                                 <option value="page">Page-Diff URL</option>
                             </select>
-                            <input type="text" id="botNewTopicTitle" placeholder="Monitor Title (e.g. Oaktree Investor Memos)" class="bot-input-field">
+                            <input type="text" id="botNewTopicTitle"
+                                placeholder="Monitor Title (e.g. Oaktree Investor Memos)" class="bot-input-field">
                             <select id="botNewTopicDesk" class="bot-select">
                                 <option value="finance">Finance Desk</option>
                                 <option value="web" selected>Market & Web</option>
@@ -887,9 +1146,13 @@
                             </select>
                         </div>
                         <div class="bot-form-row-bottom">
-                            <input type="text" id="botNewTopicQuery" placeholder="Search Query or Target URL (https://...)" class="bot-input-field">
-                            <input type="text" id="botNewTopicGoal" placeholder="Optional Goal Filter (e.g. Only new memos or pricing updates)" class="bot-input-field">
-                            <button type="button" class="btn-secondary bot-add-submit-btn" onclick="addCustomBotTopic()">
+                            <input type="text" id="botNewTopicQuery"
+                                placeholder="Search Query or Target URL (https://...)" class="bot-input-field">
+                            <input type="text" id="botNewTopicGoal"
+                                placeholder="Optional Goal Filter (e.g. Only new memos or pricing updates)"
+                                class="bot-input-field">
+                            <button type="button" class="btn-secondary bot-add-submit-btn"
+                                onclick="addCustomBotTopic()">
                                 <i class="fa-solid fa-plus text-teal"></i> Add Monitor
                             </button>
                         </div>
@@ -904,12 +1167,15 @@
                 <!-- TAB CONTENT 2: EXECUTIVE BRIEFS VAULT -->
                 <div id="botTabBriefs" class="bot-tab-pane">
                     <div class="bot-vault-toolbar">
-                        <span style="font-size: 0.84rem; color: #94a3b8;">Synthesized Executive Intelligence Briefs archived automatically from background cycles.</span>
+                        <span style="font-size: 0.84rem; color: #94a3b8;">Synthesized Executive Intelligence Briefs
+                            archived automatically from background cycles.</span>
                         <div style="display: flex; gap: 10px;">
-                            <button type="button" class="btn-lib-action" onclick="exportAllBotBriefsJSON()" title="Export all briefs to JSON">
+                            <button type="button" class="btn-lib-action" onclick="exportAllBotBriefsJSON()"
+                                title="Export all briefs to JSON">
                                 <i class="fa-solid fa-download"></i> Export JSON
                             </button>
-                            <button type="button" class="btn-lib-action delete" onclick="clearAllBotBriefs()" title="Delete all stored briefs">
+                            <button type="button" class="btn-lib-action delete" onclick="clearAllBotBriefs()"
+                                title="Delete all stored briefs">
                                 <i class="fa-solid fa-trash-can"></i> Clear Vault
                             </button>
                         </div>
@@ -925,13 +1191,17 @@
                     <div class="smart-money-hero-banner">
                         <div style="min-width: 0; flex: 1;">
                             <div style="font-size: 0.96rem; font-weight: 700; color: #f8fafc; margin-bottom: 4px;">
-                                <i class="fa-solid fa-compass text-emerald"></i> 50-Site Billionaire, Insider & World Markets Radar
+                                <i class="fa-solid fa-compass text-emerald"></i> 50-Site Billionaire, Insider & World
+                                Markets Radar
                             </div>
                             <div style="font-size: 0.80rem; color: #94a3b8; line-height: 1.5;">
-                                Tracks SEC 13F superinvestor flows, Form 4 insider cluster buys/sells, central bank liquidity, commodities & valuation memos.
+                                Tracks SEC 13F superinvestor flows, Form 4 insider cluster buys/sells, central bank
+                                liquidity, commodities & valuation memos.
                             </div>
                         </div>
-                        <button type="button" id="btnRunSmartMoneyRadar" class="btn-primary" onclick="runLiveSmartMoneyRadarUI()" style="font-size: 0.82rem; padding: 10px 18px; white-space: nowrap; flex-shrink: 0;">
+                        <button type="button" id="btnRunSmartMoneyRadar" class="btn-primary"
+                            onclick="runLiveSmartMoneyRadarUI()"
+                            style="font-size: 0.82rem; padding: 10px 18px; white-space: nowrap; flex-shrink: 0;">
                             <i class="fa-solid fa-satellite-dish"></i> Scan Global Buy/Sell Radar
                         </button>
                     </div>
@@ -940,15 +1210,23 @@
                         <span style="font-size: 0.82rem; font-weight: 700; color: #38bdf8; white-space: nowrap;">
                             <i class="fa-solid fa-scale-balanced"></i> SEC EDGAR Lookup:
                         </span>
-                        <input type="text" id="edgarTickerInput" class="bot-input-field" placeholder="Ticker or Institution (e.g. BRK.A, NVDA, AAPL, MSFT, JPM, BLK)" value="BRK.A" style="max-width: 320px;">
-                        <button type="button" id="btnLookupEdgar" class="btn-secondary" onclick="lookupSecEdgarFilingsUI()" style="padding: 8px 14px; font-size: 0.78rem; white-space: nowrap;">
+                        <input type="text" id="edgarTickerInput" class="bot-input-field"
+                            placeholder="Ticker or Institution (e.g. BRK.A, NVDA, AAPL, MSFT, JPM, BLK)" value="BRK.A"
+                            style="max-width: 320px;">
+                        <button type="button" id="btnLookupEdgar" class="btn-secondary"
+                            onclick="lookupSecEdgarFilingsUI()"
+                            style="padding: 8px 14px; font-size: 0.78rem; white-space: nowrap;">
                             <i class="fa-solid fa-magnifying-glass text-cyan"></i> Fetch 10-K / 13F / Form 4
                         </button>
                         <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto;">
-                            <button type="button" class="btn-topic-action" onclick="quickEdgarLookup('BRK.A')">BRK.A</button>
-                            <button type="button" class="btn-topic-action" onclick="quickEdgarLookup('NVDA')">NVDA</button>
-                            <button type="button" class="btn-topic-action" onclick="quickEdgarLookup('JPM')">JPM</button>
-                            <button type="button" class="btn-topic-action" onclick="quickEdgarLookup('BLK')">BLK</button>
+                            <button type="button" class="btn-topic-action"
+                                onclick="quickEdgarLookup('BRK.A')">BRK.A</button>
+                            <button type="button" class="btn-topic-action"
+                                onclick="quickEdgarLookup('NVDA')">NVDA</button>
+                            <button type="button" class="btn-topic-action"
+                                onclick="quickEdgarLookup('JPM')">JPM</button>
+                            <button type="button" class="btn-topic-action"
+                                onclick="quickEdgarLookup('BLK')">BLK</button>
                         </div>
                     </div>
 
@@ -956,14 +1234,24 @@
 
                     <div class="smart-money-filter-bar">
                         <div style="display: flex; gap: 8px; flex-wrap: wrap;" id="smartMoneyCategoryChips">
-                            <button type="button" class="btn-topic-action active" onclick="filterSmartMoneyDirectory('all', this)">All 50 Sites</button>
-                            <button type="button" class="btn-topic-action" onclick="filterSmartMoneyDirectory('insider_13f', this)">Insider & 13F Flows</button>
-                            <button type="button" class="btn-topic-action" onclick="filterSmartMoneyDirectory('central_banks_macro', this)">Central Banks & Macro</button>
-                            <button type="button" class="btn-topic-action" onclick="filterSmartMoneyDirectory('letters_memos', this)">Billionaire Letters</button>
-                            <button type="button" class="btn-topic-action" onclick="filterSmartMoneyDirectory('valuation_screeners', this)">Valuation & ETFs</button>
-                            <button type="button" class="btn-topic-action" onclick="filterSmartMoneyDirectory('research_commentary', this)">Quant & History</button>
+                            <button type="button" class="btn-topic-action active"
+                                onclick="filterSmartMoneyDirectory('all', this)">All 50 Sites</button>
+                            <button type="button" class="btn-topic-action"
+                                onclick="filterSmartMoneyDirectory('insider_13f', this)">Insider & 13F Flows</button>
+                            <button type="button" class="btn-topic-action"
+                                onclick="filterSmartMoneyDirectory('central_banks_macro', this)">Central Banks &
+                                Macro</button>
+                            <button type="button" class="btn-topic-action"
+                                onclick="filterSmartMoneyDirectory('letters_memos', this)">Billionaire Letters</button>
+                            <button type="button" class="btn-topic-action"
+                                onclick="filterSmartMoneyDirectory('valuation_screeners', this)">Valuation &
+                                ETFs</button>
+                            <button type="button" class="btn-topic-action"
+                                onclick="filterSmartMoneyDirectory('research_commentary', this)">Quant &
+                                History</button>
                         </div>
-                        <span id="smartMoneyCountLabel" style="font-size: 0.78rem; color: #94a3b8; font-weight: 500;">50 Verified Institutional Sources</span>
+                        <span id="smartMoneyCountLabel" style="font-size: 0.78rem; color: #94a3b8; font-weight: 500;">50
+                            Verified Institutional Sources</span>
                     </div>
 
                     <div id="smartMoneyDirectoryList" class="smart-money-grid">
@@ -974,8 +1262,11 @@
                 <!-- TAB CONTENT 4: LIVE TELEMETRY LOGS -->
                 <div id="botTabLogs" class="bot-tab-pane">
                     <div class="bot-logs-toolbar">
-                        <span style="font-size: 0.82rem; color: #94a3b8;"><i class="fa-solid fa-circle-info text-cyan"></i> Real-time execution events dispatched via <code>window.CortexEvents</code>.</span>
-                        <button type="button" class="btn-lib-action" onclick="clearBotLogs()" style="font-size: 0.75rem;">
+                        <span style="font-size: 0.82rem; color: #94a3b8;"><i
+                                class="fa-solid fa-circle-info text-cyan"></i> Real-time execution events dispatched via
+                            <code>window.CortexEvents</code>.</span>
+                        <button type="button" class="btn-lib-action" onclick="clearBotLogs()"
+                            style="font-size: 0.75rem;">
                             <i class="fa-solid fa-eraser"></i> Clear Terminal
                         </button>
                     </div>
@@ -985,11 +1276,14 @@
                 </div>
             </div>
 
-            <div class="modal-footer" style="margin-top: 18px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.08); display: flex; justify-content: space-between; align-items: center;">
+            <div class="modal-footer"
+                style="margin-top: 18px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.08); display: flex; justify-content: space-between; align-items: center;">
                 <div style="display: flex; align-items: center; gap: 8px; font-size: 0.80rem; color: #94a3b8;">
-                    <i class="fa-solid fa-shield-halved text-emerald"></i> 100% Client-Side Local Execution • Zero Cloud Relay
+                    <i class="fa-solid fa-shield-halved text-emerald"></i> 100% Client-Side Local Execution • Zero Cloud
+                    Relay
                 </div>
-                <button type="button" class="btn-primary" onclick="closeAutonomousBotModal()" style="padding: 9px 22px;">Done</button>
+                <button type="button" class="btn-primary" onclick="closeAutonomousBotModal()"
+                    style="padding: 9px 22px;">Done</button>
             </div>
         </div>
     </div>
@@ -999,75 +1293,146 @@
         <div class="modal-box" style="max-width: 660px; max-height: 85vh; overflow-y: auto;">
             <div class="modal-header">
                 <h3><i class="fa-solid fa-newspaper text-cyan"></i> Cortex Continuous Release Notes</h3>
-                <button class="modal-close" id="btnCloseReleaseNotes" onclick="closeReleaseNotesModal()">&times;</button>
+                <button class="modal-close" id="btnCloseReleaseNotes"
+                    onclick="closeReleaseNotesModal()">&times;</button>
             </div>
             <div style="padding-top: 4px; font-size: 0.88rem; line-height: 1.6; color: #cbd5e1;">
-                <div style="background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.38); border-radius: 8px; padding: 12px 16px; margin-bottom: 14px;">
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-                        <strong style="color: #34d399; font-size: 0.95rem;">🛡️ Version 7.3.0 (Private Personal Assistant — Local Ollama, SQLite &amp; Tailscale)</strong>
-                        <span style="font-size: 0.72rem; color: #34d399; background: rgba(52, 211, 153, 0.15); padding: 2px 8px; border-radius: 12px; font-weight: 600;">LATEST</span>
+                <div
+                    style="background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.38); border-radius: 8px; padding: 12px 16px; margin-bottom: 14px;">
+                    <div
+                        style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                        <strong style="color: #34d399; font-size: 0.95rem;">🛡️ Version 7.3.0 (Private Personal
+                            Assistant — Local Ollama, SQLite &amp; Tailscale)</strong>
+                        <span
+                            style="font-size: 0.72rem; color: #34d399; background: rgba(52, 211, 153, 0.15); padding: 2px 8px; border-radius: 12px; font-weight: 600;">LATEST</span>
                     </div>
-                    <p style="margin: 0; font-size: 0.82rem; color: #cbd5e1;">Added the local Python Private Assistant backend (<code>cortex_server.py</code> + SQLite WAL), hard cloud-blocking for personal data (email, notes, threads, local Vault RAG, holdings), Firebase Auth-only sign-in (zero Firestore writes), strictly read-only <code>gmail.readonly</code> summarization, tag-filtered Discord alerts with <code>/items/&lt;id&gt;</code> deep links, Tailscale-only binding, multi-user invite isolation &amp; Ollama FIFO queue, redacted Action Log, Help &amp; Health dashboards, Cost Controls, Stage 2 Private Advisor Loop, and immutable Prove-It Scorecard.</p>
+                    <p style="margin: 0; font-size: 0.82rem; color: #cbd5e1;">Added the local Python Private Assistant
+                        backend (<code>cortex_server.py</code> + SQLite WAL), hard cloud-blocking for personal data
+                        (email, notes, threads, local Vault RAG, holdings), Firebase Auth-only sign-in (zero Firestore
+                        writes), strictly read-only <code>gmail.readonly</code> summarization, tag-filtered Discord
+                        alerts with <code>/items/&lt;id&gt;</code> deep links, Tailscale-only binding, multi-user invite
+                        isolation &amp; Ollama FIFO queue, redacted Action Log, Help &amp; Health dashboards, Cost
+                        Controls, Stage 2 Private Advisor Loop, and immutable Prove-It Scorecard.</p>
                 </div>
-                <div style="background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 8px; padding: 12px 16px; margin-bottom: 14px;">
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-                        <strong style="color: #38bdf8; font-size: 0.95rem;">🔐 Version 7.2.0 (Device-Key Gate &amp; Private Local AI Routing)</strong>
+                <div
+                    style="background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 8px; padding: 12px 16px; margin-bottom: 14px;">
+                    <div
+                        style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                        <strong style="color: #38bdf8; font-size: 0.95rem;">🔐 Version 7.2.0 (Device-Key Gate &amp;
+                            Private Local AI Routing)</strong>
                     </div>
-                    <p style="margin: 0; font-size: 0.82rem; color: #cbd5e1;">The Pro unlocked panel appears only after this browser has a saved API key. No provider key or cloud project ships with the public page. Private Local AI connects to a self-hosted local model server on <code>localhost:11434</code> or a <code>/v1</code> endpoint. Detect &amp; Test lists installed models and prefers <code>gpt-oss:20b</code> when it is present. Chat, watchdog briefs, and radar summaries use that local model. The cloud gateway is used only if you allow fallback. Localhost answers only on the computer running the server, and that server must allow this site's origin.</p>
+                    <p style="margin: 0; font-size: 0.82rem; color: #cbd5e1;">The Pro unlocked panel appears only after
+                        this browser has a saved API key. No provider key or cloud project ships with the public page.
+                        Private Local AI connects to a self-hosted local model server on <code>localhost:11434</code> or
+                        a <code>/v1</code> endpoint. Detect &amp; Test lists installed models and prefers
+                        <code>gpt-oss:20b</code> when it is present. Chat, watchdog briefs, and radar summaries use that
+                        local model. The cloud gateway is used only if you allow fallback. Localhost answers only on the
+                        computer running the server, and that server must allow this site's origin.</p>
                 </div>
-                <div style="background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 8px; padding: 11px 15px; margin-bottom: 14px;">
-                    <strong style="color: #38bdf8; font-size: 0.90rem;">📱 Version 7.0.0 (Android/iOS PWA, Opt-In Firebase Sync &amp; Privacy v3.0)</strong>
-                    <p style="margin: 4px 0 0 0; font-size: 0.82rem; color: #cbd5e1;">Installable PWA (<code>sw.js</code>) for Android &amp; iOS + opt-in Google Firebase Auth &amp; Firestore per-thread sync (<code>users/{uid}/threads</code>). Cortex remains <strong>local-first by default</strong>. v7.1.0 adds one-login workspace sync for threads, keys, Discord, watchdog, and library, plus Sign Out &amp; Clean Device.</p>
+                <div
+                    style="background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 8px; padding: 11px 15px; margin-bottom: 14px;">
+                    <strong style="color: #38bdf8; font-size: 0.90rem;">📱 Version 7.0.0 (Android/iOS PWA, Opt-In
+                        Firebase Sync &amp; Privacy v3.0)</strong>
+                    <p style="margin: 4px 0 0 0; font-size: 0.82rem; color: #cbd5e1;">Installable PWA
+                        (<code>sw.js</code>) for Android &amp; iOS + opt-in Google Firebase Auth &amp; Firestore
+                        per-thread sync (<code>users/{uid}/threads</code>). Cortex remains <strong>local-first by
+                            default</strong>. v7.1.0 adds one-login workspace sync for threads, keys, Discord, watchdog,
+                        and library, plus Sign Out &amp; Clean Device.</p>
                 </div>
-                <div style="background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 8px; padding: 11px 15px; margin-bottom: 14px;">
-                    <strong style="color: #38bdf8; font-size: 0.90rem;">☀️ Version 6.9.4 (Evolved Daily Briefing, Quiet Footer &amp; Smart Money 50)</strong>
-                    <p style="margin: 0; font-size: 0.82rem; color: #cbd5e1;">Stateful Page-Diff Monitor, Private Local AI Gateway & 50-Site Institutional Radar: Added zero-cost <code>localhost:11434</code> local model runtime connector, stateful deduplication & webpage diff monitoring with goal filters, live SEC EDGAR 10-K/13F/Form 4 lookup, and a 50-source global billionaire, insider & central-bank cross-asset Buy/Sell radar.</p>
+                <div
+                    style="background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 8px; padding: 11px 15px; margin-bottom: 14px;">
+                    <strong style="color: #38bdf8; font-size: 0.90rem;">☀️ Version 6.9.4 (Evolved Daily Briefing, Quiet
+                        Footer &amp; Smart Money 50)</strong>
+                    <p style="margin: 0; font-size: 0.82rem; color: #cbd5e1;">Stateful Page-Diff Monitor, Private Local
+                        AI Gateway & 50-Site Institutional Radar: Added zero-cost <code>localhost:11434</code> local
+                        model runtime connector, stateful deduplication & webpage diff monitoring with goal filters,
+                        live SEC EDGAR 10-K/13F/Form 4 lookup, and a 50-source global billionaire, insider &
+                        central-bank cross-asset Buy/Sell radar.</p>
                 </div>
-                <div style="background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 8px; padding: 11px 15px; margin-bottom: 14px;">
-                    <strong style="color: #38bdf8; font-size: 0.90rem;">🌐 Version 6.8.3 (Domain Unification & Academic API Guard)</strong>
-                    <p style="margin-top: 3px; font-size: 0.80rem; color: #94a3b8;">Production Domain Unification & Academic Rate-Limit Resilience: Unified canonical URLs, OpenGraph cards, legal pages, and deliverable watermarks to <code>ai.ambulkar.com</code>; tightened academic API routing with whole-word boundary matching and HTTP 429 cooldown guards.</p>
+                <div
+                    style="background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 8px; padding: 11px 15px; margin-bottom: 14px;">
+                    <strong style="color: #38bdf8; font-size: 0.90rem;">🌐 Version 6.8.3 (Domain Unification & Academic
+                        API Guard)</strong>
+                    <p style="margin-top: 3px; font-size: 0.80rem; color: #94a3b8;">Production Domain Unification &
+                        Academic Rate-Limit Resilience: Unified canonical URLs, OpenGraph cards, legal pages, and
+                        deliverable watermarks to <code>ai.ambulkar.com</code>; tightened academic API routing with
+                        whole-word boundary matching and HTTP 429 cooldown guards.</p>
                 </div>
-                <div style="background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 8px; padding: 11px 15px; margin-bottom: 14px;">
-                    <strong style="color: #38bdf8; font-size: 0.90rem;">🤖 Version 6.8.2 (Autonomous Research Bot)</strong>
-                    <p style="margin-top: 3px; font-size: 0.80rem; color: #94a3b8;">Autonomous Intelligence & Monitoring Bot Studio: Client-side scheduled background watchdog (15m, 1h, 6h, 24h), pre-configured institutional research tracks (AI Compute, Semiconductors, Macro Markets, Frontier Models), live telemetry console, and automated 4-pillar Executive Brief synthesis with Markdown/JSON vault exports.</p>
+                <div
+                    style="background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 8px; padding: 11px 15px; margin-bottom: 14px;">
+                    <strong style="color: #38bdf8; font-size: 0.90rem;">🤖 Version 6.8.2 (Autonomous Research
+                        Bot)</strong>
+                    <p style="margin-top: 3px; font-size: 0.80rem; color: #94a3b8;">Autonomous Intelligence & Monitoring
+                        Bot Studio: Client-side scheduled background watchdog (15m, 1h, 6h, 24h), pre-configured
+                        institutional research tracks (AI Compute, Semiconductors, Macro Markets, Frontier Models), live
+                        telemetry console, and automated 4-pillar Executive Brief synthesis with Markdown/JSON vault
+                        exports.</p>
                 </div>
 
-                <div style="background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 8px; padding: 11px 15px; margin-bottom: 14px;">
+                <div
+                    style="background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 8px; padding: 11px 15px; margin-bottom: 14px;">
                     <strong style="color: #38bdf8; font-size: 0.90rem;">🌟 Version 6.7.5 (2026.09.13)</strong>
-                    <p style="margin-top: 3px; font-size: 0.80rem; color: #94a3b8;">Executive Board Meeting Deliverable Engine & Film Homonym Rejection: Eradicated false positive 2014 movie synopsis on 'Draft' queries; added strict imperative verb filtering and media disambiguation; deployed full 6-slide C-suite Board presentation deck grounded in live 2026 telemetry.</p>
+                    <p style="margin-top: 3px; font-size: 0.80rem; color: #94a3b8;">Executive Board Meeting Deliverable
+                        Engine & Film Homonym Rejection: Eradicated false positive 2014 movie synopsis on 'Draft'
+                        queries; added strict imperative verb filtering and media disambiguation; deployed full 6-slide
+                        C-suite Board presentation deck grounded in live 2026 telemetry.</p>
                 </div>
 
-                <div style="background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.2); border-radius: 8px; padding: 10px 14px; margin-bottom: 14px;">
+                <div
+                    style="background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.2); border-radius: 8px; padding: 10px 14px; margin-bottom: 14px;">
                     <strong style="color: #f59e0b; font-size: 0.88rem;">🌟 Version 6.7.4 (2026.09.13)</strong>
-                    <p style="margin-top: 2px; font-size: 0.80rem; color: #94a3b8;">Top Header Ticker Expansion & Responsive Viewport Centering: Dedicated 100% horizontal top header space to 8 institutional market ticker pills (Gold, Silver, Copper, Oil, S&P 500, Nasdaq, US 10Y, VIX) and live UTC/EDT telemetry clock.</p>
+                    <p style="margin-top: 2px; font-size: 0.80rem; color: #94a3b8;">Top Header Ticker Expansion &
+                        Responsive Viewport Centering: Dedicated 100% horizontal top header space to 8 institutional
+                        market ticker pills (Gold, Silver, Copper, Oil, S&P 500, Nasdaq, US 10Y, VIX) and live UTC/EDT
+                        telemetry clock.</p>
                 </div>
 
-                <div style="background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.2); border-radius: 8px; padding: 10px 14px; margin-bottom: 16px;">
+                <div
+                    style="background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.2); border-radius: 8px; padding: 10px 14px; margin-bottom: 16px;">
                     <strong style="color: #f59e0b; font-size: 0.88rem;">🌟 Version 6.3.0 Milestone Foundation</strong>
-                    <p style="margin-top: 2px; font-size: 0.80rem; color: #94a3b8;">Production Safety & Regulatory Architecture: Full GDPR/CCPA, W3C standards, WCAG accessibility, custom 404 page, 1200x630 OG preview, and cookie consent banner.</p>
+                    <p style="margin-top: 2px; font-size: 0.80rem; color: #94a3b8;">Production Safety & Regulatory
+                        Architecture: Full GDPR/CCPA, W3C standards, WCAG accessibility, custom 404 page, 1200x630 OG
+                        preview, and cookie consent banner.</p>
                 </div>
 
-                <h4 style="color: #f1f5f9; margin-top: 14px; margin-bottom: 6px;"><i class="fa-solid fa-list-check text-cyan"></i> 4-Part Structured Answering Engine</h4>
+                <h4 style="color: #f1f5f9; margin-top: 14px; margin-bottom: 6px;"><i
+                        class="fa-solid fa-list-check text-cyan"></i> 4-Part Structured Answering Engine</h4>
                 <ul style="margin-left: 18px; margin-bottom: 14px; font-size: 0.84rem;">
-                    <li><strong>Direct Answer First:</strong> Concise 1-2 sentence authoritative definition with bolded entities and grounded inline citations (<code>[1]</code>, <code>[2]</code>).</li>
-                    <li><strong>Structured Core Breakdown:</strong> Topical subheadings with scannable bullet points where every point begins with an extracted bold concept title.</li>
-                    <li><strong>Context & Real-World Implications:</strong> Cohesive narrative synthesis exploring real-world implications, trade-offs, and forward outlook.</li>
-                    <li><strong>Key Takeaway Card:</strong> Dedicated visual callout card with amber lightbulb icon and high-level bottom-line takeaway.</li>
+                    <li><strong>Direct Answer First:</strong> Concise 1-2 sentence authoritative definition with bolded
+                        entities and grounded inline citations (<code>[1]</code>, <code>[2]</code>).</li>
+                    <li><strong>Structured Core Breakdown:</strong> Topical subheadings with scannable bullet points
+                        where every point begins with an extracted bold concept title.</li>
+                    <li><strong>Context & Real-World Implications:</strong> Cohesive narrative synthesis exploring
+                        real-world implications, trade-offs, and forward outlook.</li>
+                    <li><strong>Key Takeaway Card:</strong> Dedicated visual callout card with amber lightbulb icon and
+                        high-level bottom-line takeaway.</li>
                 </ul>
 
-                <h4 style="color: #f1f5f9; margin-top: 14px; margin-bottom: 6px;"><i class="fa-solid fa-compass text-emerald"></i> Streamlined Pure Topic Desks & Intent Deliverables</h4>
+                <h4 style="color: #f1f5f9; margin-top: 14px; margin-bottom: 6px;"><i
+                        class="fa-solid fa-compass text-emerald"></i> Streamlined Pure Topic Desks & Intent Deliverables
+                </h4>
                 <ul style="margin-left: 18px; margin-bottom: 14px; font-size: 0.84rem;">
-                    <li><strong>Pure Topic Desks:</strong> Left sidebar strictly serves 5 subject-matter domains (Market & Web, Financial Markets, Academic & Research, Engineering & Code, Executive Memos).</li>
-                    <li><strong>Intent-Based Deliverables:</strong> Asking for presentations, decks, or whitepapers automatically mounts the 5-stage agent stepper and generates native PowerPoint (<code>.pptx</code>) and Word (<code>.docx</code>) deliverables without manual mode toggling.</li>
+                    <li><strong>Pure Topic Desks:</strong> Left sidebar strictly serves 5 subject-matter domains (Market
+                        & Web, Financial Markets, Academic & Research, Engineering & Code, Executive Memos).</li>
+                    <li><strong>Intent-Based Deliverables:</strong> Asking for presentations, decks, or whitepapers
+                        automatically mounts the 5-stage agent stepper and generates native PowerPoint
+                        (<code>.pptx</code>) and Word (<code>.docx</code>) deliverables without manual mode toggling.
+                    </li>
                 </ul>
 
-                <h4 style="color: #f1f5f9; margin-top: 14px; margin-bottom: 6px;"><i class="fa-solid fa-wand-magic-sparkles text-amber"></i> Version 5.0.0 Milestone: Autonomous Deep Research</h4>
+                <h4 style="color: #f1f5f9; margin-top: 14px; margin-bottom: 6px;"><i
+                        class="fa-solid fa-wand-magic-sparkles text-amber"></i> Version 5.0.0 Milestone: Autonomous Deep
+                    Research</h4>
                 <ul style="margin-left: 18px; margin-bottom: 14px; font-size: 0.84rem;">
-                    <li><strong>Autonomous Deep Research:</strong> Multi-stage agent stepper executing hypothesis planning, cross-domain citation mining, fact verification, and interactive slide deck generation.</li>
+                    <li><strong>Autonomous Deep Research:</strong> Multi-stage agent stepper executing hypothesis
+                        planning, cross-domain citation mining, fact verification, and interactive slide deck
+                        generation.</li>
                 </ul>
 
-                <div class="modal-footer" style="margin-top: 24px; display: flex; justify-content: space-between; align-items: center;">
-                    <a href="https://github.com/Hitesh-15/Cortex-AI-search/blob/main/RELEASE_NOTES.md" target="_blank" rel="noopener" style="font-size: 0.8rem; color: #38bdf8; text-decoration: none;">
+                <div class="modal-footer"
+                    style="margin-top: 24px; display: flex; justify-content: space-between; align-items: center;">
+                    <a href="https://github.com/Hitesh-15/Cortex-AI-search/blob/main/RELEASE_NOTES.md" target="_blank"
+                        rel="noopener" style="font-size: 0.8rem; color: #38bdf8; text-decoration: none;">
                         <i class="fa-brands fa-github"></i> View Full GitHub Changelog ➔
                     </a>
                     <button type="button" class="btn-primary" onclick="closeReleaseNotesModal()">Got It</button>
@@ -1077,50 +1442,68 @@
     </div>
 
     <!-- MODAL: FIRST-RUN ONBOARDING -->
-    <div id="onboardingModal" class="modal-backdrop" onclick="if(event.target===this) window.CortexPrivateAssistant && CortexPrivateAssistant.closeOnboarding()">
+    <div id="onboardingModal" class="modal-backdrop"
+        onclick="if(event.target===this) window.CortexPrivateAssistant && CortexPrivateAssistant.closeOnboarding()">
         <div class="modal-box" style="max-width: 560px;">
             <div class="modal-header">
                 <h3><i class="fa-solid fa-wand-magic-sparkles text-cyan"></i> Welcome to Cortex Private Assistant</h3>
-                <button class="modal-close" onclick="window.CortexPrivateAssistant && CortexPrivateAssistant.closeOnboarding()">&times;</button>
+                <button class="modal-close"
+                    onclick="window.CortexPrivateAssistant && CortexPrivateAssistant.closeOnboarding()">&times;</button>
             </div>
             <div style="padding: 8px 0;">
-                <p id="onboardingGreeting" style="color: #f8fafc; font-weight: 600; margin-bottom: 10px;">Welcome! Everything personal runs locally on your laptop.</p>
-                <ul id="onboardingCapabilities" style="margin: 0 0 14px 18px; color: #cbd5e1; font-size: 0.86rem; line-height: 1.55;">
+                <p id="onboardingGreeting" style="color: #f8fafc; font-weight: 600; margin-bottom: 10px;">Welcome!
+                    Everything personal runs locally on your laptop.</p>
+                <ul id="onboardingCapabilities"
+                    style="margin: 0 0 14px 18px; color: #cbd5e1; font-size: 0.86rem; line-height: 1.55;">
                     <li>Runs private emails, notes, threads, and Vault Q&amp;A locally on Ollama (never cloud).</li>
                     <li>Reads secondary Gmail with <code>gmail.readonly</code> only; drafts stay local.</li>
                     <li>Sends short Discord alerts with <code>/items/&lt;id&gt;</code> links over Tailscale.</li>
                 </ul>
-                <div style="background: rgba(56,189,248,0.08); border: 1px solid rgba(56,189,248,0.22); border-radius: 8px; padding: 12px; margin-bottom: 14px;">
-                    <div style="font-size: 0.84rem; font-weight: 600; color: #38bdf8; margin-bottom: 8px;">Quick Setup Steps</div>
+                <div
+                    style="background: rgba(56,189,248,0.08); border: 1px solid rgba(56,189,248,0.22); border-radius: 8px; padding: 12px; margin-bottom: 14px;">
+                    <div style="font-size: 0.84rem; font-weight: 600; color: #38bdf8; margin-bottom: 8px;">Quick Setup
+                        Steps</div>
                     <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                        <button type="button" class="btn-secondary" onclick="window.CortexPrivateAssistant && CortexPrivateAssistant.connectGmailReadonly()">1. Connect Gmail (Read-Only)</button>
-                        <button type="button" class="btn-secondary" onclick="window.CortexPrivateAssistant && CortexPrivateAssistant.testDiscordAlert()">2. Test Discord Alert</button>
-                        <a href="/help" target="_blank" class="btn-secondary" style="text-decoration: none; display: inline-flex; align-items: center;">Open Help Page</a>
+                        <button type="button" class="btn-secondary"
+                            onclick="window.CortexPrivateAssistant && CortexPrivateAssistant.connectGmailReadonly()">1.
+                            Connect Gmail (Read-Only)</button>
+                        <button type="button" class="btn-secondary"
+                            onclick="window.CortexPrivateAssistant && CortexPrivateAssistant.testDiscordAlert()">2. Test
+                            Discord Alert</button>
+                        <a href="/help" target="_blank" class="btn-secondary"
+                            style="text-decoration: none; display: inline-flex; align-items: center;">Open Help Page</a>
                     </div>
                 </div>
                 <div class="modal-footer" style="display: flex; justify-content: flex-end; gap: 10px;">
-                    <button type="button" class="btn-primary" onclick="window.CortexPrivateAssistant && CortexPrivateAssistant.completeOnboarding()">Finish Setup</button>
+                    <button type="button" class="btn-primary"
+                        onclick="window.CortexPrivateAssistant && CortexPrivateAssistant.completeOnboarding()">Finish
+                        Setup</button>
                 </div>
             </div>
         </div>
     </div>
 
     <!-- STICKY MOBILE RESEARCH CTA -->
-    <button type="button" class="sticky-mobile-cta" id="btnStickyMobileCta" onclick="focusSearchInput()" aria-label="Start Research">
+    <button type="button" class="sticky-mobile-cta" id="btnStickyMobileCta" onclick="focusSearchInput()"
+        aria-label="Start Research">
         <i class="fa-solid fa-bolt text-cyan"></i> <span>Research</span>
     </button>
 
     <!-- ZERO-TRACKING PRIVACY NOTICE TOAST -->
-    <aside id="cookieConsentBanner" class="cookie-consent-banner" role="dialog" aria-live="polite" aria-label="Privacy Notice">
+    <aside id="cookieConsentBanner" class="cookie-consent-banner" role="dialog" aria-live="polite"
+        aria-label="Privacy Notice">
         <div class="cookie-consent-header">
             <i class="fa-solid fa-shield-halved text-cyan"></i>
             <h4>Local-First & Zero Tracking</h4>
         </div>
         <p class="cookie-consent-text">
-            Cortex stores zero tracking cookies and never sells data. By default, search history stays strictly on your device; if you optionally sign in to Firebase Cloud Sync, your threads sync securely under your account and can be erased anytime.
+            Cortex stores zero tracking cookies and never sells data. By default, search history stays strictly on your
+            device; if you optionally sign in to Firebase Cloud Sync, your threads sync securely under your account and
+            can be erased anytime.
         </p>
         <div class="cookie-consent-actions">
-            <button type="button" class="btn-cookie-accept" id="btnCookieAcceptAll" onclick="handleCookieConsent('all')">Got It</button>
+            <button type="button" class="btn-cookie-accept" id="btnCookieAcceptAll"
+                onclick="handleCookieConsent('all')">Got It</button>
         </div>
     </aside>
 
@@ -1139,14 +1522,14 @@
     <script src="src/core/agent_harness.js"></script>
     <script src="src/core/device_key.js?v=2026.12.02.03"></script>
     <script src="src/core/local_ai_gateway.js?v=7.3.1"></script>
-    <script src="src/retrieval/institutional_radar.js?v=2026.12.02.03"></script>
-    <script src="src/core/autonomous_bot.js?v=7.3.0"></script>
+    <script src="src/retrieval/institutional_radar.js?v=7.3.3"></script>
+    <script src="src/core/autonomous_bot.js?v=7.3.3"></script>
     <script src="src/core/pwa_manager.js?v=2026.11.18.04"></script>
     <script src="src/core/firebase_config.js?v=2026.11.18.04"></script>
     <script src="src/core/firebase_sync.js?v=7.3.1"></script>
     <script src="src/core/private_assistant_client.js?v=7.3.1"></script>
     <!-- Application Script -->
-    <script src="app.js?v=7.3.2"></script>
+    <script src="app.js?v=7.3.3"></script>
 </body>
 
 </html>
