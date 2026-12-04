@@ -55,6 +55,7 @@ from private_assistant.items import build_item_url, create_item, get_item, rende
 from private_assistant.llm_queue import OllamaRequestQueue
 from private_assistant.network import is_client_ip_allowed, validate_bind_host
 from private_assistant.ollama_client import OllamaClient
+from private_assistant.vault_rag import get_vault_status, query_vault, reindex_vault, resolve_user_vault_dir
 
 
 class ServerContext:
@@ -341,6 +342,10 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                 },
             )
             return
+        if path == "/api/vault/status":
+            vdir = resolve_user_vault_dir(self.ctx.conn, uid, self.ctx.config.vault_dir)
+            self._send_json(200, get_vault_status(self.ctx.conn, uid, vdir))
+            return
 
         self._send_json(404, format_error("UNKNOWN_ROUTE", f"Unknown API endpoint: {path}", "Check the API route."))
 
@@ -473,6 +478,28 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                 self.ctx.conn.commit()
             log_action(self.ctx.conn, uid, uid, "onboarding_complete", "success", "Completed first-run onboarding walkthrough.")
             self._send_json(200, {"ok": True, "onboarded": True, "user_id": uid})
+            return
+        if path == "/api/vault/reindex":
+            vdir = Path(str(body.get("vault_dir"))).expanduser().resolve() if body.get("vault_dir") else resolve_user_vault_dir(self.ctx.conn, uid, self.ctx.config.vault_dir)
+            res = reindex_vault(self.ctx.conn, uid, vdir, ollama=self.ctx.ollama, embed_model=self.ctx.config.ollama_embed_model)
+            self._send_json(200, res)
+            return
+        if path == "/api/vault/query":
+            q = str(body.get("question") or "").strip()
+            if not q:
+                self._send_json(400, format_error("EMPTY_QUESTION", "Question cannot be empty.", "Enter a question about your vault documents."))
+                return
+            vdir = Path(str(body.get("vault_dir"))).expanduser().resolve() if body.get("vault_dir") else resolve_user_vault_dir(self.ctx.conn, uid, self.ctx.config.vault_dir)
+            res = query_vault(
+                self.ctx.conn,
+                uid,
+                q,
+                ollama=self.ctx.ollama,
+                vault_dir=vdir,
+                embed_model=self.ctx.config.ollama_embed_model,
+                allow_cloud_fallback=bool(body.get("allow_cloud_fallback", False)),
+            )
+            self._send_json(200 if res.get("ok") else 503, res)
             return
 
         self._send_json(404, format_error("UNKNOWN_ROUTE", f"Unknown API endpoint: {path}", "Check the API route."))

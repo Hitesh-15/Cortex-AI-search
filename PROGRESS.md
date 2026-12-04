@@ -2,9 +2,9 @@
 
 - **Branch**: `feature/private-assistant`
 - **Base Commit**: `ec58c63` (`main`)
-- **Last Commit**: `9ef9117` (Req 9) -> committing `req 10`
+- **Last Commit**: `21ad228` (Req 10) -> committing `req 11`
 - **Draft PR URL**: `https://github.com/Hitesh-15/Cortex-AI-search/pull/new/feature/private-assistant` (open draft PR via browser since `gh` CLI is not installed)
-- **What's Next**: Req 11 — Private knowledge library (local Vault RAG) + `docs/BACKUP.md`
+- **What's Next**: Req 12 — Always-on host docs & `/health` dashboard
 - **Environment Notes / Blockers**:
   - Python 3.14.6 (`sqlite3`, `cryptography`, `google-auth`, `requests`, `selenium` installed).
   - Ollama is running at `http://localhost:11434` with `gpt-oss:20b` available.
@@ -25,8 +25,8 @@
 | 8 | Req 5 | Phone access via Tailscale + `docs/TAILSCALE.md` | DONE | `python -m unittest tests/test_req5_tailscale_binding.py -v` (3/3 OK) | `61e471f` |
 | 9 | Req 6 | Multi-user isolation, invite allowlist & shared Ollama queue | DONE | `python -m unittest tests/test_req6_multiuser_queue.py -v` (2/2 OK; Req 2+6+14 8/8 OK) | `5ec125f` |
 | 10 | Req 9 | Per-user Action Log readable by user & assistant | DONE | `python -m unittest tests/test_req9_action_log.py -v` (1/1 OK; Req 3+9 4/4 OK); `python scratch/check_js.py` (0 errors) | `9ef9117` |
-| 11 | Req 10 | First-run onboarding & Help page | DONE | `python -m unittest tests/test_req10_onboarding_help.py -v` (2/2 OK); `python scratch/check_js.py` (0 errors) | pending |
-| 12 | Req 11 | Private knowledge library (local Vault RAG) + `docs/BACKUP.md` | NOT STARTED | - | - |
+| 11 | Req 10 | First-run onboarding & Help page | DONE | `python -m unittest tests/test_req10_onboarding_help.py -v` (2/2 OK); `python scratch/check_js.py` (0 errors) | `21ad228` |
+| 12 | Req 11 | Private knowledge library (local Vault RAG) + `docs/BACKUP.md` | DONE | `python -m unittest tests/test_req11_vault_rag.py -v` (3/3 OK) | pending |
 | 13 | Req 12 | Always-on host docs & `/health` dashboard | NOT STARTED | - | - |
 | 14 | Req 13 | Cost controls & public-only OpenRouter routing | NOT STARTED | - | - |
 | 15 | Req 15 | Private advisor loop (Stage 2 foundation) | NOT STARTED | - | - |
