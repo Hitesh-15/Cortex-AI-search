@@ -608,9 +608,10 @@ class CortexLocalAIGatewayEngine {
         }
 
         if (hasBackend && pa.openRouterConfiguredInEnv && typeof pa.askPublicOpenRouter === 'function') {
-            if (onStatus) onStatus('Synthesizing live web answer via OpenRouter...');
+            const explicitModel = (options && options.explicitModel) ? String(options.explicitModel).trim() : '';
+            if (onStatus) onStatus(`Synthesizing live web answer via OpenRouter (${explicitModel || 'auto'})...`);
             const { systemPrompt, userPrompt } = this.buildDeskPrompts(query, sources);
-            const orRes = await pa.askPublicOpenRouter(userPrompt, systemPrompt);
+            const orRes = await pa.askPublicOpenRouter(userPrompt, systemPrompt, explicitModel);
             if (orRes && orRes.success && orRes.text && orRes.text.trim().length > 10) {
                 if (typeof onStreamChunk === 'function') onStreamChunk(orRes.text);
                 const formatted = typeof formatAIResponseHTML === 'function' ? formatAIResponseHTML(orRes.text) : orRes.text;
@@ -618,7 +619,7 @@ class CortexLocalAIGatewayEngine {
                     active: true,
                     allowCloud: false,
                     html: formatted,
-                    modelUsed: `OpenRouter • ${orRes.modelUsed || 'auto'} (Public Web)`,
+                    modelUsed: `OpenRouter • ${orRes.modelUsed || explicitModel || 'auto'} (Public Web)`,
                     costUSD: 0
                 };
             }

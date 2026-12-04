@@ -392,9 +392,14 @@
                             <i class="fa-solid fa-paperclip"></i>
                         </button>
                         <input type="text" id="searchInput" class="search-input"
-                            placeholder="Ask anything or drop files... (Type @ for models, @compare for head-to-head)"
+                            placeholder="Ask anything or drop files... (Type @ for frontier models, @compare for head-to-head)"
                             autocomplete="off">
                         <div class="submit-btn-group">
+                            <button type="button" class="btn-at-trigger" id="btnAtModelHint"
+                                onclick="openAtMentionPicker()"
+                                title="Type @ to pick any frontier model (OpenAI, Claude, Gemini, DeepSeek, Qwen, Grok, Llama)">
+                                @
+                            </button>
                             <button type="submit" class="btn-submit-search" id="btnSubmitSearch"
                                 title="Execute Research">
                                 <i class="fa-solid fa-arrow-up"></i>
@@ -423,40 +428,6 @@
                             <button type="button" class="btn-cancel-compare" id="btnCancelCompare"
                                 onclick="toggleComparisonMode(false)" title="Exit Comparison Mode">
                                 <i class="fa-solid fa-xmark"></i>
-                            </button>
-                        </div>
-                    </div>
-                    <div class="search-actions-row">
-                        <!-- MODEL & WORKFLOW ROUTING CHIPS -->
-                        <div class="search-hints-strip" id="searchHintsStrip">
-                            <button type="button" class="hint-tag-btn" id="btnHeroStartResearch"
-                                onclick="handleAutoResearchClick()" title="Start Autonomous Research"><i
-                                    class="fa-solid fa-bolt text-cyan"></i> Auto Research</button>
-                            <button type="button" class="hint-tag-btn" onclick="toggleComparisonMode(true)"
-                                title="Launch Side-by-Side Comparison Matrix"><i
-                                    class="fa-solid fa-scale-balanced text-cyan"></i> Compare</button>
-                            <button type="button" class="hint-tag-btn" onclick="insertAtTag('@parallel ')"
-                                title="Chained Fast Scraper ➔ Deep Thinker"><i
-                                    class="fa-solid fa-network-wired text-purple"></i> @parallel</button>
-                            <button type="button" class="hint-tag-btn" onclick="insertAtTag('@gemini ')"
-                                title="Gemini 3.7 Flash (Sub-Second Search)">@gemini</button>
-                            <button type="button" class="hint-tag-btn" onclick="insertAtTag('@sonnet ')"
-                                title="Claude Sonnet 5 (Hybrid Reasoning)">@sonnet</button>
-                            <button type="button" class="hint-tag-btn" onclick="insertAtTag('@opus ')"
-                                title="Claude Opus 5 (Frontier Intelligence)">@opus</button>
-                            <button type="button" class="hint-tag-btn" onclick="insertAtTag('@grok ')"
-                                title="Grok 4.6 (Real-time Indexing)">@grok</button>
-                            <button type="button" class="hint-tag-btn" onclick="insertAtTag('@deepseek ')"
-                                title="DeepSeek R1 (Open Reasoning)">@deepseek</button>
-                        </div>
-
-                        <!-- 24/7 BACKGROUND TOPIC TRACKER TOGGLE -->
-                        <div class="watchdog-toggle-container">
-                            <button type="button" id="btnToggleWatchdog" class="btn-watchdog-toggle"
-                                onclick="toggleWatchdogState()"
-                                title="Track this topic: Receive alerts whenever major news or breakthroughs break">
-                                <i class="fa-solid fa-bell" id="watchdogIcon"></i>
-                                <span id="watchdogLabel">Track</span>
                             </button>
                         </div>
                     </div>
