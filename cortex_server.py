@@ -67,7 +67,7 @@ from private_assistant.guardrails import PerUserRateLimiter, format_error
 from private_assistant.health import collect_health, render_health_html
 from private_assistant.items import build_item_url, create_item, get_item, render_item_page
 from private_assistant.llm_queue import OllamaRequestQueue
-from private_assistant.network import is_client_ip_allowed, validate_bind_host
+from private_assistant.network import is_client_ip_allowed, is_tailscale_ip, validate_bind_host
 from private_assistant.ollama_client import OllamaClient
 from private_assistant.scorecard import (
     evaluate_due_calls,
@@ -768,7 +768,17 @@ def main() -> None:
     srv, ctx, _thread = start_server(config=cfg)
     ctx.gmail_scheduler.start(poll_seconds=60.0)
     actual_host, actual_port = srv.server_address
+    companion_srv: CortexHTTPServer | None = None
+    if is_tailscale_ip(actual_host):
+        try:
+            companion_srv = CortexHTTPServer(("127.0.0.1", actual_port), ctx)
+            threading.Thread(target=companion_srv.serve_forever, daemon=True).start()
+        except OSError as exc:
+            print(f"[Cortex Private Assistant] Companion loopback listener skipped: {exc}")
+
     print(f"[Cortex Private Assistant] Listening on http://{actual_host}:{actual_port}")
+    if companion_srv is not None:
+        print(f"[Cortex Private Assistant] Loopback listener active on http://127.0.0.1:{actual_port} (Gmail OAuth & local access)")
     print(f"[Cortex Private Assistant] Local DB: {cfg.db_path}")
     print(f"[Cortex Private Assistant] Local Ollama: {cfg.ollama_base_url} (default model: {cfg.ollama_default_model})")
     try:
@@ -776,6 +786,9 @@ def main() -> None:
     except KeyboardInterrupt:
         print("\n[Cortex Private Assistant] Shutting down...")
     finally:
+        if companion_srv is not None:
+            companion_srv.shutdown()
+            companion_srv.server_close()
         srv.shutdown()
         srv.server_close()
         ctx.close()

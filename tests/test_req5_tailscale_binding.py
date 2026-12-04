@@ -5,6 +5,8 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
+from cortex_server import start_server
+from private_assistant.config import AppConfig
 from private_assistant.network import (
     is_client_ip_allowed,
     is_loopback_ip,
@@ -42,6 +44,12 @@ class TestReq5TailscaleBinding(unittest.TestCase):
         self.assertIn("100.", doc)
         self.assertIn("Phone", doc)
         self.assertIn("Share", doc)
+
+    def test_start_server_rejects_wildcard_and_recognizes_tailscale_ip(self):
+        self.assertTrue(is_tailscale_ip("100.113.122.75"))
+        bad_cfg = AppConfig(host="0.0.0.0", port=0)
+        with self.assertRaises(ValueError):
+            start_server(config=bad_cfg)
 
 
 if __name__ == "__main__":
