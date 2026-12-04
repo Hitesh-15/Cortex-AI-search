@@ -236,6 +236,17 @@ CREATE TABLE IF NOT EXISTS scorecard_evaluations (
     hit INTEGER NOT NULL,
     UNIQUE(ledger_id, horizon_days)
 );
+
+CREATE TABLE IF NOT EXISTS openrouter_spend_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT NOT NULL,
+    model TEXT NOT NULL,
+    prompt_tokens INTEGER NOT NULL DEFAULT 0,
+    completion_tokens INTEGER NOT NULL DEFAULT 0,
+    estimated_usd REAL NOT NULL DEFAULT 0.0,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_or_spend_created ON openrouter_spend_log(created_at DESC);
 """
 
 

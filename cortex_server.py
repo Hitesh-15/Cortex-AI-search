@@ -44,9 +44,13 @@ from private_assistant.auth import (
 )
 from private_assistant.config import REPO_ROOT, AppConfig, load_install_settings, save_install_settings
 from private_assistant.cost_controls import (
+    DEFAULT_MAX_OPENROUTER_INPUT_CHARS,
+    check_openrouter_hard_limits,
+    estimate_openrouter_call_cost_usd,
     fetch_openrouter_usage,
     invalidate_openrouter_model_cache,
     is_auto_openrouter_model,
+    record_openrouter_spend,
     resolve_best_openrouter_model,
     route_model,
 )
@@ -864,6 +868,36 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                 )
                 return
             settings = get_user_settings(self.ctx.conn, uid)
+            effective_budget = min(
+                float(settings.get("openrouter_budget_usd") or self.ctx.config.openrouter_monthly_budget_usd),
+                float(self.ctx.config.openrouter_monthly_budget_usd),
+            )
+            guard = check_openrouter_hard_limits(
+                self.ctx.conn,
+                api_key,
+                budget_usd=effective_budget,
+                max_per_day=self.ctx.config.openrouter_max_daily_requests,
+            )
+            if not guard.get("allowed"):
+                log_action(
+                    self.ctx.conn,
+                    uid,
+                    uid,
+                    "openrouter_blocked",
+                    "blocked",
+                    str(guard.get("error") or "OpenRouter spend cap reached."),
+                    details={"code": guard.get("code"), "local_mtd_usd": guard.get("local_mtd_usd"), "calls_today": guard.get("calls_today")},
+                )
+                self._send_json(
+                    int(guard.get("status") or 429),
+                    format_error(
+                        str(guard.get("code") or "OPENROUTER_BUDGET_EXCEEDED"),
+                        str(guard.get("error") or "OpenRouter spend cap exceeded."),
+                        str(guard.get("next_step") or "Use Local Ollama or adjust budget in .env."),
+                    ),
+                )
+                return
+
             explicit_model = str(body.get("model") or "").strip() or None
             routed = route_model(
                 "public",
@@ -874,6 +908,7 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             )
             user_model = str(settings.get("openrouter_model") or "").strip()
             env_model = str(self.ctx.config.openrouter_default_model or "").strip()
+            resolved_meta: dict[str, Any] = {}
             if explicit_model:
                 chosen_model = explicit_model
                 auto_selected = False
@@ -884,10 +919,17 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                 chosen_model = env_model
                 auto_selected = False
             else:
-                resolved = resolve_best_openrouter_model("auto")
-                chosen_model = str(resolved.get("model") or "openrouter/auto").strip()
+                resolved_meta = resolve_best_openrouter_model("auto")
+                chosen_model = str(resolved_meta.get("model") or "openrouter/auto").strip()
                 auto_selected = True
             system_prompt = str(body.get("system_prompt") or "")
+            max_prompt_chars = DEFAULT_MAX_OPENROUTER_INPUT_CHARS
+            if len(system_prompt) > max_prompt_chars // 2:
+                system_prompt = system_prompt[: max_prompt_chars // 2]
+            remaining_chars = max(512, max_prompt_chars - len(system_prompt))
+            if len(prompt) > remaining_chars:
+                prompt = prompt[:remaining_chars]
+            max_out_tokens = min(max(128, int(self.ctx.config.openrouter_max_output_tokens)), 2048)
             messages: list[dict[str, str]] = []
             if system_prompt:
                 messages.append({"role": "system", "content": system_prompt})
@@ -905,19 +947,21 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                     "HTTP-Referer": "https://ai.ambulkar.com",
                     "X-Title": "Cortex Private Assistant",
                 }
+                req_json = {"model": chosen_model, "messages": messages, "max_tokens": max_out_tokens}
                 resp = requests.post(
                     or_url,
                     headers=or_headers,
-                    json={"model": chosen_model, "messages": messages},
+                    json=req_json,
                     timeout=30,
                 )
                 if resp.status_code in (400, 404) and auto_selected and chosen_model != "openrouter/auto":
                     invalidate_openrouter_model_cache()
                     chosen_model = "openrouter/auto"
+                    req_json["model"] = chosen_model
                     resp = requests.post(
                         or_url,
                         headers=or_headers,
-                        json={"model": chosen_model, "messages": messages},
+                        json=req_json,
                         timeout=30,
                     )
                 if resp.status_code != 200:
@@ -943,6 +987,16 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                     )
                     return
                 model_used = str(payload.get("model") or chosen_model).strip() or chosen_model
+                usage_obj = payload.get("usage") if isinstance(payload.get("usage"), dict) else {}
+                prompt_tokens = int(usage_obj.get("prompt_tokens") or max(1, (len(system_prompt) + len(prompt)) // 4))
+                completion_tokens = int(usage_obj.get("completion_tokens") or max(1, len(text) // 4))
+                est_usd = estimate_openrouter_call_cost_usd(
+                    prompt_tokens,
+                    completion_tokens,
+                    prompt_per_m=float(resolved_meta.get("prompt_per_m") or 1.50),
+                    completion_per_m=float(resolved_meta.get("completion_per_m") or 6.00),
+                )
+                record_openrouter_spend(self.ctx.conn, uid, model_used, prompt_tokens, completion_tokens, est_usd)
                 self._send_json(
                     200,
                     {
@@ -950,6 +1004,7 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                         "text": text,
                         "model_used": model_used,
                         "auto_selected": auto_selected,
+                        "estimated_cost_usd": round(est_usd, 6),
                         "via": "openrouter_public",
                     },
                 )

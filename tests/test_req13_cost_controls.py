@@ -2,16 +2,22 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+import tempfile
 import unittest
 
 from private_assistant.cost_controls import (
     DEFAULT_CHEAP_OPENROUTER_MODEL,
+    check_openrouter_hard_limits,
     fetch_openrouter_usage,
     invalidate_openrouter_model_cache,
+    invalidate_openrouter_usage_cache,
     is_auto_openrouter_model,
+    record_openrouter_spend,
     resolve_best_openrouter_model,
     route_model,
 )
+from private_assistant.db import get_connection, init_db
 
 
 class _DummyOpenRouterResp:
@@ -147,6 +153,99 @@ class TestReq13CostControls(unittest.TestCase):
         fallback = resolve_best_openrouter_model("auto", http_get=mock_get_fail)
         self.assertEqual(fallback["mode"], "auto_fallback")
         self.assertEqual(fallback["model"], "openrouter/auto")
+
+    def test_hard_spend_cap_circuit_breaker_blocks_runaway_and_over_budget(self):
+        invalidate_openrouter_usage_cache()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            conn = get_connection(Path(tmpdir) / "spend.db")
+            try:
+                init_db(conn)
+
+                def mock_usage_zero(url, headers=None, timeout=10):
+                    return _DummyOpenRouterResp(200, {"data": {"usage_monthly": 0.0, "limit": 25.0}})
+
+                ok_res = check_openrouter_hard_limits(
+                    conn,
+                    "dummy_key",
+                    budget_usd=1.0,
+                    max_per_min=3,
+                    max_per_day=5,
+                    http_get=mock_usage_zero,
+                )
+                self.assertTrue(ok_res["allowed"])
+
+                # 1. Per-minute velocity limit hard block
+                for _ in range(3):
+                    record_openrouter_spend(conn, "u1", "openai/gpt-6-luna-pro", 100, 100, 0.01)
+                rpm_block = check_openrouter_hard_limits(
+                    conn,
+                    "dummy_key",
+                    budget_usd=10.0,
+                    max_per_min=3,
+                    max_per_day=50,
+                    http_get=mock_usage_zero,
+                )
+                self.assertFalse(rpm_block["allowed"])
+                self.assertEqual(rpm_block["code"], "OPENROUTER_RATE_LIMIT_MINUTE")
+                self.assertEqual(rpm_block["status"], 429)
+
+                # 2. Daily request cap hard block (use earlier timestamps today)
+                for _ in range(3):
+                    record_openrouter_spend(
+                        conn,
+                        "u1",
+                        "openai/gpt-6-luna-pro",
+                        100,
+                        100,
+                        0.01,
+                        created_at="2020-01-01T00:00:00Z",
+                    )
+                daily_block = check_openrouter_hard_limits(
+                    conn,
+                    "dummy_key",
+                    budget_usd=10.0,
+                    max_per_min=100,
+                    max_per_day=3,
+                    http_get=mock_usage_zero,
+                )
+                self.assertFalse(daily_block["allowed"])
+                self.assertEqual(daily_block["code"], "OPENROUTER_DAILY_CAP_REACHED")
+
+                # 3. Zero-lag local MTD spend cap (blocks even while remote OpenRouter telemetry still says $0.00!)
+                record_openrouter_spend(conn, "u1", "openai/gpt-6-luna-pro", 1000, 1000, 2.00)
+                local_budget_block = check_openrouter_hard_limits(
+                    conn,
+                    "dummy_key",
+                    budget_usd=2.00,
+                    max_per_min=100,
+                    max_per_day=100,
+                    http_get=mock_usage_zero,
+                )
+                self.assertFalse(local_budget_block["allowed"])
+                self.assertEqual(local_budget_block["code"], "OPENROUTER_BUDGET_EXCEEDED")
+
+                # 4. Remote OpenRouter spend cap hard block
+                def mock_usage_over(url, headers=None, timeout=10):
+                    return _DummyOpenRouterResp(200, {"data": {"usage_monthly": 15.0, "limit": 25.0}})
+
+                remote_budget_block = check_openrouter_hard_limits(
+                    conn,
+                    "dummy_key",
+                    budget_usd=10.0,
+                    max_per_min=100,
+                    max_per_day=100,
+                    http_get=mock_usage_over,
+                )
+                self.assertFalse(remote_budget_block["allowed"])
+                self.assertEqual(remote_budget_block["code"], "OPENROUTER_BUDGET_EXCEEDED")
+            finally:
+                conn.close()
+
+    def test_background_schedulers_never_import_or_call_openrouter(self):
+        for rel_path in ("private_assistant/gmail_service.py", "private_assistant/advisor.py"):
+            src = Path(rel_path).read_text(encoding="utf-8").lower()
+            self.assertNotIn("openrouter.ai", src, f"{rel_path} must never call openrouter.ai in background")
+            self.assertNotIn("/api/public/chat", src, f"{rel_path} must never call /api/public/chat")
 
 
 if __name__ == "__main__":

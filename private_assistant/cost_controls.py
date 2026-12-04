@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import hashlib
 import threading
 import time
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
 import requests
 
-from private_assistant.db import utc_now_iso
+from private_assistant.db import _DB_LOCK, utc_now_iso
 from private_assistant.guardrails import OutboundGuard, format_error
 from private_assistant.ollama_client import classify_data_scope
 
@@ -17,6 +19,15 @@ DEFAULT_CHEAP_OPENROUTER_MODEL = "auto"
 OPENROUTER_KEY_INFO_URL = "https://openrouter.ai/api/v1/auth/key"
 OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models"
 OPENROUTER_FALLBACK_MODEL = "openrouter/auto"
+
+DEFAULT_MAX_OPENROUTER_REQUESTS_PER_MIN = 10
+DEFAULT_MAX_OPENROUTER_REQUESTS_PER_DAY = 150
+DEFAULT_MAX_OPENROUTER_OUTPUT_TOKENS = 1400
+DEFAULT_MAX_OPENROUTER_INPUT_CHARS = 24000
+_REMOTE_USAGE_CHECK_TTL_SECONDS = 300
+
+_USAGE_CACHE_LOCK = threading.Lock()
+_USAGE_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 
 AUTO_MODEL_SENTINELS = frozenset({"", "auto", "openrouter/auto"})
 RETIRED_OPENROUTER_MODELS = frozenset({"google/gemini-2.0-flash-lite-001"})
@@ -370,3 +381,179 @@ def fetch_openrouter_usage(
             f"Could not reach OpenRouter usage API: {exc}",
             "Check internet connection or ignore if using local Ollama only.",
         )
+
+
+def invalidate_openrouter_usage_cache() -> None:
+    """Clear the cached remote OpenRouter /auth/key usage check."""
+    with _USAGE_CACHE_LOCK:
+        _USAGE_CACHE.clear()
+
+
+def estimate_openrouter_call_cost_usd(
+    prompt_tokens: int,
+    completion_tokens: int,
+    prompt_per_m: float = 1.50,
+    completion_per_m: float = 6.00,
+) -> float:
+    """Estimate USD cost for a single OpenRouter call with a $0.0005 minimum floor."""
+    in_tok = max(0, int(prompt_tokens or 0))
+    out_tok = max(0, int(completion_tokens or 0))
+    in_rate = float(prompt_per_m) if (prompt_per_m or 0.0) > 0 else 1.50
+    out_rate = float(completion_per_m) if (completion_per_m or 0.0) > 0 else 6.00
+    raw_cost = (in_tok / 1_000_000.0) * in_rate + (out_tok / 1_000_000.0) * out_rate
+    return round(max(0.0005, raw_cost), 6)
+
+
+def record_openrouter_spend(
+    conn: Any,
+    user_id: str,
+    model: str,
+    prompt_tokens: int,
+    completion_tokens: int,
+    estimated_usd: float,
+    created_at: str | None = None,
+) -> None:
+    """Persist an OpenRouter call record immediately into SQLite for zero-lag spend tracking."""
+    ts = (created_at or "").strip() or utc_now_iso()
+    with _DB_LOCK:
+        conn.execute(
+            """
+            INSERT INTO openrouter_spend_log (user_id, model, prompt_tokens, completion_tokens, estimated_usd, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                str(user_id or "unknown"),
+                str(model or "unknown"),
+                max(0, int(prompt_tokens or 0)),
+                max(0, int(completion_tokens or 0)),
+                max(0.0, float(estimated_usd or 0.0)),
+                ts,
+            ),
+        )
+        conn.commit()
+
+
+def get_local_openrouter_spend_summary(conn: Any) -> dict[str, Any]:
+    """Compute zero-lag per-minute, daily, and month-to-date OpenRouter spend from local SQLite."""
+    now_dt = datetime.now(timezone.utc)
+    minute_cutoff = (now_dt - timedelta(seconds=60)).isoformat(timespec="seconds").replace("+00:00", "Z")
+    day_cutoff = now_dt.strftime("%Y-%m-%dT00:00:00Z")
+    month_cutoff = now_dt.strftime("%Y-%m-01T00:00:00Z")
+
+    with _DB_LOCK:
+        calls_last_min = conn.execute(
+            "SELECT COUNT(*) FROM openrouter_spend_log WHERE created_at >= ?",
+            (minute_cutoff,),
+        ).fetchone()[0]
+        calls_today = conn.execute(
+            "SELECT COUNT(*) FROM openrouter_spend_log WHERE created_at >= ?",
+            (day_cutoff,),
+        ).fetchone()[0]
+        mtd_sum = conn.execute(
+            "SELECT COALESCE(SUM(estimated_usd), 0.0) FROM openrouter_spend_log WHERE created_at >= ?",
+            (month_cutoff,),
+        ).fetchone()[0]
+
+    return {
+        "calls_last_minute": int(calls_last_min or 0),
+        "calls_today": int(calls_today or 0),
+        "local_mtd_usd": round(float(mtd_sum or 0.0), 6),
+    }
+
+
+def check_openrouter_hard_limits(
+    conn: Any,
+    api_key: str,
+    budget_usd: float = 10.0,
+    max_per_min: int = DEFAULT_MAX_OPENROUTER_REQUESTS_PER_MIN,
+    max_per_day: int = DEFAULT_MAX_OPENROUTER_REQUESTS_PER_DAY,
+    http_get: Callable[..., Any] | None = None,
+) -> dict[str, Any]:
+    """
+    Zero-lag hard circuit breaker for OpenRouter requests:
+    blocks immediately on per-minute velocity, daily call count, local SQLite MTD spend,
+    or remote OpenRouter /auth/key spend exceeding budget_usd.
+    """
+    budget = max(0.0001, float(budget_usd or 10.0))
+    rpm_cap = max(1, int(max_per_min or DEFAULT_MAX_OPENROUTER_REQUESTS_PER_MIN))
+    daily_cap = max(1, int(max_per_day or DEFAULT_MAX_OPENROUTER_REQUESTS_PER_DAY))
+    summary = get_local_openrouter_spend_summary(conn)
+
+    if summary["calls_last_minute"] >= rpm_cap:
+        return {
+            "allowed": False,
+            "status": 429,
+            "code": "OPENROUTER_RATE_LIMIT_MINUTE",
+            "error": f"OpenRouter per-minute rate limit ({rpm_cap} req/min) reached.",
+            "next_step": "Wait 60 seconds before issuing another cloud search or use Local Ollama.",
+            **summary,
+            "budget_usd": round(budget, 4),
+        }
+
+    if summary["calls_today"] >= daily_cap:
+        return {
+            "allowed": False,
+            "status": 429,
+            "code": "OPENROUTER_DAILY_CAP_REACHED",
+            "error": f"OpenRouter daily request cap ({daily_cap} req/day) reached.",
+            "next_step": "Adjust OPENROUTER_MAX_DAILY_REQUESTS in .env or switch to Local Ollama.",
+            **summary,
+            "budget_usd": round(budget, 4),
+        }
+
+    if summary["local_mtd_usd"] >= budget:
+        return {
+            "allowed": False,
+            "status": 429,
+            "code": "OPENROUTER_BUDGET_EXCEEDED",
+            "error": (
+                f"Local OpenRouter spend guard halted requests: ${summary['local_mtd_usd']:.4f} "
+                f">= ${budget:.2f} monthly hard cap."
+            ),
+            "next_step": "Raise OPENROUTER_MONTHLY_BUDGET_USD in .env or use free Local Ollama.",
+            **summary,
+            "budget_usd": round(budget, 4),
+        }
+
+    key = (api_key or "").strip()
+    if key:
+        usage: dict[str, Any] | None = None
+        if http_get is None:
+            key_hash = hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
+            now_epoch = time.time()
+            with _USAGE_CACHE_LOCK:
+                cached_entry = _USAGE_CACHE.get(key_hash)
+                if cached_entry and now_epoch < cached_entry[0]:
+                    usage = dict(cached_entry[1])
+            if usage is None:
+                usage = fetch_openrouter_usage(key, budget_usd=budget)
+                if usage.get("ok"):
+                    with _USAGE_CACHE_LOCK:
+                        _USAGE_CACHE[key_hash] = (now_epoch + _REMOTE_USAGE_CHECK_TTL_SECONDS, dict(usage))
+        else:
+            usage = fetch_openrouter_usage(key, budget_usd=budget, http_get=http_get)
+
+        if usage and usage.get("ok"):
+            remote_mtd = float(usage.get("month_to_date_usd") or 0.0)
+            if usage.get("over_budget") or remote_mtd >= budget:
+                return {
+                    "allowed": False,
+                    "status": 429,
+                    "code": "OPENROUTER_BUDGET_EXCEEDED",
+                    "error": (
+                        f"OpenRouter monthly spend (${remote_mtd:.2f}) exceeded your "
+                        f"${budget:.2f} hard cap."
+                    ),
+                    "next_step": "Raise OPENROUTER_MONTHLY_BUDGET_USD or wait for the next billing cycle.",
+                    **summary,
+                    "remote_mtd_usd": remote_mtd,
+                    "budget_usd": round(budget, 4),
+                }
+
+    return {
+        "allowed": True,
+        **summary,
+        "budget_usd": round(budget, 4),
+        "max_per_min": rpm_cap,
+        "max_per_day": daily_cap,
+    }
