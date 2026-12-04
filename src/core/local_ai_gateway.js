@@ -692,8 +692,34 @@ async function testLocalAiGatewayNow() {
         btn.disabled = true;
         btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Probing...';
     }
-    statusEl.innerHTML = '<span style="color: #38bdf8;">Probing local inference server at <code>' + escapeLocalAiText(endpoint) + '</code>...</span>';
+    const hasBackend = Boolean(
+        typeof window !== 'undefined' &&
+        window.CortexPrivateAssistant &&
+        window.CortexPrivateAssistant.backendAvailable
+    );
+    statusEl.innerHTML = hasBackend
+        ? '<span style="color: #38bdf8;">Probing Ollama via Cortex backend (<code>/api/models</code>)...</span>'
+        : '<span style="color: #38bdf8;">Probing local inference server at <code>' + escapeLocalAiText(endpoint) + '</code>...</span>';
     try {
+        if (hasBackend) {
+            const started = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+            const resp = await fetch('/api/models', { cache: 'no-store', credentials: 'same-origin' });
+            const elapsed = Math.round(((typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now()) - started);
+            const data = await resp.json().catch(() => ({}));
+            if (resp.ok && data && data.ok) {
+                const models = Array.isArray(data.models) ? data.models : [];
+                const chosen = fillLocalModelChoices(models, data.selected_model || (modelEl ? modelEl.value : ''));
+                if (models.length > 0) {
+                    statusEl.innerHTML = '<span style="color: #34d399; font-weight: 600;"><i class="fa-solid fa-circle-check"></i> Connected via Cortex backend (' + elapsed + 'ms)</span> • ' + models.length + ' model' + (models.length === 1 ? '' : 's') + ' installed. Selected <code>' + escapeLocalAiText(chosen) + '</code>.';
+                } else {
+                    statusEl.innerHTML = '<span style="color: #fbbf24; font-weight: 600;"><i class="fa-solid fa-circle-check"></i> Connected via Cortex backend</span>, but no models are installed. Run <code>ollama pull gpt-oss:20b</code>, then Detect &amp; Test again.';
+                }
+            } else {
+                statusEl.innerHTML = '<span style="color: #fbbf24;"><i class="fa-solid fa-circle-exclamation"></i> ' + escapeLocalAiText((data && data.error) || 'Ollama is not running on the Cortex server.') + '</span>';
+            }
+            return;
+        }
+
         const res = await window.CortexLocalAI.detectModels(endpoint);
         if (res.reachable) {
             const chosen = fillLocalModelChoices(res.models, modelEl ? modelEl.value : '');
