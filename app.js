@@ -2797,6 +2797,10 @@ async function runAsyncSearchPipeline(userQuery) {
             );
         }
         
+        if (typeof renderSourcesGrid === "function") {
+            renderSourcesGrid(stepId, sources);
+        }
+
         if (s3El) {
             s3El.className = "spark-step step-done";
             s3El.innerHTML = `<i class="fa-solid fa-circle-check text-teal"></i> Step 3: Math & Telemetry Verified`;
@@ -4292,8 +4296,9 @@ async function synthesizeAIResponse(query, sources, focusMode, effortLevel, effo
     if (localRoute.active && localRoute.html) {
         contentHTML = localRoute.html;
         activeModelDisplay = localRoute.modelUsed;
-        spendMetrics.costUSD = 0;
-        spendMetrics.costFormatted = "$0.00000";
+        const routeCost = Number(localRoute.costUSD || 0);
+        spendMetrics.costUSD = routeCost > 0 ? routeCost : 0;
+        spendMetrics.costFormatted = routeCost > 0 ? `$${routeCost.toFixed(5)}` : "$0.00000";
         spendMetrics.totalTokens = 0;
     } else if (localRoute.useExtractive) {
         localFailedClosed = true;

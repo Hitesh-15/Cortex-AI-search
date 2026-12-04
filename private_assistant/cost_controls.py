@@ -7,6 +7,7 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
+from urllib.parse import urlparse
 
 import requests
 
@@ -24,6 +25,7 @@ DEFAULT_MAX_OPENROUTER_REQUESTS_PER_MIN = 10
 DEFAULT_MAX_OPENROUTER_REQUESTS_PER_DAY = 150
 DEFAULT_MAX_OPENROUTER_OUTPUT_TOKENS = 1400
 DEFAULT_MAX_OPENROUTER_INPUT_CHARS = 24000
+OPENROUTER_WEB_SEARCH_COST_PER_RESULT_USD = 0.004
 _REMOTE_USAGE_CHECK_TTL_SECONDS = 300
 
 _USAGE_CACHE_LOCK = threading.Lock()
@@ -394,14 +396,66 @@ def estimate_openrouter_call_cost_usd(
     completion_tokens: int,
     prompt_per_m: float = 1.50,
     completion_per_m: float = 6.00,
+    web_search_results: int = 0,
 ) -> float:
-    """Estimate USD cost for a single OpenRouter call with a $0.0005 minimum floor."""
+    """Estimate USD cost for a single OpenRouter call (including optional live web search results)."""
     in_tok = max(0, int(prompt_tokens or 0))
     out_tok = max(0, int(completion_tokens or 0))
     in_rate = float(prompt_per_m) if (prompt_per_m or 0.0) > 0 else 1.50
     out_rate = float(completion_per_m) if (completion_per_m or 0.0) > 0 else 6.00
-    raw_cost = (in_tok / 1_000_000.0) * in_rate + (out_tok / 1_000_000.0) * out_rate
+    search_cost = max(0, int(web_search_results or 0)) * OPENROUTER_WEB_SEARCH_COST_PER_RESULT_USD
+    raw_cost = (in_tok / 1_000_000.0) * in_rate + (out_tok / 1_000_000.0) * out_rate + search_cost
     return round(max(0.0005, raw_cost), 6)
+
+
+def extract_openrouter_citations(payload: dict[str, Any]) -> list[dict[str, str]]:
+    """Extract clean unique http(s) url_citation annotations from an OpenRouter response payload."""
+    if not isinstance(payload, dict):
+        return []
+    choices = payload.get("choices") or []
+    if not choices or not isinstance(choices[0], dict):
+        return []
+    msg = choices[0].get("message") or {}
+    annotations = msg.get("annotations") or []
+    if not isinstance(annotations, list):
+        return []
+
+    citations: list[dict[str, str]] = []
+    seen_urls: set[str] = set()
+    for ann in annotations:
+        if not isinstance(ann, dict) or ann.get("type") != "url_citation":
+            continue
+        uc = ann.get("url_citation") if isinstance(ann.get("url_citation"), dict) else ann
+        url = str(uc.get("url") or "").strip()
+        if not url:
+            continue
+        try:
+            parsed = urlparse(url)
+        except Exception:
+            continue
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            continue
+        dedup_key = url.split("#", 1)[0].rstrip("/").lower()
+        if dedup_key in seen_urls:
+            continue
+        seen_urls.add(dedup_key)
+
+        domain = parsed.netloc.lower()
+        if domain.startswith("www."):
+            domain = domain[4:]
+        title = str(uc.get("title") or domain).strip() or domain
+        snippet = " ".join(str(uc.get("content") or "").split())[:300]
+        citations.append(
+            {
+                "title": title,
+                "url": url,
+                "domain": domain,
+                "snippet": snippet or f"Verified live web source from {domain}.",
+            }
+        )
+        if len(citations) >= 6:
+            break
+    return citations
 
 
 def record_openrouter_spend(

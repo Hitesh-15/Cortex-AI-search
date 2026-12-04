@@ -9,6 +9,8 @@ import unittest
 from private_assistant.cost_controls import (
     DEFAULT_CHEAP_OPENROUTER_MODEL,
     check_openrouter_hard_limits,
+    estimate_openrouter_call_cost_usd,
+    extract_openrouter_citations,
     fetch_openrouter_usage,
     invalidate_openrouter_model_cache,
     invalidate_openrouter_usage_cache,
@@ -246,6 +248,51 @@ class TestReq13CostControls(unittest.TestCase):
             src = Path(rel_path).read_text(encoding="utf-8").lower()
             self.assertNotIn("openrouter.ai", src, f"{rel_path} must never call openrouter.ai in background")
             self.assertNotIn("/api/public/chat", src, f"{rel_path} must never call /api/public/chat")
+
+    def test_web_search_cost_accounting_and_citation_extraction(self):
+        base_cost = estimate_openrouter_call_cost_usd(1000, 500, prompt_per_m=0.10, completion_per_m=0.50, web_search_results=0)
+        web_cost = estimate_openrouter_call_cost_usd(1000, 500, prompt_per_m=0.10, completion_per_m=0.50, web_search_results=3)
+        self.assertGreaterEqual(web_cost - base_cost, 0.0115)
+
+        sample_payload = {
+            "choices": [
+                {
+                    "message": {
+                        "content": "Grounded live answer.",
+                        "annotations": [
+                            {
+                                "type": "url_citation",
+                                "url_citation": {
+                                    "url": "https://www.reuters.com/markets/live-news",
+                                    "title": "Reuters Live Markets",
+                                    "content": "Market update excerpt.",
+                                },
+                            },
+                            {
+                                "type": "url_citation",
+                                "url_citation": {
+                                    "url": "https://www.reuters.com/markets/live-news/",
+                                    "title": "Duplicate",
+                                    "content": "Dup",
+                                },
+                            },
+                            {
+                                "type": "url_citation",
+                                "url_citation": {
+                                    "url": "javascript:alert(1)",
+                                    "title": "Bad",
+                                    "content": "Should be ignored",
+                                },
+                            },
+                        ],
+                    }
+                }
+            ]
+        }
+        cites = extract_openrouter_citations(sample_payload)
+        self.assertEqual(len(cites), 1)
+        self.assertEqual(cites[0]["domain"], "reuters.com")
+        self.assertEqual(cites[0]["title"], "Reuters Live Markets")
 
 
 if __name__ == "__main__":

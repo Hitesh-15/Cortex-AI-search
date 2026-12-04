@@ -53,6 +53,8 @@ def collect_health(ctx: Any) -> dict[str, Any]:
         "hard_cap_enforced": True,
         "monthly_budget_usd": round(float(ctx.config.openrouter_monthly_budget_usd), 2),
         "max_daily_requests": int(getattr(ctx.config, "openrouter_max_daily_requests", 150)),
+        "web_search_enabled": bool(getattr(ctx.config, "openrouter_web_search", True)),
+        "web_search_max_results": int(getattr(ctx.config, "openrouter_web_search_max_results", 3)),
         "local_mtd_usd": spend_summary["local_mtd_usd"],
         "calls_today": spend_summary["calls_today"],
     }

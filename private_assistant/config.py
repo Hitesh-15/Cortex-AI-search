@@ -68,6 +68,8 @@ class AppConfig:
     openrouter_monthly_budget_usd: float = 10.0
     openrouter_max_daily_requests: int = 150
     openrouter_max_output_tokens: int = 1400
+    openrouter_web_search: bool = True
+    openrouter_web_search_max_results: int = 3
     vault_dir: Path = field(default_factory=lambda: Path.home() / "Documents" / "Cortex-Vault")
     advisor_scan_interval_minutes: int = 60
     allow_unsafe_bind: bool = False
@@ -106,6 +108,8 @@ class AppConfig:
             openrouter_monthly_budget_usd=float(os.environ.get("OPENROUTER_MONTHLY_BUDGET_USD", "10.0") or "10.0"),
             openrouter_max_daily_requests=max(1, int(os.environ.get("OPENROUTER_MAX_DAILY_REQUESTS", "150") or "150")),
             openrouter_max_output_tokens=min(2048, max(128, int(os.environ.get("OPENROUTER_MAX_OUTPUT_TOKENS", "1400") or "1400"))),
+            openrouter_web_search=os.environ.get("OPENROUTER_WEB_SEARCH", "true").strip().lower() not in ("0", "false", "no", "off"),
+            openrouter_web_search_max_results=min(5, max(1, int(os.environ.get("OPENROUTER_WEB_SEARCH_MAX_RESULTS", "3") or "3"))),
             vault_dir=_expand_path(os.environ.get("CORTEX_VAULT_DIR", "~/Documents/Cortex-Vault")),
             advisor_scan_interval_minutes=max(5, int(os.environ.get("ADVISOR_SCAN_INTERVAL_MINUTES", "60") or "60")),
             allow_unsafe_bind=os.environ.get("CORTEX_ALLOW_UNSAFE_BIND", "").strip() in ("1", "true", "yes"),

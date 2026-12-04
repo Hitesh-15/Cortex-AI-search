@@ -48,6 +48,7 @@ from private_assistant.cost_controls import (
     DEFAULT_MAX_OPENROUTER_INPUT_CHARS,
     check_openrouter_hard_limits,
     estimate_openrouter_call_cost_usd,
+    extract_openrouter_citations,
     fetch_openrouter_usage,
     invalidate_openrouter_model_cache,
     is_auto_openrouter_model,
@@ -969,6 +970,13 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             if system_prompt:
                 messages.append({"role": "system", "content": system_prompt})
             messages.append({"role": "user", "content": prompt})
+            web_search_enabled = (
+                bool(body.get("web_search"))
+                if "web_search" in body
+                else bool(getattr(self.ctx.config, "openrouter_web_search", True))
+            )
+            web_max_results = min(5, max(1, int(getattr(self.ctx.config, "openrouter_web_search_max_results", 3) or 3)))
+            used_web_plugin = web_search_enabled
             try:
                 or_url = OutboundGuard.validate_url(
                     "https://openrouter.ai/api/v1/chat/completions",
@@ -982,17 +990,32 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                     "HTTP-Referer": "https://ai.ambulkar.com",
                     "X-Title": "Cortex Private Assistant",
                 }
-                req_json = {"model": chosen_model, "messages": messages, "max_tokens": max_out_tokens}
+                req_json: dict[str, Any] = {
+                    "model": chosen_model,
+                    "messages": messages,
+                    "max_tokens": max_out_tokens,
+                }
+                if used_web_plugin:
+                    req_json["plugins"] = [{"id": "web", "max_results": web_max_results}]
                 resp = requests.post(
                     or_url,
                     headers=or_headers,
                     json=req_json,
-                    timeout=30,
+                    timeout=45 if used_web_plugin else 30,
                 )
                 if resp.status_code in (400, 404) and auto_selected and chosen_model != "openrouter/auto":
                     invalidate_openrouter_model_cache()
                     chosen_model = "openrouter/auto"
                     req_json["model"] = chosen_model
+                    resp = requests.post(
+                        or_url,
+                        headers=or_headers,
+                        json=req_json,
+                        timeout=45 if used_web_plugin else 30,
+                    )
+                if resp.status_code in (400, 404) and used_web_plugin:
+                    used_web_plugin = False
+                    req_json.pop("plugins", None)
                     resp = requests.post(
                         or_url,
                         headers=or_headers,
@@ -1022,6 +1045,7 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                     )
                     return
                 model_used = str(payload.get("model") or chosen_model).strip() or chosen_model
+                citations = extract_openrouter_citations(payload)
                 usage_obj = payload.get("usage") if isinstance(payload.get("usage"), dict) else {}
                 prompt_tokens = int(usage_obj.get("prompt_tokens") or max(1, (len(system_prompt) + len(prompt)) // 4))
                 completion_tokens = int(usage_obj.get("completion_tokens") or max(1, len(text) // 4))
@@ -1030,6 +1054,7 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                     completion_tokens,
                     prompt_per_m=float(resolved_meta.get("prompt_per_m") or 1.50),
                     completion_per_m=float(resolved_meta.get("completion_per_m") or 6.00),
+                    web_search_results=(web_max_results if used_web_plugin else 0),
                 )
                 record_openrouter_spend(self.ctx.conn, uid, model_used, prompt_tokens, completion_tokens, est_usd)
                 self._send_json(
@@ -1039,6 +1064,8 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                         "text": text,
                         "model_used": model_used,
                         "auto_selected": auto_selected,
+                        "web_search_used": used_web_plugin,
+                        "citations": citations,
                         "estimated_cost_usd": round(est_usd, 6),
                         "via": "openrouter_public",
                     },

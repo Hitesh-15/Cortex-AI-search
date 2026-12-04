@@ -310,7 +310,10 @@
                     return {
                         success: true,
                         text: data.text,
-                        modelUsed: data.model_used || 'openrouter/auto'
+                        modelUsed: data.model_used || 'openrouter/auto',
+                        citations: Array.isArray(data.citations) ? data.citations : [],
+                        webSearchUsed: Boolean(data.web_search_used),
+                        estimatedCostUsd: Number(data.estimated_cost_usd || 0)
                     };
                 }
                 return { success: false, authRequired: false, error: data.error || 'OpenRouter request failed.' };

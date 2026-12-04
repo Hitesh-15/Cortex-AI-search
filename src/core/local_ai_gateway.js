@@ -485,7 +485,7 @@ class CortexLocalAIGatewayEngine {
     /**
      * Build the standardized system & user prompts for a desktop research query.
      */
-    buildDeskPrompts(query, sources = []) {
+    buildDeskPrompts(query, sources = [], options = {}) {
         const sourceContext = (sources || [])
             .slice(0, 10)
             .map((s, idx) => `[${s.num || idx + 1}] ${s.title}: ${s.snippet || ''}`)
@@ -497,6 +497,10 @@ class CortexLocalAIGatewayEngine {
         const crawlStamp = (typeof window !== 'undefined' && window.cortexTemporal && typeof window.cortexTemporal.getTodayFull === 'function')
             ? ` (Crawled ${window.cortexTemporal.getTodayFull()} at ${window.cortexTemporal.getCurrentTime()})`
             : '';
+        const liveWeb = Boolean(options && options.liveWebSearch);
+        const groundingLine = liveWeb
+            ? 'Zero meta-commentary or disclaimers. Synthesize using both your live web search results and the supplied sources, prioritizing the most recent verified facts and citing key claims.'
+            : 'Zero meta-commentary or disclaimers. Use only the supplied sources.';
 
         const systemPrompt = [
             'You are Cortex (ai.ambulkar.com), a high-precision, direct AI research engine.',
@@ -506,7 +510,7 @@ class CortexLocalAIGatewayEngine {
             '2. Structured subheading (### ...) with bullet points starting with bold concepts (* **Concept:** Explanation [1]).',
             '3. Context & Implications narrative paragraph.',
             '4. Distinct architectural or strategic takeaway in <div class="cortex-takeaway-card"><div class="cortex-takeaway-label"><i class="fa-solid fa-lightbulb text-amber"></i> Key Takeaway</div><p class="cortex-takeaway-text">...</p></div> (omit for simple factual/math lookups).',
-            'Zero meta-commentary or disclaimers. Use only the supplied sources.'
+            groundingLine
         ].filter(Boolean).join('\n');
 
         const userPrompt = `Query: "${query}"\n\nVerified Sources${crawlStamp}:\n${sourceContext}`;
@@ -609,18 +613,47 @@ class CortexLocalAIGatewayEngine {
 
         if (hasBackend && pa.openRouterConfiguredInEnv && typeof pa.askPublicOpenRouter === 'function') {
             const explicitModel = (options && options.explicitModel) ? String(options.explicitModel).trim() : '';
-            if (onStatus) onStatus(`Synthesizing live web answer via OpenRouter (${explicitModel || 'auto'})...`);
-            const { systemPrompt, userPrompt } = this.buildDeskPrompts(query, sources);
+            if (onStatus) onStatus(`Searching live web & synthesizing via OpenRouter (${explicitModel || 'auto'})...`);
+            const { systemPrompt, userPrompt } = this.buildDeskPrompts(query, sources, { liveWebSearch: true });
             const orRes = await pa.askPublicOpenRouter(userPrompt, systemPrompt, explicitModel);
             if (orRes && orRes.success && orRes.text && orRes.text.trim().length > 10) {
+                if (Array.isArray(orRes.citations) && orRes.citations.length > 0 && Array.isArray(sources)) {
+                    const isSearchStub = (u) => /\/(?:site-search|search\b)|[?&]q=/i.test(String(u || ''));
+                    const nonStubs = sources.filter(s => s && !isSearchStub(s.url));
+                    const seen = new Set();
+                    const merged = [];
+                    const pushUnique = (item) => {
+                        if (!item || !item.url) return;
+                        const key = String(item.url).split('#')[0].replace(/\/+$/, '').toLowerCase();
+                        if (seen.has(key)) return;
+                        seen.add(key);
+                        const num = merged.length + 1;
+                        merged.push({
+                            ...item,
+                            id: num,
+                            num
+                        });
+                    };
+                    orRes.citations.forEach(c => pushUnique({
+                        title: c.title || c.domain || 'Web Source',
+                        domain: c.domain || 'web',
+                        url: c.url,
+                        snippet: c.snippet || ''
+                    }));
+                    nonStubs.forEach(s => pushUnique(s));
+                    if (merged.length > 0) {
+                        sources.splice(0, sources.length, ...merged);
+                    }
+                }
                 if (typeof onStreamChunk === 'function') onStreamChunk(orRes.text);
-                const formatted = typeof formatAIResponseHTML === 'function' ? formatAIResponseHTML(orRes.text) : orRes.text;
+                const formatted = typeof formatAIResponseHTML === 'function' ? formatAIResponseHTML(orRes.text, sources) : orRes.text;
+                const badgeTag = orRes.webSearchUsed ? 'Live Web' : 'Public Web';
                 return {
                     active: true,
                     allowCloud: false,
                     html: formatted,
-                    modelUsed: `OpenRouter • ${orRes.modelUsed || explicitModel || 'auto'} (Public Web)`,
-                    costUSD: 0
+                    modelUsed: `OpenRouter • ${orRes.modelUsed || explicitModel || 'auto'} (${badgeTag})`,
+                    costUSD: Number(orRes.estimatedCostUsd || 0)
                 };
             }
         }
