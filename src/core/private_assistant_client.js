@@ -23,7 +23,7 @@
 
         async apiFetch(path, options = {}) {
             const hdrs = await this.headers(options.headers || {});
-            const res = await fetch(path, { ...options, headers: hdrs });
+            const res = await fetch(path, { credentials: 'same-origin', ...options, headers: hdrs });
             const data = await res.json().catch(() => ({}));
             return { res, data };
         }
@@ -146,6 +146,7 @@
             try {
                 await fetch('/api/auth/logout', {
                     method: 'POST',
+                    credentials: 'same-origin',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({})
                 });

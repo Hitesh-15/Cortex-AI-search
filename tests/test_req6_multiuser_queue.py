@@ -196,10 +196,14 @@ class TestReq6MultiUserQueue(unittest.TestCase):
         scorecard_page = alice_sess.get(f"{self.base_url}/scorecard", timeout=5)
         self.assertEqual(scorecard_page.status_code, 200)
 
-        # Bob's session cookie cannot access Alice's item (404)
+        # Bob's session cookie cannot access Alice's item (404), and a stale Bearer token still falls back to valid cookie
         bob_sess = requests.Session()
         self.assertEqual(bob_sess.post(f"{self.base_url}/api/auth/session", headers=bob_h, json={}, timeout=5).status_code, 200)
         self.assertEqual(bob_sess.get(f"{self.base_url}/items/{item_id}", timeout=5).status_code, 404)
+        self.assertEqual(
+            bob_sess.get(f"{self.base_url}/api/scorecard", headers={"Authorization": "Bearer expired-bad-token"}, timeout=5).status_code,
+            200,
+        )
 
         # Revoking Alice's invite immediately rejects Alice's existing session cookie with 403
         self.assertEqual(requests.delete(f"{self.base_url}/api/admin/invites/alice@example.com", headers=admin_h, timeout=5).status_code, 200)

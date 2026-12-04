@@ -77,7 +77,7 @@
                         body: JSON.stringify({ config: parsed })
                     }).catch(() => {});
                 }
-                this.showStatus(`Firebase Auth "${parsed.projectId}" saved. Sign in below (local SQLite stores your data).`, 'success');
+                this.showStatus(`Firebase Auth "${parsed.projectId}" saved. Sign in above (local SQLite stores your data).`, 'success');
                 this.ensureInitialized().then(() => this.updateUI());
             } catch (err) {
                 this.showStatus(`Invalid Firebase config: ${err.message}`, 'error');
@@ -249,14 +249,23 @@
                 await this.ensureInitialized();
                 const { authMod } = this.sdk;
                 const provider = new authMod.GoogleAuthProvider();
+                let cred = null;
                 try {
-                    await authMod.signInWithPopup(this.auth, provider);
+                    cred = await authMod.signInWithPopup(this.auth, provider);
                 } catch (popErr) {
                     if (popErr && (popErr.code === 'auth/popup-blocked' || popErr.code === 'auth/operation-not-supported-in-environment')) {
                         await authMod.signInWithRedirect(this.auth, provider);
                         return;
                     }
                     throw popErr;
+                }
+                if (cred && cred.user) {
+                    this.user = cred.user;
+                    localStorage.setItem('cortex_firebase_enabled', 'true');
+                    if (window.CortexPrivateAssistant && typeof window.CortexPrivateAssistant.syncSessionCookie === 'function') {
+                        await window.CortexPrivateAssistant.syncSessionCookie();
+                    }
+                    this.updateUI();
                 }
                 if (typeof window.showToast === 'function') {
                     window.showToast('Signed in via Firebase Auth • Data stored locally in SQLite', 'success');
@@ -279,10 +288,16 @@
             try {
                 await this.ensureInitialized();
                 const { authMod } = this.sdk;
-                if (isSignUp) {
-                    await authMod.createUserWithEmailAndPassword(this.auth, email, password);
-                } else {
-                    await authMod.signInWithEmailAndPassword(this.auth, email, password);
+                const cred = isSignUp
+                    ? await authMod.createUserWithEmailAndPassword(this.auth, email, password)
+                    : await authMod.signInWithEmailAndPassword(this.auth, email, password);
+                if (cred && cred.user) {
+                    this.user = cred.user;
+                    localStorage.setItem('cortex_firebase_enabled', 'true');
+                    if (window.CortexPrivateAssistant && typeof window.CortexPrivateAssistant.syncSessionCookie === 'function') {
+                        await window.CortexPrivateAssistant.syncSessionCookie();
+                    }
+                    this.updateUI();
                 }
                 if (typeof window.showToast === 'function') {
                     window.showToast('Signed in via Firebase Auth • Local SQLite active', 'success');

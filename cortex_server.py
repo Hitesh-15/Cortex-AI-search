@@ -391,6 +391,28 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
         except Exception:
             return {}
 
+    def _resolve_user_from_cookie(self) -> dict[str, Any] | None:
+        cookie_header = (self.headers.get("Cookie") or "").strip()
+        if not cookie_header:
+            return None
+        jar = SimpleCookie()
+        try:
+            jar.load(cookie_header)
+        except Exception:
+            return None
+        morsel = jar.get(SESSION_COOKIE_NAME)
+        if not morsel or not morsel.value:
+            return None
+        claims = verify_session_cookie_value(self.ctx.crypto, morsel.value)
+        if self.ctx.config.firebase_project_id or self.ctx.token_verifier is not None:
+            return authorize_claims(self.ctx.conn, self.ctx.config, claims)
+        return ensure_user(
+            self.ctx.conn,
+            claims["user_id"],
+            claims["email"],
+            display_name=claims.get("name", ""),
+        )
+
     def _resolve_user(self) -> dict[str, Any] | None:
         client_ip = (self.client_address[0] or "").strip()
         auth_header = (self.headers.get("Authorization") or "").strip()
@@ -399,33 +421,27 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
         if auth_header.startswith("Bearer "):
             token_val = auth_header[7:].strip()
             if self.ctx.config.firebase_project_id or self.ctx.token_verifier is not None:
-                claims = verify_firebase_id_token(
-                    token_val,
-                    self.ctx.config.firebase_project_id,
-                    verifier_fn=self.ctx.token_verifier,
-                )
-                return authorize_claims(self.ctx.conn, self.ctx.config, claims)
+                try:
+                    claims = verify_firebase_id_token(
+                        token_val,
+                        self.ctx.config.firebase_project_id,
+                        verifier_fn=self.ctx.token_verifier,
+                    )
+                    return authorize_claims(self.ctx.conn, self.ctx.config, claims)
+                except AuthError as exc:
+                    # Stale/expired Bearer token still honors an active HttpOnly session cookie,
+                    # while 403 INVITE_REQUIRED and missing cookies keep failing closed.
+                    if exc.status == 401:
+                        cookie_user = self._resolve_user_from_cookie()
+                        if cookie_user is not None:
+                            return cookie_user
+                    raise
             uid = dev_user or f"token_{abs(hash(token_val)) % 100000}"
             return ensure_user(self.ctx.conn, uid, f"{uid}@local")
 
-        cookie_header = (self.headers.get("Cookie") or "").strip()
-        if cookie_header:
-            jar = SimpleCookie()
-            try:
-                jar.load(cookie_header)
-            except Exception:
-                jar = SimpleCookie()
-            morsel = jar.get(SESSION_COOKIE_NAME)
-            if morsel and morsel.value:
-                claims = verify_session_cookie_value(self.ctx.crypto, morsel.value)
-                if self.ctx.config.firebase_project_id or self.ctx.token_verifier is not None:
-                    return authorize_claims(self.ctx.conn, self.ctx.config, claims)
-                return ensure_user(
-                    self.ctx.conn,
-                    claims["user_id"],
-                    claims["email"],
-                    display_name=claims.get("name", ""),
-                )
+        cookie_user = self._resolve_user_from_cookie()
+        if cookie_user is not None:
+            return cookie_user
 
         if client_ip in ("127.0.0.1", "::1") and not (self.ctx.config.firebase_project_id or self.ctx.token_verifier is not None):
             uid = dev_user or "local-owner"
@@ -582,6 +598,10 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/gmail/callback":
+            base = (self.ctx.config.tailscale_base_url or "http://127.0.0.1:8080").rstrip("/")
+            home_url = html_lib.escape(f"{base}/")
+            health_url = html_lib.escape(f"{base}/health")
+            help_url = html_lib.escape(f"{base}/help")
             qs = parse_qs(parsed.query)
             accept = (self.headers.get("Accept") or "").lower()
             wants_json = "application/json" in accept
@@ -591,7 +611,7 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                 if wants_json:
                     self._send_json(400, payload)
                 else:
-                    self._send_html(400, f"<html><body style='background:#090d16;color:#f8fafc;font-family:sans-serif;padding:32px'><h2>Gmail Connection Cancelled</h2><p>{html_lib.escape(payload['error'])}</p><p>{html_lib.escape(payload['next_step'])}</p><a href='/' style='color:#38bdf8'>Back to Cortex</a></body></html>")
+                    self._send_html(400, f"<html><body style='background:#090d16;color:#f8fafc;font-family:sans-serif;padding:32px'><h2>Gmail Connection Cancelled</h2><p>{html_lib.escape(payload['error'])}</p><p>{html_lib.escape(payload['next_step'])}</p><a href='{home_url}' style='color:#38bdf8'>Back to Cortex</a></body></html>")
                 return
 
             state_tok = (qs.get("state") or [""])[0]
@@ -603,7 +623,7 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                 if wants_json:
                     self._send_json(400, payload)
                 else:
-                    self._send_html(400, f"<html><body style='background:#090d16;color:#f8fafc;font-family:sans-serif;padding:32px'><h2>Invalid Gmail OAuth State</h2><p>{html_lib.escape(payload['error'])}</p><p>{html_lib.escape(payload['next_step'])}</p><a href='/' style='color:#38bdf8'>Back to Cortex</a></body></html>")
+                    self._send_html(400, f"<html><body style='background:#090d16;color:#f8fafc;font-family:sans-serif;padding:32px'><h2>Invalid Gmail OAuth State</h2><p>{html_lib.escape(payload['error'])}</p><p>{html_lib.escape(payload['next_step'])}</p><a href='{home_url}' style='color:#38bdf8'>Back to Cortex</a></body></html>")
                 return
 
             if not code:
@@ -611,7 +631,7 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                 if wants_json:
                     self._send_json(400, payload)
                 else:
-                    self._send_html(400, f"<html><body style='background:#090d16;color:#f8fafc;font-family:sans-serif;padding:32px'><h2>Missing Authorization Code</h2><p>{html_lib.escape(payload['error'])}</p><a href='/' style='color:#38bdf8'>Back to Cortex</a></body></html>")
+                    self._send_html(400, f"<html><body style='background:#090d16;color:#f8fafc;font-family:sans-serif;padding:32px'><h2>Missing Authorization Code</h2><p>{html_lib.escape(payload['error'])}</p><a href='{home_url}' style='color:#38bdf8'>Back to Cortex</a></body></html>")
                 return
 
             res = exchange_gmail_code(self.ctx.conn, self.ctx.crypto, self.ctx.config, resolved_uid, code)
@@ -626,9 +646,9 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             if wants_json:
                 self._send_json(200 if res.get("ok") else 400, res)
             elif res.get("ok"):
-                self._send_html(200, "<html><body style='background:#090d16;color:#f8fafc;font-family:sans-serif;padding:32px'><h2 style='color:#34d399'>Gmail Connected (Read-Only)</h2><p>Your secondary Gmail inbox is now linked with encrypted local tokens using <code>gmail.readonly</code> only.</p><p><a href='/' style='color:#38bdf8'>← Back to Cortex</a> &nbsp;•&nbsp; <a href='/health' style='color:#38bdf8'>Health Check</a></p></body></html>")
+                self._send_html(200, f"<html><body style='background:#090d16;color:#f8fafc;font-family:sans-serif;padding:32px'><h2 style='color:#34d399'>Gmail Connected (Read-Only)</h2><p>Your secondary Gmail inbox is now linked with encrypted local tokens using <code>gmail.readonly</code> only.</p><p><a href='{home_url}' style='color:#38bdf8'>← Back to Cortex</a> &nbsp;•&nbsp; <a href='{health_url}' style='color:#38bdf8'>Health Check</a></p></body></html>")
             else:
-                self._send_html(400, f"<html><body style='background:#090d16;color:#f8fafc;font-family:sans-serif;padding:32px'><h2 style='color:#f87171'>Gmail Connection Failed</h2><p>{html_lib.escape(str(res.get('error', '')))}</p><p>{html_lib.escape(str(res.get('next_step', '')))}</p><a href='/help' style='color:#38bdf8'>Help</a> &nbsp;•&nbsp; <a href='/' style='color:#38bdf8'>Back to Cortex</a></body></html>")
+                self._send_html(400, f"<html><body style='background:#090d16;color:#f8fafc;font-family:sans-serif;padding:32px'><h2 style='color:#f87171'>Gmail Connection Failed</h2><p>{html_lib.escape(str(res.get('error', '')))}</p><p>{html_lib.escape(str(res.get('next_step', '')))}</p><a href='{help_url}' style='color:#38bdf8'>Help</a> &nbsp;•&nbsp; <a href='{home_url}' style='color:#38bdf8'>Back to Cortex</a></body></html>")
             return
 
         if path == "/api/admin/users":
