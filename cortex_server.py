@@ -67,6 +67,13 @@ from private_assistant.items import build_item_url, create_item, get_item, rende
 from private_assistant.llm_queue import OllamaRequestQueue
 from private_assistant.network import is_client_ip_allowed, validate_bind_host
 from private_assistant.ollama_client import OllamaClient
+from private_assistant.scorecard import (
+    evaluate_due_calls,
+    get_scorecard_dashboard,
+    record_call,
+    render_scorecard_html,
+    send_monthly_scorecard_summary,
+)
 from private_assistant.vault_rag import get_vault_status, query_vault, reindex_vault, resolve_user_vault_dir
 
 
@@ -246,6 +253,19 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                 self._send_html(200, render_health_html(report))
             return
 
+        if path == "/scorecard":
+            user = None
+            try:
+                user = self._resolve_user()
+            except AuthError:
+                user = None
+            if not user:
+                self._send_html(401, "<html><body><h2>Sign-in required</h2><a href='/'>Home</a></body></html>")
+                return
+            dash = get_scorecard_dashboard(self.ctx.conn, user["user_id"])
+            self._send_html(200, render_scorecard_html(dash))
+            return
+
         if path.startswith("/items/"):
             item_id = path.split("/items/", 1)[1].strip("/")
             user = None
@@ -387,6 +407,9 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
         if path == "/api/advisor/suggestions":
             self._send_json(200, {"ok": True, "user_id": uid, "suggestions": list_advisor_suggestions(self.ctx.conn, uid)})
             return
+        if path == "/api/scorecard":
+            self._send_json(200, get_scorecard_dashboard(self.ctx.conn, uid))
+            return
 
         self._send_json(404, format_error("UNKNOWN_ROUTE", f"Unknown API endpoint: {path}", "Check the API route."))
 
@@ -503,6 +526,32 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
         if path == "/api/advisor/run":
             res = generate_research_ideas(self.ctx.conn, self.ctx.config, uid, self.ctx.ollama)
             self._send_json(200 if res.get("ok") else 400, res)
+            return
+        if path == "/api/scorecard":
+            try:
+                entry = record_call(
+                    self.ctx.conn,
+                    uid,
+                    asset=str(body.get("asset") or ""),
+                    action=str(body.get("action") or ""),
+                    price_at_call=float(body.get("price_at_call") or 0.0),
+                    price_source=str(body.get("price_source") or ""),
+                    price_timestamp=str(body.get("price_timestamp") or ""),
+                    reasoning=str(body.get("reasoning") or ""),
+                    source_links=body.get("source_links") if isinstance(body.get("source_links"), list) else [],
+                    spy_price_at_call=body.get("spy_price_at_call"),
+                    position_size_usd=body.get("position_size_usd"),
+                    created_at=body.get("created_at"),
+                )
+                self._send_json(200, {"ok": True, "entry": entry})
+            except ValueError as exc:
+                self._send_json(400, format_error("SCORECARD_INVALID", str(exc), "Provide valid action, sourced price, timestamp, reasoning, and source links."))
+            return
+        if path == "/api/scorecard/evaluate":
+            self._send_json(200, evaluate_due_calls(self.ctx.conn, uid))
+            return
+        if path == "/api/scorecard/monthly-summary":
+            self._send_json(200, send_monthly_scorecard_summary(self.ctx.conn, self.ctx.config, uid))
             return
 
         if path == "/api/alerts/test":
