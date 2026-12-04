@@ -6,9 +6,9 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-purple.svg)](LICENSE)
 [![Stack: Vanilla JS](https://img.shields.io/badge/Stack-HTML5%20%7C%20CSS3%20%7C%20ES6%2B-blue.svg)](https://developer.mozilla.org/)
 [![AI: Multi-Model Gateway](https://img.shields.io/badge/AI-Parallel%20Multi--Model%20Routing-cyan.svg)](#-features)
-[![Changelog](https://img.shields.io/badge/Changelog-Updated%20v7.3.0-emerald.svg)](RELEASE_NOTES.md)
+[![Changelog](https://img.shields.io/badge/Changelog-Updated%20v7.3.5-emerald.svg)](RELEASE_NOTES.md)
 
-Cortex is a state-of-the-art AI search engine, autonomous deep research workstation, installable Android/iOS PWA, and multi-format deliverable studio. It synthesizes real-time facts across **10 to 20+ verified web sources**, delivers an authoritative **4-Part Structured Answering Framework** (Direct Answer First ➔ Structured Concept Bullets ➔ Context Narrative ➔ Key Takeaway Card), compiles comprehensive executive whitepapers, generates downloadable presentation slide decks (`.pptx`) and Word documents (`.docx`), executes parallel multi-model reasoning across frontier LLMs (**Claude 3.7 Sonnet, Claude Sonnet 5, Gemini 3.7 Flash, GPT-4o, DeepSeek R1**) or `$0.00` local models, and operates **local-first by default** with optional opt-in **Google Firebase Auth & Firestore** cross-device sync.
+Cortex is a state-of-the-art AI search engine, autonomous deep research workstation, installable Android/iOS PWA, and multi-format deliverable studio. It synthesizes real-time facts across **10 to 20+ verified web sources**, delivers an authoritative **4-Part Structured Answering Framework** (Direct Answer First ➔ Structured Concept Bullets ➔ Context Narrative ➔ Key Takeaway Card), compiles comprehensive executive whitepapers, generates downloadable presentation slide decks (`.pptx`) and Word documents (`.docx`), executes parallel multi-model reasoning across frontier LLMs (**Claude Sonnet 5, Gemini 3.7 Flash, GPT-4o, DeepSeek R1**) or `$0.00` local models, and operates **local-first by default**, with an optional self-hosted **Private Personal Assistant** (`cortex_server.py` + local **SQLite WAL** + local **Ollama** over Tailscale) and **Auth-only Google Firebase** sign-in (zero Firestore content writes).
 
 ---
 
@@ -16,86 +16,54 @@ Cortex is a state-of-the-art AI search engine, autonomous deep research workstat
 
 ```mermaid
 flowchart TD
-    subgraph Security["1. Universal WebCrypto Auth Vault & Zero-Config Multi-Device Sync"]
-        UserPin["Master Password / PIN"]
-        RawKey["OpenRouter Key (sk-or-v1-...)"]
-        PBKDF2["PBKDF2 (100k Rounds + SHA-256)"]
-        AESGCM["AES-256-GCM Encryption"]
-        LocalVault["Encrypted Vault in localStorage"]
-        QRSync["1-Second QR Code Multi-Device Sync"]
-        PairCode["6-Digit Device Auto-Sync (CTX-XXXXXX)"]
-        
-        RawKey & UserPin --> PBKDF2 --> AESGCM --> LocalVault
-        LocalVault --> QRSync & PairCode
+    subgraph AuthBoundary["1. Access, Auth & Privacy Boundary"]
+        TS["Tailscale WireGuard (100.64.0.0/10) + Loopback (127.0.0.1 Gmail OAuth)"]
+        FBAuth["Firebase Auth-Only (Google / Email • Zero Firestore Writes)"]
+        SessionCookie["HttpOnly Fernet cortex_session Cookie + Live Invite Allowlist"]
+        LocalVault["Browser WebCrypto Vault (PBKDF2 100k + AES-256-GCM)"]
+        TS --> FBAuth --> SessionCookie
+        LocalVault -.->|"Public Key Unlock Only"| PublicLLM
     end
 
-    subgraph TemporalEngine["2. Real-Time Temporal Grounding Engine"]
-        ClockTick["1000ms Interval Clock Counter"]
-        TimestampFormat["Live UTC ISO-8601 & Local Timezone"]
-        HeaderPulse["Live Pulse Header Clock Badge"]
-        PromptAnchor["System Prompt Recency Injector (2026 Grounding)"]
-        
-        ClockTick --> TimestampFormat --> HeaderPulse & PromptAnchor
+    subgraph LiveFeeds["2. Unified Live Online Trends & Market Telemetry"]
+        ClockEngine["1000ms Precision Clock + UTC Prompt Anchor (15m Cache TTL)"]
+        UnifiedTrends["Unified Client Trend Pipeline (Zero Host Divergence)<br/>Finance: Yahoo Benchmark RSS via api.rss2json.com + Entity Diversity<br/>Web/Academic/Code/Memos: 7-Day HN Algolia (points > 15)"]
+        LiveTickers["8 Live Market Tickers (Zero Hardcoded Fallbacks)<br/>Backend: /api/market/tickers • Static: CoinGecko Spot ('—' when offline)"]
+        ClockEngine --> UnifiedTrends & LiveTickers
     end
 
-    subgraph Ingestion["3. Query Ingestion, Pure Topic Desks & Intent Routing"]
-        UserQ["User Research Query / + New Search<br/>(In-Chat @mention Autocomplete • Quick Hints)"]
-        TopicDesks["Sidebar Topic Desks (Pure Topics Only)<br/>(Market & Web • Financial Markets • Academic • Code • Executive Memos)"]
-        IntentRouter{"Smart Deliverable Intent Classifier<br/>(Presentations, Decks, Slides, Whitepapers?)"}
-        
-        UserQ & TopicDesks --> IntentRouter
+    subgraph Ingestion["3. Topic Desks, Intent Routing & Data Classification"]
+        UserQ["User Query / 5 Pure Topic Desks / @mentions / /commands"]
+        DeliverableRouter{"Deliverable Intent?<br/>(Slides, Whitepaper, Deck, Compute)"}
+        ScopeClassifier{"Data Scope Classifier<br/>(Personal vs. Public Web)"}
+        UserQ --> DeliverableRouter
+        DeliverableRouter -->|"Standard Answer"| ScopeClassifier
     end
 
-    subgraph Crawler["4. Deep Parallel Web Crawler"]
-        MultiCrawler["Multi-Engine Parallel Crawler"]
-        DDG["DuckDuckGo Instant API"]
-        Wiki["Wikipedia Full-Text API"]
-        HN["HackerNews Algolia API"]
-        DomainIdx["Global Intelligence Index<br/>(Reuters, Bloomberg, ArXiv, SEC, Nature, PubMed, GitHub)"]
-        
-        IntentRouter -->|Standard Search Route| MultiCrawler
-        MultiCrawler --> DDG & Wiki & HN & DomainIdx
-        DDG & Wiki & HN & DomainIdx --> SourcesAggregator["20+ Verified Sources Aggregator & Deduplicator"]
+    subgraph PublicPath["4A. Public Scope (data_scope = public)"]
+        WebCrawler["Parallel Public Web Crawler<br/>(DuckDuckGo, Wikipedia, HN Algolia, OpenAlex, Domain Indexes)"]
+        PublicLLM["Public AI Router<br/>1. OpenRouter (POST /api/public/chat or Settings Key)<br/>2. Direct Cloud Models (@opus, @sonnet, @gemini, @parallel, @compare)<br/>3. Explicit Local Ollama or Instant Free Neural Engine"]
+        ScopeClassifier -->|"Public Web & Live Trends"| WebCrawler --> PublicLLM
     end
 
-    subgraph Gateway["5. Frontier Model & Reasoning Gateway"]
-        Router["Dynamic Model Router<br/>(@opus • @sonnet • @gemini • @thinking • @compare)"]
-        LocalVault -.->|PIN Unlock| Router
-        PromptAnchor --> Router
-        SourcesAggregator --> Router
-        
-        Router -->|"Ensemble Thinking Tournament"| ThinkingTournament["Stage 2: Best-of-N Tournament<br/>(Claude Opus • Claude Sonnet • Gemini Thinking • DeepSeek R1 • o3-mini)"]
-        Router -->|"Parallel Pipeline"| Stage1["Stage 1: Fast Fact Extraction<br/>(Gemini 3.7 Flash)"]
-        Stage1 --> Stage2["Stage 2: Deep Synthesis & Reasoning<br/>(Claude Sonnet 5)"]
-        Router -->|"Comparison Mode"| Compare50["Side-by-Side Comparative Matrix<br/>(Gemini 3.7 Flash vs Claude Sonnet 5)"]
-        Router -->|"Direct Model Route"| SingleModel["Frontier LLMs<br/>(Claude Opus • Claude Sonnet • Gemini Flash • Grok • OpenAI o3-mini • DeepSeek R1)"]
-        Router -->|"Free Built-In Route"| FreeNeural["Cortex Free Neural Engine (Dynamic Fact Synthesis)"]
+    subgraph PersonalPath["4B. Personal Scope (data_scope = personal — Cloud Hard-Blocked)"]
+        SQLiteDB["Local SQLite WAL (data/cortex_private.db)<br/>Users • Invites • Threads • Notes • Emails • Items • Holdings • Action Log • Scorecard"]
+        OllamaQueue["FIFO OllamaRequestQueue -> Local Ollama (localhost:11434 • gpt-oss:20b)"]
+        PrivateAutomations["Private Assistant Automations<br/>gmail.readonly Sync (15m) • Local Drafts • Private Vault RAG<br/>Discord Alerts -> /items/<id> Deep Links • Stage 2 Advisor & /scorecard (SPY)"]
+        ScopeClassifier -->|"Gmail, Vault, Notes, Holdings, Logs"| OllamaQueue
+        OllamaQueue <--> SQLiteDB
+        PrivateAutomations <--> OllamaQueue
+        PrivateAutomations <--> SQLiteDB
     end
 
-    subgraph Processing["6. 4-Part Structured Answering & Deliverable Engine"]
-        StructuredAnswer["4-Part Structured Answer Engine<br/>• Part 1: Direct Lead Answer (1-2 sentences with [1][2])<br/>• Part 2: Topical Subheading + Bold Concept Bullets<br/>• Part 3: Context & Real-World Implications<br/>• Part 4: Key Takeaway Card (.cortex-takeaway-card)"]
-        DeliverablePipeline["Autonomous 5-Stage Deliverable Pipeline<br/>(Hypotheses ➔ Evidence ➔ Fact-Checking ➔ Whitepaper ➔ Slides)"]
-        Whitepaper["Executive Whitepaper (.DOCX Export)"]
-        SlideDeck["Interactive 16:9 Slide Deck (.PPTX Export)"]
-        Telemetry["Dynamic Model Telemetry & USD Spend Tracker"]
-        FollowUps["Dynamic Contextual Smart Follow-up Inquiries"]
-        
-        Stage2 --> StructuredAnswer
-        SingleModel --> StructuredAnswer
-        FreeNeural --> StructuredAnswer
-        
-        IntentRouter -->|Deliverable Intent| DeliverablePipeline
-        DeliverablePipeline --> Whitepaper & SlideDeck
-        StructuredAnswer --> Telemetry & FollowUps
-    end
-
-    subgraph Output["7. Multi-Device Adaptive Presentation Layer"]
-        LargeMonitor["Large Monitor & Ultrawide Alignment Engine<br/>(27', 33'/34' Ultrawide, 4K Grid Alignment • Proportional Sidebar)"]
-        MobilePWA["Standalone Homescreen PWA Architecture<br/>(iOS Dynamic Island / Notch & Android Safe Areas • 100dvh • 0% Overflow)"]
-        ModernUI["OLED Obsidian Canvas + Glassmorphism 2.0<br/>(Floating Spotlight Dock Scrim + Bento Viewport)"]
-        
-        StructuredAnswer & Whitepaper & SlideDeck --> ModernUI
-        ModernUI --> LargeMonitor & MobilePWA
+    subgraph Presentation["5. 4-Part Answer Engine, Deliverables & Adaptive UI"]
+        AnswerEngine["4-Part Structured Answer Engine + Clickable Citations<br/>Watchdog Bot & 50-Site Directory (Strict Live-Source Mode)"]
+        DeliverableSuite["5-Stage Agent Stepper + Executive Whitepaper (.docx) + 16:9 Slides (.pptx)"]
+        ResponsiveUI["Responsive OLED Obsidian UI + Mobile PWA (sw.js bypasses /api/)"]
+        PublicLLM --> AnswerEngine
+        OllamaQueue --> AnswerEngine
+        DeliverableRouter -->|"Deliverable Intent"| DeliverableSuite
+        AnswerEngine & DeliverableSuite --> ResponsiveUI
     end
 ```
 
@@ -112,7 +80,7 @@ flowchart TD
 - 📱 **Installable Android & iOS PWA (`sw.js` + `pwa_manager.js`)**: Full-screen standalone app support on Android (Chrome/Edge 1-tap Install) and iOS (Safari Share ➔ Add to Home Screen) with `viewport-fit=cover`, safe-area insets, and network-first offline shell caching.
 - ⏱️ **Live 1-Second Precision Clock & Recency Anchoring**: Continuous 1000ms temporal clock engine injecting live UTC ISO-8601 timestamps and local timezone into all LLM prompts, with 15-minute cache TTL eviction and 1-click header clock sync.
 - 🔑 **Universal WebCrypto Auth Vault (AES-256-GCM + PBKDF2)**: Bank-grade client-side key encryption. Unlock your frontier models using a memorable PIN on any device without copying raw API keys.
-- ☁️ **Opt-In Google Firebase Cloud Sync & Privacy-First Storage**: Local-first by default (zero cloud storage for guests). When you optionally sign in with Google or Email/Password, threads sync permanently in real time across Laptop, Android, and iOS under `users/{uid}/threads` isolated by Firestore Security Rules, with optional client-side `AES-256-GCM` encryption and 1-click **Wipe Cloud History**.
+- 🔐 **Auth-Only Firebase Sign-In & Local SQLite Storage**: Local-first by default (zero cloud storage for guests). Google/Email Firebase sign-in handles authentication and `HttpOnly` session cookies (`cortex_session`) across Tailscale & localhost while all threads, notes, settings, holdings, and logs stay strictly in local SQLite (`data/cortex_private.db`) — with 1-click **Disconnect** (clears local & server Firebase web config), **Export My Data**, and **Delete All My Data**.
 - 🎨 **2026 Modern Design & UI/UX Revamp**:
   - **OLED Void Backdrop (`#030712`)**: Atmospheric radial glow meshes and sleek dark mode aesthetics.
   - **Glassmorphism 2.0**: High-clarity frosted glass blurs (`backdrop-filter: blur(28px) saturate(190%)`), specular inner highlights, and translucent borders.
@@ -128,11 +96,11 @@ flowchart TD
 
 ---
 
-## 🔒 Privacy & Data Storage Model (Private Assistant v7.3.0)
+## 🔒 Privacy & Data Storage Model (Private Assistant v7.3.5)
 
-- **100% Local Personal Data (SQLite + Local Ollama)**: Chat threads, notes, email summaries, local drafts, Vault documents, holdings, Action Logs, and the immutable Prove-It Scorecard live strictly on your laptop in SQLite (`data/cortex_private.db`) and run exclusively against local Ollama (`http://localhost:11434`, default `gpt-oss:20b`). Cloud fallback is hard-blocked in code for personal data.
-- **Firebase Auth-Only (Zero Firestore Content Writes)**: Google/Email Firebase sign-in is used **strictly for authentication & ID tokens** across Tailscale multi-user sessions. Zero personal content ever leaves to Firestore.
-- **Public-Only Optional OpenRouter**: OpenRouter is OFF by default and permitted strictly for non-personal public queries/news under configurable monthly budget alerts.
+- **100% Local Personal Data (SQLite + Local Ollama)**: Chat threads, notes, email summaries, local drafts, Vault documents, holdings, Action Logs, and the immutable Prove-It Scorecard live strictly on your laptop in SQLite (`data/cortex_private.db`) and run exclusively against local Ollama (`http://localhost:11434`, default `gpt-oss:20b`). Cloud fallback is hard-blocked in code (`403 PERSONAL_DATA_CLOUD_BLOCKED`) for personal data.
+- **Firebase Auth-Only (Zero Firestore Content Writes)**: Google/Email Firebase sign-in is used **strictly for authentication, `HttpOnly` session cookies (`cortex_session`), and ID tokens** across Tailscale multi-user sessions. Zero personal content ever leaves to Firestore.
+- **Public-Only Optional OpenRouter (`POST /api/public/chat`)**: Public web searches & live trends route to OpenRouter when configured in Settings or `.env` (or fast client synthesis otherwise), keeping personal data strictly offline on Ollama.
 - **Privacy Controls**: Per-user **Export My Data** (JSON) and **Delete All My Data** endpoints (`/api/data/export`, `/api/data/all`).
 
 ---
@@ -159,6 +127,7 @@ Key capabilities & routes:
 - `/help`: Troubleshooting guide for Ollama, Windows AC sleep/lid settings, Tailscale, Gmail OAuth, and Discord alerts.
 - `/items/<id>`: Stable Discord alert deep links (+ clear 404 page for missing items).
 - `/scorecard`: Immutable append-only Prove-It Scorecard comparing calls at 30/90/180 days vs `SPY` and vs no action.
+- `/api/public/chat` & `/api/market/tickers`: Public-only OpenRouter chat endpoint (`data_scope="public"` enforced) and live 8-symbol market quote feed for the header ticker strip.
 - Guides: [Tailscale & Always-On Windows Laptop Setup](docs/TAILSCALE.md) • [Optional Encrypted Vault Backup (Cryptomator)](docs/BACKUP.md).
 
 ---
@@ -187,13 +156,16 @@ We maintain a comprehensive changelog documenting all daily, weekly, and monthly
 
 ## 🧪 Automated Testing
 
-Run the automated test suites to verify element bindings, DOM structure, responsiveness, and standalone homescreen mode:
-```bash
-# 1. Full E2E Multi-Device Desktop, Tablet & Phone Test Suite
-python test_cortex_ui.py
+Run the automated test suites to verify backend contracts, JS syntax, and the 58-step browser UI regression suite:
+```powershell
+# 1. JS syntax & runtime check
+python scratch/check_js.py
 
-# 2. Standalone Homescreen PWA Mobile Viewport Audit
-python test_mobile_homescreen.py
+# 2. Private Assistant backend & guardrail tests (Requirements 1-16 + dogfood E2E)
+python -m unittest discover -s tests -v
+
+# 3. Full 58-check Headless Browser UI Regression Suite
+python scratch/test_every_feature.py
 ```
 
 ---
