@@ -1,0 +1,157 @@
+"""Req 3 tests: Read-only Gmail OAuth scope, Fernet token encryption, local Ollama summarization, zero write calls."""
+
+from __future__ import annotations
+
+import ast
+import base64
+import json
+import socketserver
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler
+from pathlib import Path
+
+from private_assistant.config import AppConfig
+from private_assistant.db import ensure_user, get_connection, init_db, list_emails
+from private_assistant.gmail_service import (
+    GMAIL_READONLY_SCOPE,
+    GmailScopeViolationError,
+    TokenCrypto,
+    build_auth_url,
+    save_encrypted_gmail_token,
+    set_gmail_schedule,
+    sync_user_gmail,
+    validate_readonly_scopes,
+)
+from private_assistant.ollama_client import OllamaClient
+
+
+def _b64(text: str) -> str:
+    return base64.urlsafe_b64encode(text.encode("utf-8")).decode("ascii").rstrip("=")
+
+
+class _DummyResponse:
+    def __init__(self, status_code: int, body: dict):
+        self.status_code = status_code
+        self._body = body
+
+    def json(self):
+        return self._body
+
+
+class TestReq3GmailReadonly(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.cfg = AppConfig(
+            host="127.0.0.1",
+            port=8080,
+            tailscale_base_url="http://100.10.20.30:8080",
+            db_path=Path(self.tmpdir.name) / "req3.db",
+            gmail_client_id="dummy-client-id.apps.googleusercontent.com",
+            gmail_client_secret="dummy-secret-not-real",
+        )
+        self.conn = get_connection(self.cfg.db_path)
+        init_db(self.conn)
+        ensure_user(self.conn, "u_mail", "secondary@example.com")
+        self.crypto = TokenCrypto(fallback_key_file=Path(self.tmpdir.name) / ".fernet.key")
+
+    def tearDown(self):
+        self.conn.close()
+        self.tmpdir.cleanup()
+
+    def test_oauth_url_and_scope_validation_strictly_readonly(self):
+        auth = build_auth_url(self.cfg, "u_mail")
+        self.assertTrue(auth["ok"])
+        self.assertEqual(auth["scope"], GMAIL_READONLY_SCOPE)
+        self.assertIn("gmail.readonly", auth["auth_url"])
+        self.assertNotIn("gmail.send", auth["auth_url"])
+        self.assertNotIn("gmail.modify", auth["auth_url"])
+
+        with self.assertRaises(GmailScopeViolationError):
+            validate_readonly_scopes("https://www.googleapis.com/auth/gmail.send")
+        with self.assertRaises(GmailScopeViolationError):
+            validate_readonly_scopes(f"{GMAIL_READONLY_SCOPE} https://www.googleapis.com/auth/gmail.modify")
+
+    def test_token_encrypted_at_rest_and_sync_summarizes_with_local_ollama(self):
+        raw_access = "mock_access_secret_token_987654"
+        save_encrypted_gmail_token(
+            self.conn,
+            self.crypto,
+            "u_mail",
+            {"access_token": raw_access, "refresh_token": "mock_refresh_555", "scope": GMAIL_READONLY_SCOPE},
+            email_address="secondary@example.com",
+        )
+        row = self.conn.execute("SELECT encrypted_token FROM gmail_tokens WHERE user_id = 'u_mail'").fetchone()
+        self.assertNotIn(raw_access, row["encrypted_token"])
+        self.assertEqual(self.crypto.decrypt_dict(row["encrypted_token"])["access_token"], raw_access)
+
+        # Schedule configurability
+        sched = set_gmail_schedule(self.conn, "u_mail", 10)
+        self.assertEqual(sched["gmail_interval_min"], 10)
+
+        # Mock local Ollama server
+        class OllamaMockHandler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                return
+
+            def do_POST(self):
+                _ = self.rfile.read(int(self.headers.get("Content-Length", "0") or "0"))
+                reply = json.dumps({
+                    "summary": "Recruiter wants to schedule final backend interview Tuesday.",
+                    "tag": "job/career",
+                    "draft_reply": "Hi, Tuesday at 2 PM works great for me.",
+                })
+                body = json.dumps({"message": {"role": "assistant", "content": reply}}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        srv = socketserver.TCPServer(("127.0.0.1", 0), OllamaMockHandler)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            ollama = OllamaClient(base_url=f"http://127.0.0.1:{srv.server_address[1]}", default_model="gpt-oss:20b")
+
+            def mock_gmail_get(url, headers=None, params=None, timeout=15):
+                if url.endswith("/messages"):
+                    return _DummyResponse(200, {"messages": [{"id": "gm_101"}]})
+                return _DummyResponse(200, {
+                    "id": "gm_101",
+                    "payload": {
+                        "headers": [
+                            {"name": "From", "value": "recruiter@acme.example"},
+                            {"name": "Subject", "value": "Final Interview Scheduling"},
+                        ],
+                        "body": {"data": _b64("Full confidential interview invitation body text.")},
+                    },
+                })
+
+            res = sync_user_gmail(self.conn, self.crypto, self.cfg, "u_mail", ollama, http_get=mock_gmail_get)
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["synced_count"], 1)
+            self.assertIn("synced 1 new email", res["summary"])
+            emails = list_emails(self.conn, "u_mail")
+            self.assertEqual(len(emails), 1)
+            self.assertEqual(emails[0]["tag"], "job/career")
+            self.assertIn("Tuesday", emails[0]["draft_reply"])
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+    def test_gmail_service_module_contains_zero_write_or_send_calls(self):
+        src = Path("private_assistant/gmail_service.py").read_text(encoding="utf-8")
+        tree = ast.parse(src)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                lowered = node.value.lower()
+                self.assertNotIn("messages/send", lowered)
+                self.assertNotIn("messages.send", lowered)
+                self.assertNotIn("modify", lowered.split("/")[-1])
+        self.assertNotIn("requests.delete(", src)
+
+
+if __name__ == "__main__":
+    unittest.main()

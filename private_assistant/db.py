@@ -1,0 +1,548 @@
+"""Local SQLite persistence layer (WAL mode) with strict per-user isolation."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+
+_DB_LOCK = threading.RLock()
+
+
+def utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def get_connection(db_path: Path | str) -> sqlite3.Connection:
+    path = Path(db_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(path), check_same_thread=False, timeout=30.0)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL;")
+    conn.execute("PRAGMA foreign_keys=ON;")
+    conn.execute("PRAGMA busy_timeout=10000;")
+    return conn
+
+
+SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS users (
+    user_id TEXT PRIMARY KEY,
+    email TEXT UNIQUE NOT NULL,
+    display_name TEXT DEFAULT '',
+    is_admin INTEGER NOT NULL DEFAULT 0,
+    onboarded INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS invites (
+    email TEXT PRIMARY KEY,
+    invited_by TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS user_settings (
+    user_id TEXT PRIMARY KEY,
+    ollama_model TEXT DEFAULT '',
+    gmail_interval_min INTEGER NOT NULL DEFAULT 15,
+    alert_tags_json TEXT NOT NULL DEFAULT '["job/career","bills","needs-reply"]',
+    discord_webhook_url TEXT DEFAULT '',
+    openrouter_model TEXT DEFAULT 'google/gemini-2.0-flash-lite-001',
+    openrouter_budget_usd REAL NOT NULL DEFAULT 10.0,
+    advisor_interval_min INTEGER NOT NULL DEFAULT 60,
+    vault_dir TEXT DEFAULT '',
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS threads (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    focus_mode TEXT DEFAULT 'web',
+    messages_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_threads_user ON threads(user_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS notes (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    content TEXT NOT NULL,
+    tags_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_notes_user ON notes(user_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS items (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    item_type TEXT NOT NULL,
+    title TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    tag TEXT DEFAULT '',
+    source_url TEXT DEFAULT '',
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_items_user ON items(user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS emails (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    gmail_message_id TEXT NOT NULL,
+    sender TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    received_at TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    tag TEXT NOT NULL,
+    draft_reply TEXT DEFAULT '',
+    item_id TEXT DEFAULT '',
+    created_at TEXT NOT NULL,
+    UNIQUE(user_id, gmail_message_id)
+);
+CREATE INDEX IF NOT EXISTS idx_emails_user ON emails(user_id, received_at DESC);
+
+CREATE TABLE IF NOT EXISTS gmail_tokens (
+    user_id TEXT PRIMARY KEY,
+    email_address TEXT DEFAULT '',
+    encrypted_token TEXT NOT NULL,
+    scopes TEXT NOT NULL,
+    last_sync_at TEXT DEFAULT '',
+    last_sync_summary TEXT DEFAULT '',
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS action_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT NOT NULL,
+    actor TEXT NOT NULL,
+    action TEXT NOT NULL,
+    status TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    details_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_logs_user ON action_logs(user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS vault_files (
+    file_path TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    mtime REAL NOT NULL,
+    sha256 TEXT NOT NULL,
+    chunk_count INTEGER NOT NULL DEFAULT 0,
+    indexed_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, file_path)
+);
+
+CREATE TABLE IF NOT EXISTS vault_chunks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT NOT NULL,
+    file_path TEXT NOT NULL,
+    page_or_section TEXT NOT NULL,
+    content TEXT NOT NULL,
+    embedding_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_vault_chunks_user ON vault_chunks(user_id, file_path);
+
+CREATE TABLE IF NOT EXISTS holdings (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    asset_type TEXT NOT NULL,
+    symbol_or_name TEXT NOT NULL,
+    quantity REAL NOT NULL DEFAULT 0.0,
+    cost_basis REAL NOT NULL DEFAULT 0.0,
+    currency TEXT NOT NULL DEFAULT 'USD',
+    account_label TEXT DEFAULT '',
+    notes TEXT DEFAULT '',
+    price_source TEXT DEFAULT '',
+    price_timestamp TEXT DEFAULT '',
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_holdings_user ON holdings(user_id, symbol_or_name);
+
+CREATE TABLE IF NOT EXISTS news_cards (
+    id TEXT PRIMARY KEY,
+    topic TEXT NOT NULL,
+    title TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    source_name TEXT NOT NULL,
+    source_url TEXT NOT NULL,
+    published_at TEXT NOT NULL,
+    fetched_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS advisor_suggestions (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    item_id TEXT NOT NULL,
+    asset TEXT NOT NULL,
+    checklist_json TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    source_urls_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_advisor_user ON advisor_suggestions(user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS scorecard_ledger (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    asset TEXT NOT NULL,
+    action TEXT NOT NULL CHECK(action IN ('buy', 'trim', 'rotate', 'wait')),
+    price_at_call REAL NOT NULL,
+    price_source TEXT NOT NULL,
+    price_timestamp TEXT NOT NULL,
+    spy_price_at_call REAL,
+    reasoning TEXT NOT NULL,
+    source_links_json TEXT NOT NULL,
+    position_size_usd REAL
+);
+CREATE INDEX IF NOT EXISTS idx_scorecard_user ON scorecard_ledger(user_id, created_at DESC);
+
+CREATE TRIGGER IF NOT EXISTS prevent_scorecard_update
+BEFORE UPDATE ON scorecard_ledger
+BEGIN
+    SELECT RAISE(ABORT, 'scorecard_ledger is append-only; entries cannot be modified');
+END;
+
+CREATE TRIGGER IF NOT EXISTS prevent_scorecard_delete
+BEFORE DELETE ON scorecard_ledger
+BEGIN
+    SELECT RAISE(ABORT, 'scorecard_ledger is append-only; entries cannot be deleted');
+END;
+
+CREATE TABLE IF NOT EXISTS scorecard_evaluations (
+    id TEXT PRIMARY KEY,
+    ledger_id TEXT NOT NULL,
+    horizon_days INTEGER NOT NULL,
+    evaluated_at TEXT NOT NULL,
+    asset_price REAL NOT NULL,
+    asset_price_source TEXT NOT NULL,
+    asset_price_timestamp TEXT NOT NULL,
+    spy_price REAL NOT NULL,
+    asset_return_pct REAL NOT NULL,
+    spy_return_pct REAL NOT NULL,
+    alpha_vs_spy_pct REAL NOT NULL,
+    return_vs_no_action_pct REAL NOT NULL,
+    dollar_impact_usd REAL,
+    hit INTEGER NOT NULL,
+    UNIQUE(ledger_id, horizon_days)
+);
+"""
+
+
+def init_db(conn: sqlite3.Connection) -> None:
+    with _DB_LOCK:
+        conn.executescript(SCHEMA_SQL)
+        conn.commit()
+
+
+def ensure_user(
+    conn: sqlite3.Connection,
+    user_id: str,
+    email: str,
+    display_name: str = "",
+    is_admin: bool = False,
+) -> dict[str, Any]:
+    now = utc_now_iso()
+    email_clean = (email or f"{user_id}@local").strip().lower()
+    with _DB_LOCK:
+        row = conn.execute("SELECT * FROM users WHERE user_id = ?", (user_id,)).fetchone()
+        if row is None:
+            conn.execute(
+                "INSERT INTO users(user_id, email, display_name, is_admin, onboarded, created_at) VALUES (?, ?, ?, ?, 0, ?)",
+                (user_id, email_clean, display_name or "", 1 if is_admin else 0, now),
+            )
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO user_settings(
+                    user_id, ollama_model, gmail_interval_min, alert_tags_json,
+                    discord_webhook_url, openrouter_model, openrouter_budget_usd,
+                    advisor_interval_min, vault_dir, updated_at
+                ) VALUES (?, '', 15, '["job/career","bills","needs-reply"]', '', 'google/gemini-2.0-flash-lite-001', 10.0, 60, '', ?)
+                """,
+                (user_id, now),
+            )
+            conn.commit()
+            row = conn.execute("SELECT * FROM users WHERE user_id = ?", (user_id,)).fetchone()
+    return dict(row)
+
+
+def get_user(conn: sqlite3.Connection, user_id: str) -> dict[str, Any] | None:
+    row = conn.execute("SELECT * FROM users WHERE user_id = ?", (user_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def get_user_settings(conn: sqlite3.Connection, user_id: str) -> dict[str, Any]:
+    row = conn.execute("SELECT * FROM user_settings WHERE user_id = ?", (user_id,)).fetchone()
+    if row is None:
+        return {
+            "user_id": user_id,
+            "ollama_model": "",
+            "gmail_interval_min": 15,
+            "alert_tags": ["job/career", "bills", "needs-reply"],
+            "discord_webhook_url": "",
+            "openrouter_model": "google/gemini-2.0-flash-lite-001",
+            "openrouter_budget_usd": 10.0,
+            "advisor_interval_min": 60,
+            "vault_dir": "",
+            "updated_at": "",
+        }
+    data = dict(row)
+    try:
+        data["alert_tags"] = json.loads(data.pop("alert_tags_json") or "[]")
+    except Exception:
+        data["alert_tags"] = ["job/career", "bills", "needs-reply"]
+    return data
+
+
+def update_user_settings(conn: sqlite3.Connection, user_id: str, updates: dict[str, Any]) -> dict[str, Any]:
+    ensure_user(conn, user_id, f"{user_id}@local")
+    current = get_user_settings(conn, user_id)
+    alert_tags = updates.get("alert_tags", current.get("alert_tags", ["job/career", "bills", "needs-reply"]))
+    if not isinstance(alert_tags, list):
+        alert_tags = ["job/career", "bills", "needs-reply"]
+    merged = {
+        "ollama_model": str(updates.get("ollama_model", current.get("ollama_model", "")) or "").strip(),
+        "gmail_interval_min": max(1, int(updates.get("gmail_interval_min", current.get("gmail_interval_min", 15)) or 15)),
+        "alert_tags_json": json.dumps([str(t).strip() for t in alert_tags if str(t).strip()]),
+        "discord_webhook_url": str(updates.get("discord_webhook_url", current.get("discord_webhook_url", "")) or "").strip(),
+        "openrouter_model": str(updates.get("openrouter_model", current.get("openrouter_model", "google/gemini-2.0-flash-lite-001")) or "").strip(),
+        "openrouter_budget_usd": float(updates.get("openrouter_budget_usd", current.get("openrouter_budget_usd", 10.0)) or 10.0),
+        "advisor_interval_min": max(5, int(updates.get("advisor_interval_min", current.get("advisor_interval_min", 60)) or 60)),
+        "vault_dir": str(updates.get("vault_dir", current.get("vault_dir", "")) or "").strip(),
+        "updated_at": utc_now_iso(),
+    }
+    with _DB_LOCK:
+        conn.execute(
+            """
+            UPDATE user_settings
+            SET ollama_model = ?, gmail_interval_min = ?, alert_tags_json = ?,
+                discord_webhook_url = ?, openrouter_model = ?, openrouter_budget_usd = ?,
+                advisor_interval_min = ?, vault_dir = ?, updated_at = ?
+            WHERE user_id = ?
+            """,
+            (
+                merged["ollama_model"],
+                merged["gmail_interval_min"],
+                merged["alert_tags_json"],
+                merged["discord_webhook_url"],
+                merged["openrouter_model"],
+                merged["openrouter_budget_usd"],
+                merged["advisor_interval_min"],
+                merged["vault_dir"],
+                merged["updated_at"],
+                user_id,
+            ),
+        )
+        conn.commit()
+    return get_user_settings(conn, user_id)
+
+
+def upsert_thread(
+    conn: sqlite3.Connection,
+    user_id: str,
+    title: str,
+    messages: list[dict[str, Any]],
+    thread_id: str | None = None,
+    focus_mode: str = "web",
+) -> dict[str, Any]:
+    now = utc_now_iso()
+    tid = (thread_id or "").strip() or str(uuid.uuid4())
+    msgs_json = json.dumps(messages or [])
+    with _DB_LOCK:
+        existing = conn.execute("SELECT id, user_id, created_at FROM threads WHERE id = ?", (tid,)).fetchone()
+        if existing and existing["user_id"] != user_id:
+            raise PermissionError("Thread belongs to another user")
+        created_at = existing["created_at"] if existing else now
+        conn.execute(
+            """
+            INSERT INTO threads(id, user_id, title, focus_mode, messages_json, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                title = excluded.title,
+                focus_mode = excluded.focus_mode,
+                messages_json = excluded.messages_json,
+                updated_at = excluded.updated_at
+            WHERE threads.user_id = excluded.user_id
+            """,
+            (tid, user_id, (title or "Untitled Thread")[:240], focus_mode or "web", msgs_json, created_at, now),
+        )
+        conn.commit()
+    return get_thread(conn, user_id, tid)
+
+
+def get_thread(conn: sqlite3.Connection, user_id: str, thread_id: str) -> dict[str, Any] | None:
+    row = conn.execute("SELECT * FROM threads WHERE id = ? AND user_id = ?", (thread_id, user_id)).fetchone()
+    if row is None:
+        return None
+    d = dict(row)
+    d["messages"] = json.loads(d.pop("messages_json") or "[]")
+    return d
+
+
+def list_threads(conn: sqlite3.Connection, user_id: str, limit: int = 100) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        "SELECT * FROM threads WHERE user_id = ? ORDER BY updated_at DESC LIMIT ?",
+        (user_id, limit),
+    ).fetchall()
+    out = []
+    for r in rows:
+        d = dict(r)
+        d["messages"] = json.loads(d.pop("messages_json") or "[]")
+        out.append(d)
+    return out
+
+
+def delete_thread(conn: sqlite3.Connection, user_id: str, thread_id: str) -> bool:
+    with _DB_LOCK:
+        cur = conn.execute("DELETE FROM threads WHERE id = ? AND user_id = ?", (thread_id, user_id))
+        conn.commit()
+        return cur.rowcount > 0
+
+
+def upsert_note(
+    conn: sqlite3.Connection,
+    user_id: str,
+    title: str,
+    content: str,
+    tags: list[str] | None = None,
+    note_id: str | None = None,
+) -> dict[str, Any]:
+    now = utc_now_iso()
+    nid = (note_id or "").strip() or str(uuid.uuid4())
+    tags_json = json.dumps([str(t).strip() for t in (tags or []) if str(t).strip()])
+    with _DB_LOCK:
+        existing = conn.execute("SELECT id, user_id, created_at FROM notes WHERE id = ?", (nid,)).fetchone()
+        if existing and existing["user_id"] != user_id:
+            raise PermissionError("Note belongs to another user")
+        created_at = existing["created_at"] if existing else now
+        conn.execute(
+            """
+            INSERT INTO notes(id, user_id, title, content, tags_json, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                title = excluded.title,
+                content = excluded.content,
+                tags_json = excluded.tags_json,
+                updated_at = excluded.updated_at
+            WHERE notes.user_id = excluded.user_id
+            """,
+            (nid, user_id, (title or "Untitled Note")[:240], content or "", tags_json, created_at, now),
+        )
+        conn.commit()
+    return get_note(conn, user_id, nid)
+
+
+def get_note(conn: sqlite3.Connection, user_id: str, note_id: str) -> dict[str, Any] | None:
+    row = conn.execute("SELECT * FROM notes WHERE id = ? AND user_id = ?", (note_id, user_id)).fetchone()
+    if row is None:
+        return None
+    d = dict(row)
+    d["tags"] = json.loads(d.pop("tags_json") or "[]")
+    return d
+
+
+def list_notes(conn: sqlite3.Connection, user_id: str, limit: int = 200) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        "SELECT * FROM notes WHERE user_id = ? ORDER BY updated_at DESC LIMIT ?",
+        (user_id, limit),
+    ).fetchall()
+    out = []
+    for r in rows:
+        d = dict(r)
+        d["tags"] = json.loads(d.pop("tags_json") or "[]")
+        out.append(d)
+    return out
+
+
+def delete_note(conn: sqlite3.Connection, user_id: str, note_id: str) -> bool:
+    with _DB_LOCK:
+        cur = conn.execute("DELETE FROM notes WHERE id = ? AND user_id = ?", (note_id, user_id))
+        conn.commit()
+        return cur.rowcount > 0
+
+
+def list_emails(conn: sqlite3.Connection, user_id: str, limit: int = 100) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        "SELECT * FROM emails WHERE user_id = ? ORDER BY received_at DESC LIMIT ?",
+        (user_id, limit),
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def export_user_data(conn: sqlite3.Connection, user_id: str) -> dict[str, Any]:
+    """Export all locally stored personal records belonging exclusively to user_id."""
+    user = get_user(conn, user_id)
+    settings = get_user_settings(conn, user_id)
+    # Never include raw discord webhook secret or encrypted oauth blob verbatim in clear if missing; redact encrypted token
+    safe_settings = dict(settings)
+    if safe_settings.get("discord_webhook_url"):
+        safe_settings["discord_webhook_url"] = "[CONFIGURED]"
+
+    gmail_meta = conn.execute(
+        "SELECT email_address, scopes, last_sync_at, last_sync_summary, updated_at FROM gmail_tokens WHERE user_id = ?",
+        (user_id,),
+    ).fetchone()
+
+    items = [dict(r) for r in conn.execute("SELECT * FROM items WHERE user_id = ? ORDER BY created_at DESC", (user_id,)).fetchall()]
+    logs = [dict(r) for r in conn.execute("SELECT * FROM action_logs WHERE user_id = ? ORDER BY created_at DESC", (user_id,)).fetchall()]
+    holdings = [dict(r) for r in conn.execute("SELECT * FROM holdings WHERE user_id = ? ORDER BY updated_at DESC", (user_id,)).fetchall()]
+    suggestions = [dict(r) for r in conn.execute("SELECT * FROM advisor_suggestions WHERE user_id = ? ORDER BY created_at DESC", (user_id,)).fetchall()]
+    ledger = [dict(r) for r in conn.execute("SELECT * FROM scorecard_ledger WHERE user_id = ? ORDER BY created_at DESC", (user_id,)).fetchall()]
+
+    return {
+        "exported_at": utc_now_iso(),
+        "user": user,
+        "settings": safe_settings,
+        "gmail_connection": dict(gmail_meta) if gmail_meta else None,
+        "threads": list_threads(conn, user_id, limit=10000),
+        "notes": list_notes(conn, user_id, limit=10000),
+        "emails": list_emails(conn, user_id, limit=10000),
+        "items": items,
+        "holdings": holdings,
+        "advisor_suggestions": suggestions,
+        "scorecard_ledger": ledger,
+        "action_logs": logs,
+    }
+
+
+def delete_user_data(conn: sqlite3.Connection, user_id: str) -> dict[str, Any]:
+    """
+    Delete all mutable personal records belonging exclusively to user_id.
+    scorecard_ledger remains append-only per Req 16 immutability triggers.
+    """
+    tables = (
+        "threads",
+        "notes",
+        "emails",
+        "gmail_tokens",
+        "items",
+        "action_logs",
+        "vault_files",
+        "vault_chunks",
+        "holdings",
+        "advisor_suggestions",
+        "user_settings",
+        "users",
+    )
+    deleted: dict[str, int] = {}
+    with _DB_LOCK:
+        for tbl in tables:
+            cur = conn.execute(f"DELETE FROM {tbl} WHERE user_id = ?", (user_id,))
+            deleted[tbl] = cur.rowcount
+        conn.commit()
+    return {
+        "ok": True,
+        "user_id": user_id,
+        "deleted_counts": deleted,
+        "note": "All mutable personal data deleted locally. Immutable audit scorecard entries (if any) remain append-only.",
+    }

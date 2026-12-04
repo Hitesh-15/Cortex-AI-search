@@ -1,0 +1,212 @@
+/**
+ * Cortex Private Personal Assistant Client (v7.3.0)
+ * Connects the browser UI to the local Python SQLite/Ollama backend (cortex_server.py).
+ */
+(function () {
+    class CortexPrivateAssistantClient {
+        async headers(extra = {}) {
+            const h = { 'Content-Type': 'application/json', ...extra };
+            if (window.CortexFirebaseSync && typeof window.CortexFirebaseSync.getIdToken === 'function') {
+                const token = await window.CortexFirebaseSync.getIdToken();
+                if (token) {
+                    h.Authorization = `Bearer ${token}`;
+                }
+            }
+            return h;
+        }
+
+        async apiFetch(path, options = {}) {
+            const hdrs = await this.headers(options.headers || {});
+            const res = await fetch(path, { ...options, headers: hdrs });
+            const data = await res.json().catch(() => ({}));
+            return { res, data };
+        }
+
+        async saveThread(thread) {
+            if (!thread || !thread.id) return null;
+            try {
+                const { res, data } = await this.apiFetch('/api/threads', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        id: thread.id,
+                        title: thread.title || 'Research Thread',
+                        focusMode: thread.focusMode || 'web',
+                        messages: thread.steps || thread.messages || []
+                    })
+                });
+                return res.ok ? data.thread : null;
+            } catch (e) {
+                return null;
+            }
+        }
+
+        async deleteThread(threadId) {
+            try {
+                await this.apiFetch(`/api/threads/${encodeURIComponent(threadId)}`, { method: 'DELETE' });
+            } catch (e) {}
+        }
+
+        async saveNote(title, content, tags = [], id = null) {
+            const { res, data } = await this.apiFetch('/api/notes', {
+                method: 'POST',
+                body: JSON.stringify({ id, title, content, tags })
+            });
+            return { ok: res.ok, ...data };
+        }
+
+        async exportMyData() {
+            try {
+                const { res, data } = await this.apiFetch('/api/data/export');
+                if (!res.ok) {
+                    throw new Error(data.error || 'Could not export local data.');
+                }
+                const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `cortex-personal-export-${new Date().toISOString().slice(0, 10)}.json`;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                URL.revokeObjectURL(url);
+                if (typeof window.showToast === 'function') {
+                    window.showToast('Exported all your local data to JSON.', 'success');
+                }
+                return data;
+            } catch (err) {
+                if (typeof window.showToast === 'function') {
+                    window.showToast(err.message || 'Export failed (is cortex_server.py running?)', 'error');
+                }
+                return null;
+            }
+        }
+
+        async deleteAllMyData() {
+            const confirmed = typeof window.confirm === 'function'
+                ? window.confirm('Permanently delete ALL your local threads, notes, email summaries, settings, and vault index on this laptop?')
+                : true;
+            if (!confirmed) return null;
+            try {
+                const { res, data } = await this.apiFetch('/api/data/all', { method: 'DELETE' });
+                if (!res.ok) {
+                    throw new Error(data.error || 'Failed to delete local data.');
+                }
+                localStorage.removeItem('ambu_threads');
+                if (window.appState) {
+                    window.appState.threads = [];
+                    window.appState.activeThreadId = null;
+                }
+                if (typeof window.renderThreadHistory === 'function') window.renderThreadHistory();
+                if (typeof window.resetToNewSearch === 'function') window.resetToNewSearch();
+                if (typeof window.showToast === 'function') {
+                    window.showToast('All your mutable personal data has been deleted locally.', 'info');
+                }
+                return data;
+            } catch (err) {
+                if (typeof window.showToast === 'function') {
+                    window.showToast(err.message || 'Delete failed (is cortex_server.py running?)', 'error');
+                }
+                return null;
+            }
+        }
+
+        async loadInstalledModels() {
+            try {
+                const { res, data } = await this.apiFetch('/api/models');
+                if (res.ok && Array.isArray(data.models) && typeof window.fillLocalModelChoices === 'function') {
+                    window.fillLocalModelChoices(data.models, data.selected_model || '');
+                }
+                return data;
+            } catch (e) {
+                return { ok: false, models: [], error: 'Assistant backend unreachable.' };
+            }
+        }
+
+        async onSignedIn(user) {
+            await this.loadInstalledModels();
+            await this.checkOnboarding();
+            return user;
+        }
+
+        async checkOnboarding() {
+            try {
+                const { res, data } = await this.apiFetch('/api/onboarding/status');
+                if (res.ok && data.ok && data.onboarded === false) {
+                    const greetEl = document.getElementById('onboardingGreeting');
+                    const capEl = document.getElementById('onboardingCapabilities');
+                    const modal = document.getElementById('onboardingModal');
+                    if (greetEl && data.greeting) greetEl.textContent = data.greeting;
+                    if (capEl && Array.isArray(data.capabilities)) {
+                        capEl.innerHTML = data.capabilities.map((c) => `<li>${String(c)}</li>`).join('');
+                    }
+                    if (modal) modal.classList.add('active');
+                }
+            } catch (e) {}
+        }
+
+        closeOnboarding() {
+            const modal = document.getElementById('onboardingModal');
+            if (modal) modal.classList.remove('active');
+        }
+
+        async completeOnboarding() {
+            try {
+                await this.apiFetch('/api/onboarding/complete', { method: 'POST', body: '{}' });
+            } catch (e) {}
+            this.closeOnboarding();
+            if (typeof window.showToast === 'function') {
+                window.showToast('Onboarding completed!', 'success');
+            }
+        }
+
+        async connectGmailReadonly() {
+            const { res, data } = await this.apiFetch('/api/gmail/auth-url');
+            if (res.ok && data.auth_url) {
+                window.open(data.auth_url, '_blank', 'noopener');
+            } else if (typeof window.showToast === 'function') {
+                window.showToast(data.error || 'Configure GMAIL_CLIENT_ID in .env first.', 'info');
+            }
+        }
+
+        async testDiscordAlert() {
+            const { res, data } = await this.apiFetch('/api/alerts/test', { method: 'POST', body: '{}' });
+            if (typeof window.showToast === 'function') {
+                window.showToast(res.ok ? 'Discord test alert sent!' : (data.error || 'Discord webhook missing.'), res.ok ? 'success' : 'error');
+            }
+        }
+
+        async getActionLogs(limit = 50) {
+            const { res, data } = await this.apiFetch(`/api/logs?limit=${encodeURIComponent(limit)}`);
+            return res.ok ? (data.logs || []) : [];
+        }
+
+        async askActionLog(question) {
+            const { res, data } = await this.apiFetch('/api/logs/ask', {
+                method: 'POST',
+                body: JSON.stringify({ question })
+            });
+            return res.ok ? data : { ok: false, answer: data.error || 'Could not query action log.' };
+        }
+
+        async loadCostSummary() {
+            try {
+                const { res, data } = await this.apiFetch('/api/costs/summary');
+                const el = document.getElementById('openRouterBudgetSummaryText');
+                if (el && res.ok && data) {
+                    const mtd = Number(data.month_to_date_usd || 0).toFixed(2);
+                    const bud = Number(data.budget_usd || 10).toFixed(2);
+                    el.textContent = data.warning
+                        ? `⚠️ ${data.warning}`
+                        : (data.configured
+                            ? `OpenRouter MTD: $${mtd} / $${bud} budget (Public tasks only; Personal stays $0.00 local)`
+                            : `Local Ollama Mode ($0.00/mo) • OpenRouter budget cap: $${bud}`);
+                }
+                return data;
+            } catch (e) {
+                return null;
+            }
+        }
+    }
+
+    window.CortexPrivateAssistant = new CortexPrivateAssistantClient();
+})();

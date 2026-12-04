@@ -1,0 +1,742 @@
+"""Cortex Private Personal Assistant local HTTP server."""
+
+from __future__ import annotations
+
+import json
+import mimetypes
+import socketserver
+import threading
+import time
+from http.server import BaseHTTPRequestHandler
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, unquote, urlparse
+
+from private_assistant.action_log import answer_log_question, get_user_logs, log_action
+from private_assistant.advisor import (
+    AdvisorScheduler,
+    delete_holding,
+    fetch_public_news_cards,
+    generate_research_ideas,
+    list_advisor_suggestions,
+    list_holdings,
+    list_news_cards,
+    upsert_holding,
+)
+from private_assistant.auth import (
+    AuthError,
+    authorize_claims,
+    invite_user,
+    list_invites_and_users,
+    remove_user_and_access,
+    revoke_invite,
+    verify_firebase_id_token,
+)
+from private_assistant.config import REPO_ROOT, AppConfig, save_install_settings
+from private_assistant.cost_controls import fetch_openrouter_usage, route_model
+from private_assistant.db import (
+    _DB_LOCK,
+    delete_note,
+    delete_thread,
+    delete_user_data,
+    ensure_user,
+    export_user_data,
+    get_connection,
+    get_user_settings,
+    init_db,
+    list_emails,
+    list_notes,
+    list_threads,
+    update_user_settings,
+    upsert_note,
+    upsert_thread,
+    utc_now_iso,
+)
+from private_assistant.discord_alerts import send_discord_alert
+from private_assistant.gmail_service import (
+    GmailScheduler,
+    TokenCrypto,
+    build_auth_url as build_gmail_auth_url,
+    exchange_code as exchange_gmail_code,
+    set_gmail_schedule,
+    sync_user_gmail,
+)
+from private_assistant.guardrails import PerUserRateLimiter, format_error
+from private_assistant.health import collect_health, render_health_html
+from private_assistant.items import build_item_url, create_item, get_item, render_item_page
+from private_assistant.llm_queue import OllamaRequestQueue
+from private_assistant.network import is_client_ip_allowed, validate_bind_host
+from private_assistant.ollama_client import OllamaClient
+from private_assistant.scorecard import (
+    evaluate_due_calls,
+    get_scorecard_dashboard,
+    record_call,
+    render_scorecard_html,
+    send_monthly_scorecard_summary,
+)
+from private_assistant.vault_rag import get_vault_status, query_vault, reindex_vault, resolve_user_vault_dir
+
+
+class ServerContext:
+    """Shared runtime dependencies attached to the HTTPServer instance."""
+
+    def __init__(self, config: AppConfig | None = None, repo_root: Path | None = None, token_verifier=None):
+        self.config = config or AppConfig.from_env()
+        self.repo_root = (repo_root or REPO_ROOT).resolve()
+        self.conn = get_connection(self.config.db_path)
+        init_db(self.conn)
+        self.ollama = OllamaClient(
+            base_url=self.config.ollama_base_url,
+            default_model=self.config.ollama_default_model,
+        )
+        self.crypto = TokenCrypto(
+            key_str=self.config.token_encryption_key,
+            fallback_key_file=self.config.db_path.parent / ".fernet.key",
+        )
+        self.rate_limiter = PerUserRateLimiter(max_requests=120, window_seconds=60.0)
+        self.gmail_scheduler = GmailScheduler(self.conn, self.crypto, self.config, self.ollama)
+        self.advisor_scheduler = AdvisorScheduler(self.conn, self.config, self.ollama)
+        self.llm_queue = OllamaRequestQueue(self.ollama)
+        self.token_verifier = token_verifier
+        self.started_at_epoch = time.time()
+
+    def close(self) -> None:
+        self.llm_queue.stop()
+        self.gmail_scheduler.stop()
+        self.advisor_scheduler.stop()
+        self.conn.close()
+
+
+class CortexRequestHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, format: str, *args: Any) -> None:
+        return
+
+    @property
+    def ctx(self) -> ServerContext:
+        return self.server.ctx  # type: ignore[attr-defined]
+
+    def _reject_unless_tailscale_or_loopback(self) -> bool:
+        client_ip = (self.client_address[0] or "").strip()
+        if is_client_ip_allowed(client_ip, allow_lan=self.ctx.config.allow_lan):
+            return True
+        self._send_json(
+            403,
+            format_error(
+                "NETWORK_ORIGIN_BLOCKED",
+                f"Access denied from non-Tailscale IP `{client_ip}`.",
+                "Connect via Tailscale (`100.64.0.0/10`) or localhost (`127.0.0.1`). See docs/TAILSCALE.md.",
+            ),
+        )
+        return False
+
+    def _send_json(self, status: int, payload: dict[str, Any], download_filename: str | None = None) -> None:
+        body = json.dumps(payload, indent=2).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        if download_filename:
+            self.send_header("Content-Disposition", f'attachment; filename="{download_filename}"')
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_html(self, status: int, html: str) -> None:
+        body = html.encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _read_json_body(self) -> dict[str, Any]:
+        length = int(self.headers.get("Content-Length", "0") or "0")
+        if length <= 0:
+            return {}
+        raw = self.rfile.read(min(length, 10 * 1024 * 1024))
+        try:
+            data = json.loads(raw.decode("utf-8"))
+            return data if isinstance(data, dict) else {}
+        except Exception:
+            return {}
+
+    def _resolve_user(self) -> dict[str, Any] | None:
+        client_ip = (self.client_address[0] or "").strip()
+        auth_header = (self.headers.get("Authorization") or "").strip()
+        dev_user = (self.headers.get("X-Cortex-User") or "").strip()
+
+        if auth_header.startswith("Bearer "):
+            token_val = auth_header[7:].strip()
+            if self.ctx.config.firebase_project_id or self.ctx.token_verifier is not None:
+                claims = verify_firebase_id_token(
+                    token_val,
+                    self.ctx.config.firebase_project_id,
+                    verifier_fn=self.ctx.token_verifier,
+                )
+                return authorize_claims(self.ctx.conn, self.ctx.config, claims)
+            uid = dev_user or f"token_{abs(hash(token_val)) % 100000}"
+            return ensure_user(self.ctx.conn, uid, f"{uid}@local")
+
+        if client_ip in ("127.0.0.1", "::1") and not (self.ctx.config.firebase_project_id or self.ctx.token_verifier is not None):
+            uid = dev_user or "local-owner"
+            return ensure_user(self.ctx.conn, uid, self.ctx.config.admin_email or f"{uid}@local", is_admin=(uid == "local-owner"))
+        return None
+
+    def _require_user(self, bucket: str = "api") -> dict[str, Any] | None:
+        try:
+            user = self._resolve_user()
+        except AuthError as exc:
+            self._send_json(exc.status, format_error(exc.code, exc.error, exc.next_step))
+            return None
+        if not user:
+            self._send_json(401, format_error("AUTH_REQUIRED", "Sign-in required.", "Sign in with your invited Firebase account first."))
+            return None
+        allowed, rl_err = self.ctx.rate_limiter.check(user["user_id"], bucket=bucket)
+        if not allowed:
+            self._send_json(429, rl_err)
+            return None
+        return user
+
+    def _require_admin(self) -> dict[str, Any] | None:
+        user = self._require_user(bucket="admin")
+        if not user:
+            return None
+        if not user.get("is_admin"):
+            self._send_json(
+                403,
+                format_error(
+                    "ADMIN_REQUIRED",
+                    "Only the server admin can invite or remove users.",
+                    "Sign in as the ADMIN_EMAIL configured in .env.",
+                ),
+            )
+            return None
+        return user
+
+    def _serve_static(self, rel_path: str) -> None:
+        clean = (rel_path or "/").split("?", 1)[0].lstrip("/")
+        if not clean:
+            clean = "index.html"
+        elif clean == "help":
+            clean = "help.html"
+        target = (self.ctx.repo_root / clean).resolve()
+        if not str(target).startswith(str(self.ctx.repo_root)) or target.name.startswith(".env") or "data" == Path(clean).parts[0]:
+            self._send_json(403, {"ok": False, "error": "Forbidden path", "next_step": "Request a valid public frontend file."})
+            return
+        if not target.exists() or not target.is_file():
+            self._send_json(404, {"ok": False, "error": "Not found", "next_step": "Verify the URL path."})
+            return
+        mime, _ = mimetypes.guess_type(str(target))
+        content = target.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", mime or "application/octet-stream")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Content-Length", str(len(content)))
+        self.end_headers()
+        self.wfile.write(content)
+
+    def do_GET(self) -> None:
+        if not self._reject_unless_tailscale_or_loopback():
+            return
+        parsed = urlparse(self.path)
+        path = parsed.path
+
+        if path == "/health":
+            qs = parse_qs(parsed.query)
+            accept = (self.headers.get("Accept") or "").lower()
+            report = collect_health(self.ctx)
+            if "json" in (qs.get("format") or []) or "application/json" in accept:
+                self._send_json(200, report)
+            else:
+                self._send_html(200, render_health_html(report))
+            return
+
+        if path == "/scorecard":
+            user = None
+            try:
+                user = self._resolve_user()
+            except AuthError:
+                user = None
+            if not user:
+                self._send_html(401, "<html><body><h2>Sign-in required</h2><a href='/'>Home</a></body></html>")
+                return
+            dash = get_scorecard_dashboard(self.ctx.conn, user["user_id"])
+            self._send_html(200, render_scorecard_html(dash))
+            return
+
+        if path.startswith("/items/"):
+            item_id = path.split("/items/", 1)[1].strip("/")
+            user = None
+            try:
+                user = self._resolve_user()
+            except AuthError:
+                user = None
+            if not user:
+                self._send_html(
+                    401,
+                    "<html><body style='background:#090d16;color:#f8fafc;font-family:sans-serif;padding:32px'><h2>Sign-In Required</h2><p>Please sign in on your Cortex dashboard to view this private item.</p><a href='/' style='color:#38bdf8'>Open Cortex</a></body></html>",
+                )
+                return
+            item = get_item(self.ctx.conn, item_id, user["user_id"])
+            status_code, html_doc = render_item_page(item, item_id)
+            self._send_html(status_code, html_doc)
+            return
+
+        if not path.startswith("/api/"):
+            self._serve_static(path)
+            return
+
+        if path == "/api/models":
+            models_info = self.ctx.ollama.list_models()
+            self._send_json(200 if models_info.get("ok") else 503, models_info)
+            return
+
+        if path == "/api/admin/users":
+            admin = self._require_admin()
+            if not admin:
+                return
+            self._send_json(200, list_invites_and_users(self.ctx.conn))
+            return
+
+        user = self._require_user(bucket="api_get")
+        if not user:
+            return
+        uid = user["user_id"]
+
+        if path.startswith("/api/items/"):
+            item_id = path.split("/api/items/", 1)[1].strip("/")
+            item = get_item(self.ctx.conn, item_id, uid)
+            if item is None:
+                self._send_json(404, format_error("ITEM_NOT_FOUND", "Item Not Found", "Verify the item link ID or check your Action Log."))
+                return
+            self._send_json(200, {"ok": True, "item": item, "url": build_item_url(item_id, self.ctx.config.tailscale_base_url)})
+            return
+
+        if path.startswith("/api/assistant/queue-status/"):
+            job_id = path.split("/api/assistant/queue-status/", 1)[1].strip("/")
+            snap = self.ctx.llm_queue.get_status(job_id, user_id=uid)
+            if snap is None:
+                self._send_json(404, format_error("JOB_NOT_FOUND", "Queue job not found for your account.", "Submit a new request."))
+                return
+            self._send_json(200, snap)
+            return
+
+        if path == "/api/threads":
+            self._send_json(200, {"ok": True, "user_id": uid, "threads": list_threads(self.ctx.conn, uid)})
+            return
+        if path == "/api/notes":
+            self._send_json(200, {"ok": True, "user_id": uid, "notes": list_notes(self.ctx.conn, uid)})
+            return
+        if path == "/api/emails":
+            self._send_json(200, {"ok": True, "user_id": uid, "emails": list_emails(self.ctx.conn, uid)})
+            return
+        if path == "/api/gmail/auth-url":
+            res = build_gmail_auth_url(self.ctx.config, uid)
+            self._send_json(200 if res.get("ok") else 400, res)
+            return
+        if path == "/api/gmail/callback":
+            qs = parse_qs(parsed.query)
+            code = (qs.get("code") or [""])[0]
+            if not code:
+                self._send_json(400, format_error("MISSING_CODE", "Missing OAuth authorization code.", "Complete Google consent screen."))
+                return
+            res = exchange_gmail_code(self.ctx.conn, self.ctx.crypto, self.ctx.config, uid, code)
+            self._send_json(200 if res.get("ok") else 400, res)
+            return
+        if path == "/api/settings":
+            settings = get_user_settings(self.ctx.conn, uid)
+            if not settings.get("ollama_model"):
+                settings["ollama_model"] = self.ctx.config.ollama_default_model
+            self._send_json(200, {"ok": True, "settings": settings})
+            return
+        if path == "/api/data/export":
+            log_action(self.ctx.conn, uid, uid, "data_export", "success", "Exported all local user data JSON.")
+            bundle = export_user_data(self.ctx.conn, uid)
+            self._send_json(200, bundle, download_filename=f"cortex-export-{uid}.json")
+            return
+        if path == "/api/logs":
+            qs = parse_qs(parsed.query)
+            limit = int((qs.get("limit") or ["50"])[0] or 50)
+            action_filter = (qs.get("action") or [None])[0]
+            logs = get_user_logs(self.ctx.conn, uid, limit=limit, action_filter=action_filter)
+            self._send_json(200, {"ok": True, "user_id": uid, "logs": logs})
+            return
+        if path == "/api/onboarding/status":
+            name_or_email = user.get("display_name") or user.get("email") or uid
+            onboarded = bool(user.get("onboarded"))
+            self._send_json(
+                200,
+                {
+                    "ok": True,
+                    "onboarded": onboarded,
+                    "greeting": f"Welcome to Cortex Private Assistant, {name_or_email}!",
+                    "capabilities": [
+                        "Private local AI on your laptop via Ollama (personal data never touches the cloud).",
+                        "Read-only Gmail summaries & tags (job/career, bills, deliveries, promos, needs-reply) with local-only drafts.",
+                        "Short Discord phone alerts with stable /items/<id> deep links over Tailscale.",
+                        "Private Vault Q&A across local documents with exact document & page/section citations.",
+                        "Per-user isolated storage, SQLite Action Log, and immutable Prove-It Scorecard.",
+                    ],
+                    "steps": [
+                        {"id": "connect_gmail", "title": "1. Connect secondary Gmail (read-only)", "action_endpoint": "/api/gmail/auth-url"},
+                        {"id": "configure_alerts", "title": "2. Configure Discord webhook & alert tags", "action_endpoint": "/api/alerts/test"},
+                    ],
+                },
+            )
+            return
+        if path == "/api/vault/status":
+            vdir = resolve_user_vault_dir(self.ctx.conn, uid, self.ctx.config.vault_dir)
+            self._send_json(200, get_vault_status(self.ctx.conn, uid, vdir))
+            return
+        if path == "/api/costs/summary":
+            settings = get_user_settings(self.ctx.conn, uid)
+            budget = float(settings.get("openrouter_budget_usd") or self.ctx.config.openrouter_monthly_budget_usd)
+            usage = fetch_openrouter_usage(self.ctx.config.openrouter_api_key, budget_usd=budget)
+            usage["public_route_default"] = route_model("public", user_settings=settings, local_default=self.ctx.ollama.default_model)
+            usage["personal_route"] = route_model("personal", user_settings=settings, local_default=self.ctx.ollama.default_model)
+            self._send_json(200 if usage.get("ok") else 502, usage)
+            return
+        if path == "/api/holdings":
+            self._send_json(200, {"ok": True, "user_id": uid, "holdings": list_holdings(self.ctx.conn, uid)})
+            return
+        if path == "/api/advisor/news":
+            self._send_json(200, {"ok": True, "cards": list_news_cards(self.ctx.conn)})
+            return
+        if path == "/api/advisor/suggestions":
+            self._send_json(200, {"ok": True, "user_id": uid, "suggestions": list_advisor_suggestions(self.ctx.conn, uid)})
+            return
+        if path == "/api/scorecard":
+            self._send_json(200, get_scorecard_dashboard(self.ctx.conn, uid))
+            return
+
+        self._send_json(404, format_error("UNKNOWN_ROUTE", f"Unknown API endpoint: {path}", "Check the API route."))
+
+    def do_POST(self) -> None:
+        if not self._reject_unless_tailscale_or_loopback():
+            return
+        parsed = urlparse(self.path)
+        path = parsed.path
+        body = self._read_json_body()
+
+        if path == "/api/admin/invites":
+            admin = self._require_admin()
+            if not admin:
+                return
+            try:
+                res = invite_user(self.ctx.conn, admin["user_id"], str(body.get("email") or ""))
+                self._send_json(200, res)
+            except ValueError as exc:
+                self._send_json(400, format_error("INVALID_EMAIL", str(exc), "Provide a valid user email address."))
+            return
+
+        user = self._require_user(bucket="api_post")
+        if not user:
+            return
+        uid = user["user_id"]
+
+        if path == "/api/assistant/chat":
+            prompt = str(body.get("prompt") or "").strip()
+            if not prompt:
+                self._send_json(400, format_error("EMPTY_PROMPT", "Prompt cannot be empty.", "Enter a question or instruction."))
+                return
+            system_prompt = str(body.get("system_prompt") or "")
+            data_scope = str(body.get("data_scope") or "personal")
+            model = str(body.get("model") or get_user_settings(self.ctx.conn, uid).get("ollama_model") or self.ctx.config.ollama_default_model)
+            wait_sec = float(body.get("wait_seconds") if body.get("wait_seconds") is not None else 0.15)
+            snap = self.ctx.llm_queue.submit(uid, prompt, system_prompt=system_prompt, data_scope=data_scope, model=model, wait_seconds=wait_sec)
+            status = 200 if snap.get("status") == "completed" else (202 if snap.get("status") in ("queued", "running") else 503)
+            self._send_json(status, snap)
+            return
+
+        if path == "/api/items":
+            saved = create_item(
+                self.ctx.conn,
+                uid,
+                item_type=str(body.get("item_type") or "alert"),
+                title=str(body.get("title") or "Alert Item"),
+                summary=str(body.get("summary") or ""),
+                tag=str(body.get("tag") or ""),
+                source_url=str(body.get("source_url") or ""),
+                metadata=body.get("metadata") if isinstance(body.get("metadata"), dict) else {},
+                item_id=body.get("id"),
+            )
+            self._send_json(200, {"ok": True, "item": saved, "url": build_item_url(saved["id"], self.ctx.config.tailscale_base_url)})
+            return
+
+        if path == "/api/threads":
+            try:
+                saved = upsert_thread(
+                    self.ctx.conn,
+                    uid,
+                    title=str(body.get("title") or "Research Thread"),
+                    messages=body.get("messages") if isinstance(body.get("messages"), list) else [],
+                    thread_id=body.get("id"),
+                    focus_mode=str(body.get("focus_mode") or body.get("focusMode") or "web"),
+                )
+                self._send_json(200, {"ok": True, "thread": saved})
+            except PermissionError as exc:
+                self._send_json(403, format_error("FORBIDDEN_THREAD", str(exc), "Create your own thread ID."))
+            return
+
+        if path == "/api/notes":
+            try:
+                saved = upsert_note(
+                    self.ctx.conn,
+                    uid,
+                    title=str(body.get("title") or "Note"),
+                    content=str(body.get("content") or ""),
+                    tags=body.get("tags") if isinstance(body.get("tags"), list) else [],
+                    note_id=body.get("id"),
+                )
+                self._send_json(200, {"ok": True, "note": saved})
+            except PermissionError as exc:
+                self._send_json(403, format_error("FORBIDDEN_NOTE", str(exc), "Create your own note ID."))
+            return
+
+        if path == "/api/gmail/sync":
+            res = sync_user_gmail(self.ctx.conn, self.ctx.crypto, self.ctx.config, uid, self.ctx.ollama)
+            self._send_json(200 if res.get("ok") else 400, res)
+            return
+        if path == "/api/holdings":
+            try:
+                saved = upsert_holding(
+                    self.ctx.conn,
+                    uid,
+                    asset_type=str(body.get("asset_type") or ""),
+                    symbol_or_name=str(body.get("symbol_or_name") or ""),
+                    quantity=float(body.get("quantity") or 0.0),
+                    cost_basis=float(body.get("cost_basis") or 0.0),
+                    currency=str(body.get("currency") or "USD"),
+                    account_label=str(body.get("account_label") or ""),
+                    notes=str(body.get("notes") or ""),
+                    price_source=str(body.get("price_source") or "user_entered"),
+                    price_timestamp=body.get("price_timestamp"),
+                    holding_id=body.get("id"),
+                )
+                self._send_json(200, {"ok": True, "holding": saved})
+            except (ValueError, PermissionError) as exc:
+                self._send_json(400, format_error("HOLDING_INVALID", str(exc), "Provide valid asset_type, symbol_or_name, and price_source."))
+            return
+        if path == "/api/advisor/news":
+            res = fetch_public_news_cards(self.ctx.conn, topics=body.get("topics"))
+            self._send_json(200, res)
+            return
+        if path == "/api/advisor/run":
+            res = generate_research_ideas(self.ctx.conn, self.ctx.config, uid, self.ctx.ollama)
+            self._send_json(200 if res.get("ok") else 400, res)
+            return
+        if path == "/api/scorecard":
+            try:
+                entry = record_call(
+                    self.ctx.conn,
+                    uid,
+                    asset=str(body.get("asset") or ""),
+                    action=str(body.get("action") or ""),
+                    price_at_call=float(body.get("price_at_call") or 0.0),
+                    price_source=str(body.get("price_source") or ""),
+                    price_timestamp=str(body.get("price_timestamp") or ""),
+                    reasoning=str(body.get("reasoning") or ""),
+                    source_links=body.get("source_links") if isinstance(body.get("source_links"), list) else [],
+                    spy_price_at_call=body.get("spy_price_at_call"),
+                    position_size_usd=body.get("position_size_usd"),
+                    created_at=body.get("created_at"),
+                )
+                self._send_json(200, {"ok": True, "entry": entry})
+            except ValueError as exc:
+                self._send_json(400, format_error("SCORECARD_INVALID", str(exc), "Provide valid action, sourced price, timestamp, reasoning, and source links."))
+            return
+        if path == "/api/scorecard/evaluate":
+            self._send_json(200, evaluate_due_calls(self.ctx.conn, uid))
+            return
+        if path == "/api/scorecard/monthly-summary":
+            self._send_json(200, send_monthly_scorecard_summary(self.ctx.conn, self.ctx.config, uid))
+            return
+
+        if path == "/api/alerts/test":
+            settings = get_user_settings(self.ctx.conn, uid)
+            webhook = str(body.get("webhook_url") or settings.get("discord_webhook_url") or self.ctx.config.discord_webhook_url or "").strip()
+            test_item = create_item(
+                self.ctx.conn,
+                uid,
+                item_type="test_alert",
+                title="Cortex Discord Alert Test",
+                summary="Test notification verifying Tailscale deep links and tag filtering.",
+                tag="needs-reply",
+                source_url="",
+            )
+            res = send_discord_alert(
+                webhook_url=webhook,
+                item_id=test_item["id"],
+                title=test_item["title"],
+                summary=test_item["summary"],
+                tag=test_item["tag"],
+                base_url=self.ctx.config.tailscale_base_url,
+                sender="system@cortex.local",
+            )
+            log_action(
+                self.ctx.conn,
+                uid,
+                uid,
+                "discord_alert",
+                "sent" if res.get("sent") else "failed",
+                res.get("error") or f"Sent test alert -> /items/{test_item['id']}",
+            )
+            self._send_json(200 if res.get("ok") else 400, res)
+            return
+
+        if path == "/api/logs/ask":
+            q = str(body.get("question") or "")
+            self._send_json(200, answer_log_question(self.ctx.conn, uid, q))
+            return
+        if path == "/api/onboarding/complete":
+            with _DB_LOCK:
+                self.ctx.conn.execute("UPDATE users SET onboarded = 1 WHERE user_id = ?", (uid,))
+                self.ctx.conn.commit()
+            log_action(self.ctx.conn, uid, uid, "onboarding_complete", "success", "Completed first-run onboarding walkthrough.")
+            self._send_json(200, {"ok": True, "onboarded": True, "user_id": uid})
+            return
+        if path == "/api/vault/reindex":
+            vdir = Path(str(body.get("vault_dir"))).expanduser().resolve() if body.get("vault_dir") else resolve_user_vault_dir(self.ctx.conn, uid, self.ctx.config.vault_dir)
+            res = reindex_vault(self.ctx.conn, uid, vdir, ollama=self.ctx.ollama, embed_model=self.ctx.config.ollama_embed_model)
+            self._send_json(200, res)
+            return
+        if path == "/api/vault/query":
+            q = str(body.get("question") or "").strip()
+            if not q:
+                self._send_json(400, format_error("EMPTY_QUESTION", "Question cannot be empty.", "Enter a question about your vault documents."))
+                return
+            vdir = Path(str(body.get("vault_dir"))).expanduser().resolve() if body.get("vault_dir") else resolve_user_vault_dir(self.ctx.conn, uid, self.ctx.config.vault_dir)
+            res = query_vault(
+                self.ctx.conn,
+                uid,
+                q,
+                ollama=self.ctx.ollama,
+                vault_dir=vdir,
+                embed_model=self.ctx.config.ollama_embed_model,
+                allow_cloud_fallback=bool(body.get("allow_cloud_fallback", False)),
+            )
+            self._send_json(200 if res.get("ok") else 503, res)
+            return
+
+        self._send_json(404, format_error("UNKNOWN_ROUTE", f"Unknown API endpoint: {path}", "Check the API route."))
+
+    def do_PUT(self) -> None:
+        if not self._reject_unless_tailscale_or_loopback():
+            return
+        parsed = urlparse(self.path)
+        path = parsed.path
+        user = self._require_user(bucket="api_put")
+        if not user:
+            return
+        uid = user["user_id"]
+        body = self._read_json_body()
+
+        if path == "/api/settings":
+            updated = update_user_settings(self.ctx.conn, uid, body)
+            if body.get("ollama_model"):
+                save_install_settings(self.ctx.config.install_settings_path, {"ollama_model": str(body["ollama_model"]).strip()})
+                self.ctx.ollama.default_model = str(body["ollama_model"]).strip()
+            log_action(self.ctx.conn, uid, uid, "settings_update", "success", "Updated local assistant settings.", details=body)
+            self._send_json(200, {"ok": True, "settings": updated})
+            return
+
+        if path == "/api/gmail/schedule":
+            interval = int(body.get("gmail_interval_min") or 15)
+            self._send_json(200, set_gmail_schedule(self.ctx.conn, uid, interval))
+            return
+
+        self._send_json(404, format_error("UNKNOWN_ROUTE", f"Unknown API endpoint: {path}", "Check the API route."))
+
+    def do_DELETE(self) -> None:
+        if not self._reject_unless_tailscale_or_loopback():
+            return
+        parsed = urlparse(self.path)
+        path = parsed.path
+
+        if path.startswith("/api/admin/invites/"):
+            admin = self._require_admin()
+            if not admin:
+                return
+            email = unquote(path.split("/api/admin/invites/", 1)[1].strip("/"))
+            ok = revoke_invite(self.ctx.conn, email)
+            self._send_json(200 if ok else 404, {"ok": ok, "revoked": ok, "email": email})
+            return
+
+        if path.startswith("/api/admin/users/"):
+            admin = self._require_admin()
+            if not admin:
+                return
+            target_uid = unquote(path.split("/api/admin/users/", 1)[1].strip("/"))
+            res = remove_user_and_access(self.ctx.conn, target_uid)
+            self._send_json(200, res)
+            return
+
+        user = self._require_user(bucket="api_delete")
+        if not user:
+            return
+        uid = user["user_id"]
+
+        if path.startswith("/api/threads/"):
+            tid = path.split("/api/threads/", 1)[1]
+            ok = delete_thread(self.ctx.conn, uid, tid)
+            self._send_json(200 if ok else 404, {"ok": ok, "deleted": ok})
+            return
+        if path.startswith("/api/notes/"):
+            nid = path.split("/api/notes/", 1)[1]
+            ok = delete_note(self.ctx.conn, uid, nid)
+            self._send_json(200 if ok else 404, {"ok": ok, "deleted": ok})
+            return
+        if path.startswith("/api/holdings/"):
+            hid = path.split("/api/holdings/", 1)[1]
+            ok = delete_holding(self.ctx.conn, uid, hid)
+            self._send_json(200 if ok else 404, {"ok": ok, "deleted": ok})
+            return
+        if path == "/api/data/all":
+            self._send_json(200, delete_user_data(self.ctx.conn, uid))
+            return
+
+        self._send_json(404, format_error("UNKNOWN_ROUTE", f"Unknown API endpoint: {path}", "Check the API route."))
+
+
+class CortexHTTPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+    def __init__(self, server_address: tuple[str, int], ctx: ServerContext):
+        self.ctx = ctx
+        super().__init__(server_address, CortexRequestHandler)
+
+
+def start_server(host: str | None = None, port: int | None = None, config: AppConfig | None = None) -> tuple[CortexHTTPServer, ServerContext, threading.Thread]:
+    cfg = config or AppConfig.from_env()
+    bind_host = validate_bind_host(host or cfg.host, allow_unsafe_bind=cfg.allow_unsafe_bind)
+    bind_port = cfg.port if port is None else port
+    ctx = ServerContext(cfg)
+    srv = CortexHTTPServer((bind_host, bind_port), ctx)
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    return srv, ctx, t
+
+
+def main() -> None:
+    cfg = AppConfig.from_env()
+    srv, ctx, _thread = start_server(config=cfg)
+    ctx.gmail_scheduler.start(poll_seconds=60.0)
+    actual_host, actual_port = srv.server_address
+    print(f"[Cortex Private Assistant] Listening on http://{actual_host}:{actual_port}")
+    print(f"[Cortex Private Assistant] Local DB: {cfg.db_path}")
+    print(f"[Cortex Private Assistant] Local Ollama: {cfg.ollama_base_url} (default model: {cfg.ollama_default_model})")
+    try:
+        threading.Event().wait()
+    except KeyboardInterrupt:
+        print("\n[Cortex Private Assistant] Shutting down...")
+    finally:
+        srv.shutdown()
+        srv.server_close()
+        ctx.close()
+
+
+if __name__ == "__main__":
+    main()

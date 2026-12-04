@@ -49,7 +49,7 @@
     <!-- Font Awesome Icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <!-- Custom CSS -->
-    <link rel="stylesheet" href="styles.css?v=2026.12.02.03">
+    <link rel="stylesheet" href="styles.css?v=7.3.0">
 </head>
 
 <body>
@@ -567,17 +567,20 @@
                             <div style="display: flex; align-items: center; justify-content: space-between; background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.25); border-radius: 8px; padding: 9px 12px; margin-bottom: 10px;">
                                 <div>
                                     <div style="font-size: 0.82rem; font-weight: 600; color: #34d399;"><i class="fa-solid fa-circle-check"></i> <span id="firebaseUserEmail">Signed In</span></div>
-                                    <div style="font-size: 0.72rem; color: #94a3b8;" id="firebaseSyncMeta">Real-time Firestore sync active</div>
+                                    <div style="font-size: 0.72rem; color: #94a3b8;" id="firebaseSyncMeta">Firebase Auth Sign-In active • Data stored locally in SQLite</div>
                                 </div>
                                 <button type="button" class="btn-secondary" onclick="CortexFirebaseSync.syncAllNow()" style="font-size: 0.74rem; padding: 5px 10px;">
-                                    <i class="fa-solid fa-arrows-rotate text-cyan"></i> Sync All
+                                    <i class="fa-solid fa-arrows-rotate text-cyan"></i> Save Locally
                                 </button>
                             </div>
                             <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                                <button type="button" class="btn-secondary" onclick="CortexFirebaseSync.clearAllCloudThreads()" style="font-size: 0.74rem; padding: 6px 10px; color: #fca5a5;">
-                                    <i class="fa-solid fa-trash-can"></i> Wipe Cloud
+                                <button type="button" class="btn-secondary" id="btnExportMyData" onclick="window.CortexPrivateAssistant && CortexPrivateAssistant.exportMyData()" style="font-size: 0.74rem; padding: 6px 10px; color: #38bdf8;">
+                                    <i class="fa-solid fa-file-export"></i> Export My Data
                                 </button>
-                                <button type="button" class="btn-secondary" onclick="CortexFirebaseSync.signOut(true)" style="font-size: 0.74rem; padding: 6px 10px; color: #fbbf24;" title="Sign out and erase local threads, keys, and webhook from this device (ideal for shared/friend's phone)">
+                                <button type="button" class="btn-secondary" id="btnDeleteMyData" onclick="window.CortexPrivateAssistant && CortexPrivateAssistant.deleteAllMyData()" style="font-size: 0.74rem; padding: 6px 10px; color: #fca5a5;">
+                                    <i class="fa-solid fa-trash-can"></i> Delete All My Data
+                                </button>
+                                <button type="button" class="btn-secondary" onclick="CortexFirebaseSync.signOut(true)" style="font-size: 0.74rem; padding: 6px 10px; color: #fbbf24;" title="Sign out and erase cached browser state from this device">
                                     <i class="fa-solid fa-broom"></i> Sign Out &amp; Clean Device
                                 </button>
                                 <button type="button" class="btn-secondary" onclick="CortexFirebaseSync.signOut(false)" style="font-size: 0.74rem; padding: 6px 10px; margin-left: auto;">
@@ -734,12 +737,18 @@
                             A localhost connection only works on the computer running the server.
                             That server must allow this site's origin in its browser access settings, or the browser will block the call.
                         </div>
+                        <div id="openRouterBudgetSummaryText" style="font-size: 0.74rem; color: #38bdf8; margin-top: 6px;">Local Ollama Mode ($0.00/mo) • Personal data never uses OpenRouter</div>
                     </div>
                 </details>
 
-                <div class="modal-footer" style="margin-top: 24px;">
-                    <button type="button" class="btn-secondary" id="btnCancelSettings" onclick="closeSettingsModal()">Cancel</button>
-                    <button type="submit" class="btn-primary">Save Settings</button>
+                <div class="modal-footer" style="margin-top: 24px; display: flex; justify-content: space-between; align-items: center;">
+                    <a href="/help" target="_blank" rel="noopener" style="font-size: 0.8rem; color: #38bdf8; text-decoration: none;">
+                        <i class="fa-solid fa-circle-question"></i> Troubleshooting Help
+                    </a>
+                    <div style="display: flex; gap: 10px;">
+                        <button type="button" class="btn-secondary" id="btnCancelSettings" onclick="closeSettingsModal()">Cancel</button>
+                        <button type="submit" class="btn-primary">Save Settings</button>
+                    </div>
                 </div>
             </form>
         </div>
@@ -1008,10 +1017,16 @@
                 <button class="modal-close" id="btnCloseReleaseNotes" onclick="closeReleaseNotesModal()">&times;</button>
             </div>
             <div style="padding-top: 4px; font-size: 0.88rem; line-height: 1.6; color: #cbd5e1;">
+                <div style="background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.38); border-radius: 8px; padding: 12px 16px; margin-bottom: 14px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                        <strong style="color: #34d399; font-size: 0.95rem;">🛡️ Version 7.3.0 (Private Personal Assistant — Local Ollama, SQLite &amp; Tailscale)</strong>
+                        <span style="font-size: 0.72rem; color: #34d399; background: rgba(52, 211, 153, 0.15); padding: 2px 8px; border-radius: 12px; font-weight: 600;">LATEST</span>
+                    </div>
+                    <p style="margin: 0; font-size: 0.82rem; color: #cbd5e1;">Added the local Python Private Assistant backend (<code>cortex_server.py</code> + SQLite WAL), hard cloud-blocking for personal data (email, notes, threads, local Vault RAG, holdings), Firebase Auth-only sign-in (zero Firestore writes), strictly read-only <code>gmail.readonly</code> summarization, tag-filtered Discord alerts with <code>/items/&lt;id&gt;</code> deep links, Tailscale-only binding, multi-user invite isolation &amp; Ollama FIFO queue, redacted Action Log, Help &amp; Health dashboards, Cost Controls, Stage 2 Private Advisor Loop, and immutable Prove-It Scorecard.</p>
+                </div>
                 <div style="background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 8px; padding: 12px 16px; margin-bottom: 14px;">
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
                         <strong style="color: #38bdf8; font-size: 0.95rem;">🔐 Version 7.2.0 (Device-Key Gate &amp; Private Local AI Routing)</strong>
-                        <span style="font-size: 0.72rem; color: #34d399; background: rgba(52, 211, 153, 0.15); padding: 2px 8px; border-radius: 12px; font-weight: 600;">LATEST</span>
                     </div>
                     <p style="margin: 0; font-size: 0.82rem; color: #cbd5e1;">The Pro unlocked panel appears only after this browser has a saved API key. No provider key or cloud project ships with the public page. Private Local AI connects to a self-hosted local model server on <code>localhost:11434</code> or a <code>/v1</code> endpoint. Detect &amp; Test lists installed models and prefers <code>gpt-oss:20b</code> when it is present. Chat, watchdog briefs, and radar summaries use that local model. The cloud gateway is used only if you allow fallback. Localhost answers only on the computer running the server, and that server must allow this site's origin.</p>
                 </div>
@@ -1076,6 +1091,35 @@
         </div>
     </div>
 
+    <!-- MODAL: FIRST-RUN ONBOARDING -->
+    <div id="onboardingModal" class="modal-backdrop" onclick="if(event.target===this) window.CortexPrivateAssistant && CortexPrivateAssistant.closeOnboarding()">
+        <div class="modal-box" style="max-width: 560px;">
+            <div class="modal-header">
+                <h3><i class="fa-solid fa-wand-magic-sparkles text-cyan"></i> Welcome to Cortex Private Assistant</h3>
+                <button class="modal-close" onclick="window.CortexPrivateAssistant && CortexPrivateAssistant.closeOnboarding()">&times;</button>
+            </div>
+            <div style="padding: 8px 0;">
+                <p id="onboardingGreeting" style="color: #f8fafc; font-weight: 600; margin-bottom: 10px;">Welcome! Everything personal runs locally on your laptop.</p>
+                <ul id="onboardingCapabilities" style="margin: 0 0 14px 18px; color: #cbd5e1; font-size: 0.86rem; line-height: 1.55;">
+                    <li>Runs private emails, notes, threads, and Vault Q&amp;A locally on Ollama (never cloud).</li>
+                    <li>Reads secondary Gmail with <code>gmail.readonly</code> only; drafts stay local.</li>
+                    <li>Sends short Discord alerts with <code>/items/&lt;id&gt;</code> links over Tailscale.</li>
+                </ul>
+                <div style="background: rgba(56,189,248,0.08); border: 1px solid rgba(56,189,248,0.22); border-radius: 8px; padding: 12px; margin-bottom: 14px;">
+                    <div style="font-size: 0.84rem; font-weight: 600; color: #38bdf8; margin-bottom: 8px;">Quick Setup Steps</div>
+                    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                        <button type="button" class="btn-secondary" onclick="window.CortexPrivateAssistant && CortexPrivateAssistant.connectGmailReadonly()">1. Connect Gmail (Read-Only)</button>
+                        <button type="button" class="btn-secondary" onclick="window.CortexPrivateAssistant && CortexPrivateAssistant.testDiscordAlert()">2. Test Discord Alert</button>
+                        <a href="/help" target="_blank" class="btn-secondary" style="text-decoration: none; display: inline-flex; align-items: center;">Open Help Page</a>
+                    </div>
+                </div>
+                <div class="modal-footer" style="display: flex; justify-content: flex-end; gap: 10px;">
+                    <button type="button" class="btn-primary" onclick="window.CortexPrivateAssistant && CortexPrivateAssistant.completeOnboarding()">Finish Setup</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- STICKY MOBILE RESEARCH CTA -->
     <button type="button" class="sticky-mobile-cta" id="btnStickyMobileCta" onclick="focusSearchInput()" aria-label="Start Research">
         <i class="fa-solid fa-bolt text-cyan"></i> <span>Research</span>
@@ -1109,14 +1153,15 @@
     <script src="src/retrieval/retrieval_engine.js?v=2026.09.13.05"></script>
     <script src="src/core/agent_harness.js"></script>
     <script src="src/core/device_key.js?v=2026.12.02.03"></script>
-    <script src="src/core/local_ai_gateway.js?v=2026.12.02.03"></script>
+    <script src="src/core/local_ai_gateway.js?v=7.3.0"></script>
     <script src="src/retrieval/institutional_radar.js?v=2026.12.02.03"></script>
-    <script src="src/core/autonomous_bot.js?v=2026.12.02.03"></script>
+    <script src="src/core/autonomous_bot.js?v=7.3.0"></script>
     <script src="src/core/pwa_manager.js?v=2026.11.18.04"></script>
     <script src="src/core/firebase_config.js?v=2026.11.18.04"></script>
-    <script src="src/core/firebase_sync.js?v=2026.11.18.04"></script>
+    <script src="src/core/firebase_sync.js?v=7.3.0"></script>
+    <script src="src/core/private_assistant_client.js?v=7.3.0"></script>
     <!-- Application Script -->
-    <script src="app.js?v=2026.12.02.03"></script>
+    <script src="app.js?v=7.3.0"></script>
 </body>
 
 </html>

@@ -2007,7 +2007,7 @@ async function testDiscordWebhook() {
 
     try {
         const payload = {
-            content: "🔔 **Cortex Topic Tracker Alert**\nYour background topic tracking pipeline is active! Major news and breakthrough developments will ping here automatically.\n\n🔗 Dashboard: https://ai.ambulkar.com"
+            content: `🔔 **Cortex Topic Tracker Alert**\nYour background topic tracking pipeline is active!\n\n🔗 Health Check: ${window.location.origin}/health`
         };
 
         const res = await fetch(webhookUrl, {
@@ -2052,13 +2052,13 @@ async function dispatchResearchMemoToDiscord(query, htmlContent, threadId) {
                 }],
                 "potentialAction": [{
                     "@type": "OpenUri",
-                    "name": "View Live Thread",
-                    "targets": [{ "os": "default", "uri": `https://ai.ambulkar.com/?q=${encodedQ}` }]
+                    "name": "View Item Detail",
+                    "targets": [{ "os": "default", "uri": `${window.location.origin}/items/${encodeURIComponent(threadId || 'memo')}` }]
                 }]
             };
         } else {
             payload = {
-                content: `🔔 **Cortex Research Memo**\n**Query:** "${query}"\n\n**Executive Summary:**\n${cleanText}...\n\n🔗 **View Live Thread:** https://ai.ambulkar.com/?q=${encodedQ}`
+                content: `🔔 **Cortex Research Memo**\n**Query:** "${query}"\n\n**Executive Summary:**\n${cleanText}...\n\n🔗 **View Item:** ${window.location.origin}/items/${encodeURIComponent(threadId || 'memo')}`
             };
         }
 
@@ -9276,8 +9276,8 @@ async function testDiscordWebhook() {
                 }],
                 "potentialAction": [{
                     "@type": "OpenUri",
-                    "name": "Open Cortex",
-                    "targets": [{ "os": "default", "uri": "https://ai.ambulkar.com" }]
+                    "name": "Open Cortex Health",
+                    "targets": [{ "os": "default", "uri": `${window.location.origin}/health` }]
                 }]
             };
         } else {

@@ -862,8 +862,8 @@ ${safeSources.map((s, idx) => `${idx + 1}. [${s.title}](${s.url || '#'}) — *${
                     "potentialAction": [
                         {
                             "@type": "OpenUri",
-                            "name": "Open in Cortex",
-                            "targets": [{ "os": "default", "uri": `https://ai.ambulkar.com/?q=${encodeURIComponent(brief.query || brief.topicTitle)}` }]
+                            "name": "Open Item in Cortex",
+                            "targets": [{ "os": "default", "uri": `${window.location.origin}/items/${encodeURIComponent(brief.itemId || brief.contentHash || 'alert')}` }]
                         }
                     ]
                 };
@@ -875,6 +875,7 @@ ${safeSources.map((s, idx) => `${idx + 1}. [${s.title}](${s.url || '#'}) — *${
                         {
                             title: `Autonomous Executive Brief: ${brief.topicTitle}`,
                             description: brief.executiveThesis,
+                            url: `${window.location.origin}/items/${encodeURIComponent(brief.itemId || brief.contentHash || 'alert')}`,
                             color: 3719160,
                             fields: brief.pillars.map(p => ({
                                 name: p.title,
