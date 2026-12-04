@@ -6,7 +6,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-purple.svg)](LICENSE)
 [![Stack: Vanilla JS](https://img.shields.io/badge/Stack-HTML5%20%7C%20CSS3%20%7C%20ES6%2B-blue.svg)](https://developer.mozilla.org/)
 [![AI: Multi-Model Gateway](https://img.shields.io/badge/AI-Parallel%20Multi--Model%20Routing-cyan.svg)](#-features)
-[![Changelog](https://img.shields.io/badge/Changelog-Updated%20v7.0.0-emerald.svg)](RELEASE_NOTES.md)
+[![Changelog](https://img.shields.io/badge/Changelog-Updated%20v7.3.0-emerald.svg)](RELEASE_NOTES.md)
 
 Cortex is a state-of-the-art AI search engine, autonomous deep research workstation, installable Android/iOS PWA, and multi-format deliverable studio. It synthesizes real-time facts across **10 to 20+ verified web sources**, delivers an authoritative **4-Part Structured Answering Framework** (Direct Answer First ➔ Structured Concept Bullets ➔ Context Narrative ➔ Key Takeaway Card), compiles comprehensive executive whitepapers, generates downloadable presentation slide decks (`.pptx`) and Word documents (`.docx`), executes parallel multi-model reasoning across frontier LLMs (**Claude 3.7 Sonnet, Claude Sonnet 5, Gemini 3.7 Flash, GPT-4o, DeepSeek R1**) or `$0.00` local models, and operates **local-first by default** with optional opt-in **Google Firebase Auth & Firestore** cross-device sync.
 
@@ -128,10 +128,38 @@ flowchart TD
 
 ---
 
-## 🔒 Privacy & Data Storage Model
+## 🔒 Privacy & Data Storage Model (Private Assistant v7.3.0)
 
-- **Local-First by Default (Zero Cloud Storage for Guests)**: Without signing in, 100% of your search threads, saved library memos, and encrypted API keys remain strictly inside your browser's `localStorage`. Cortex uses zero tracking cookies and never sells or brokers user data.
-- **Opt-In Cross-Device Cloud Sync (Google Firebase)**: Only if you explicitly sign in under **Auth Vault → Cloud Sync** does Cortex store your account identifier (`uid`/email) and synced threads in Google Firebase Firestore (`users/{uid}/threads/{threadId}`), protected by per-user Firestore Security Rules and erasable anytime via **Wipe Cloud History**. See [privacy.html](privacy.html) and [terms.html](terms.html) (`v3.0`) for full details.
+- **100% Local Personal Data (SQLite + Local Ollama)**: Chat threads, notes, email summaries, local drafts, Vault documents, holdings, Action Logs, and the immutable Prove-It Scorecard live strictly on your laptop in SQLite (`data/cortex_private.db`) and run exclusively against local Ollama (`http://localhost:11434`, default `gpt-oss:20b`). Cloud fallback is hard-blocked in code for personal data.
+- **Firebase Auth-Only (Zero Firestore Content Writes)**: Google/Email Firebase sign-in is used **strictly for authentication & ID tokens** across Tailscale multi-user sessions. Zero personal content ever leaves to Firestore.
+- **Public-Only Optional OpenRouter**: OpenRouter is OFF by default and permitted strictly for non-personal public queries/news under configurable monthly budget alerts.
+- **Privacy Controls**: Per-user **Export My Data** (JSON) and **Delete All My Data** endpoints (`/api/data/export`, `/api/data/all`).
+
+---
+
+## 🛡️ Private Personal Assistant Mode (`cortex_server.py`)
+
+Run Cortex as a private Tailscale-accessible assistant hosted on your Windows laptop:
+
+```powershell
+# 1. Configure local environment
+copy .env.example .env
+# Edit .env with your Tailscale IP (CORTEX_HOST), Firebase Project ID, ADMIN_EMAIL,
+# Fernet TOKEN_ENCRYPTION_KEY, secondary Gmail OAuth keys (gmail.readonly), and DISCORD_WEBHOOK_URL.
+
+# 2. Ensure Ollama is running locally with gpt-oss:20b (or any model from `ollama list`)
+ollama serve
+
+# 3. Start the Private Personal Assistant server
+python cortex_server.py
+```
+
+Key capabilities & routes:
+- `/health` & `/health?format=json`: Live server, Tailscale bind safety, SQLite, Ollama, Gmail, Vault, and queue health.
+- `/help`: Troubleshooting guide for Ollama, Windows AC sleep/lid settings, Tailscale, Gmail OAuth, and Discord alerts.
+- `/items/<id>`: Stable Discord alert deep links (+ clear 404 page for missing items).
+- `/scorecard`: Immutable append-only Prove-It Scorecard comparing calls at 30/90/180 days vs `SPY` and vs no action.
+- Guides: [Tailscale & Always-On Windows Laptop Setup](docs/TAILSCALE.md) • [Optional Encrypted Vault Backup (Cryptomator)](docs/BACKUP.md).
 
 ---
 

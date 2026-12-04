@@ -2,9 +2,9 @@
 
 - **Branch**: `feature/private-assistant`
 - **Base Commit**: `ec58c63` (`main`)
-- **Last Commit**: `18488d6` (Req 15) -> committing `req 16`
-- **Draft PR URL**: `https://github.com/Hitesh-15/Cortex-AI-search/pull/new/feature/private-assistant` (open draft PR via browser since `gh` CLI is not installed)
-- **What's Next**: Final `v7.3.0` version bump, `RELEASE_NOTES.md`, `README.md`, E2E dogfood tests, and full `scratch/` regression verification
+- **Last Commit**: `366ee39` (Req 16) -> committing `v7.3.0` release & verification summary
+- **Draft PR URL**: `https://github.com/Hitesh-15/Cortex-AI-search/pull/new/feature/private-assistant` (open PR from this link; `gh` CLI is not installed on this machine)
+- **What's Next**: User manual configuration (populate `.env`, install Tailscale, set Windows AC power/lid settings, authorize secondary Gmail OAuth) & merge PR after review
 - **Environment Notes / Blockers**:
   - Python 3.14.6 (`sqlite3`, `cryptography`, `google-auth`, `requests`, `selenium` installed).
   - Ollama is running at `http://localhost:11434` with `gpt-oss:20b` available.
@@ -30,4 +30,13 @@
 | 13 | Req 12 | Always-on host docs & `/health` dashboard | DONE | `python -m unittest tests/test_req12_health.py -v` (2/2 OK) | `e8690f5` |
 | 14 | Req 13 | Cost controls & public-only OpenRouter routing | DONE | `python -m unittest tests/test_req13_cost_controls.py -v` (2/2 OK); `python scratch/check_js.py` (0 errors) | `4575e34` |
 | 15 | Req 15 | Private advisor loop (Stage 2 foundation) | DONE | `python -m unittest tests/test_req15_advisor_loop.py -v` (3/3 OK) | `18488d6` |
-| 16 | Req 16 | Prove-it scorecard (immutable ledger & 30/90/180d benchmarks) | DONE | `python -m unittest tests/test_req16_scorecard.py -v` (2/2 OK) | pending |
+| 16 | Req 16 | Prove-it scorecard (immutable ledger & 30/90/180d benchmarks) | DONE | `python -m unittest tests/test_req16_scorecard.py -v` (2/2 OK) | `366ee39` |
+
+## Final Full-Suite Verification (`v7.3.0`)
+- `python -m unittest discover -s tests -p "test_*.py" -v` — **44/44 PASSED** in 40.658s (includes `tests/test_dogfood_e2e.py` + live Ollama `gpt-oss:20b` check)
+- `python scratch/check_js.py` — **PASS** (0 browser syntax/runtime errors)
+- `python scratch/test_modular_runtime.py` — **PASS** (all 8 tools + compute sandbox verified)
+- `python scratch/test_all_in_one_features.py` — **PASS** (slash commands, code sandbox, SVG charts 100%)
+- `python scratch/test_diverse_queries.py` — **PASS**
+- `python scratch/reproduce_issue.py` — **PASS**
+- `python scratch/test_every_feature.py` — **PASS** (58/58 UI checks passed, 0 console errors)

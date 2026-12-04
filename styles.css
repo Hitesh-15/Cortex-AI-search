@@ -4294,6 +4294,11 @@ option:active {
     -webkit-backdrop-filter: blur(24px) saturate(190%);
 }
 
+.main-content:has(.slash-commands-popup.active),
+.main-content:has(#atMentionMenu:not([style*="display: none"])) {
+    z-index: 70;
+}
+
 .bottom-search-wrapper:has(.slash-commands-popup.active),
 .bottom-search-wrapper:has(#atMentionMenu:not([style*="display: none"])) {
     z-index: 65 !important;

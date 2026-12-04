@@ -49,7 +49,7 @@
     <!-- Font Awesome Icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <!-- Custom CSS -->
-    <link rel="stylesheet" href="styles.css?v=2026.12.02.03">
+    <link rel="stylesheet" href="styles.css?v=7.3.0">
 </head>
 
 <body>
@@ -1017,10 +1017,16 @@
                 <button class="modal-close" id="btnCloseReleaseNotes" onclick="closeReleaseNotesModal()">&times;</button>
             </div>
             <div style="padding-top: 4px; font-size: 0.88rem; line-height: 1.6; color: #cbd5e1;">
+                <div style="background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.38); border-radius: 8px; padding: 12px 16px; margin-bottom: 14px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                        <strong style="color: #34d399; font-size: 0.95rem;">🛡️ Version 7.3.0 (Private Personal Assistant — Local Ollama, SQLite &amp; Tailscale)</strong>
+                        <span style="font-size: 0.72rem; color: #34d399; background: rgba(52, 211, 153, 0.15); padding: 2px 8px; border-radius: 12px; font-weight: 600;">LATEST</span>
+                    </div>
+                    <p style="margin: 0; font-size: 0.82rem; color: #cbd5e1;">Added the local Python Private Assistant backend (<code>cortex_server.py</code> + SQLite WAL), hard cloud-blocking for personal data (email, notes, threads, local Vault RAG, holdings), Firebase Auth-only sign-in (zero Firestore writes), strictly read-only <code>gmail.readonly</code> summarization, tag-filtered Discord alerts with <code>/items/&lt;id&gt;</code> deep links, Tailscale-only binding, multi-user invite isolation &amp; Ollama FIFO queue, redacted Action Log, Help &amp; Health dashboards, Cost Controls, Stage 2 Private Advisor Loop, and immutable Prove-It Scorecard.</p>
+                </div>
                 <div style="background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 8px; padding: 12px 16px; margin-bottom: 14px;">
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
                         <strong style="color: #38bdf8; font-size: 0.95rem;">🔐 Version 7.2.0 (Device-Key Gate &amp; Private Local AI Routing)</strong>
-                        <span style="font-size: 0.72rem; color: #34d399; background: rgba(52, 211, 153, 0.15); padding: 2px 8px; border-radius: 12px; font-weight: 600;">LATEST</span>
                     </div>
                     <p style="margin: 0; font-size: 0.82rem; color: #cbd5e1;">The Pro unlocked panel appears only after this browser has a saved API key. No provider key or cloud project ships with the public page. Private Local AI connects to a self-hosted local model server on <code>localhost:11434</code> or a <code>/v1</code> endpoint. Detect &amp; Test lists installed models and prefers <code>gpt-oss:20b</code> when it is present. Chat, watchdog briefs, and radar summaries use that local model. The cloud gateway is used only if you allow fallback. Localhost answers only on the computer running the server, and that server must allow this site's origin.</p>
                 </div>
@@ -1147,15 +1153,15 @@
     <script src="src/retrieval/retrieval_engine.js?v=2026.09.13.05"></script>
     <script src="src/core/agent_harness.js"></script>
     <script src="src/core/device_key.js?v=2026.12.02.03"></script>
-    <script src="src/core/local_ai_gateway.js?v=2026.12.02.03"></script>
+    <script src="src/core/local_ai_gateway.js?v=7.3.0"></script>
     <script src="src/retrieval/institutional_radar.js?v=2026.12.02.03"></script>
-    <script src="src/core/autonomous_bot.js?v=2026.12.02.03"></script>
+    <script src="src/core/autonomous_bot.js?v=7.3.0"></script>
     <script src="src/core/pwa_manager.js?v=2026.11.18.04"></script>
     <script src="src/core/firebase_config.js?v=2026.11.18.04"></script>
     <script src="src/core/firebase_sync.js?v=7.3.0"></script>
     <script src="src/core/private_assistant_client.js?v=7.3.0"></script>
     <!-- Application Script -->
-    <script src="app.js?v=2026.12.02.03"></script>
+    <script src="app.js?v=7.3.0"></script>
 </body>
 
 </html>

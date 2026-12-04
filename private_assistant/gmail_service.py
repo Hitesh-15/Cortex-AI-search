@@ -82,8 +82,8 @@ def validate_readonly_scopes(scope_str: str) -> list[str]:
             raise GmailScopeViolationError(
                 f"Blocked non-readonly Gmail scope `{sc}`. Only `{GMAIL_READONLY_SCOPE}` is permitted."
             )
-        if sc == "https://mail.google.com/":
-            raise GmailScopeViolationError("Blocked full-access mail.google.com scope.")
+        if "mail.google.com" in sc.lower():
+            raise GmailScopeViolationError("Blocked full-access mail scope.")
     return scopes
 
 
