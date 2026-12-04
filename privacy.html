@@ -37,7 +37,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-    <link rel="stylesheet" href="styles.css?v=2026.09.13.02">
+    <link rel="stylesheet" href="styles.css?v=7.3.0">
 </head>
 
 <body class="legal-page-body">
@@ -67,43 +67,46 @@
                 <i class="fa-solid fa-shield-halved text-cyan"></i> GDPR & CCPA Regulatory Standard
             </div>
             <h1 class="legal-title">Privacy Policy</h1>
-            <p class="legal-subtitle">Effective Date: November 18, 2026 • Version 3.0</p>
+            <p class="legal-subtitle">Effective Date: December 4, 2026 • Version 4.0</p>
 
             <section class="legal-section">
-                <h2>1. Core Principles: Local-First & Zero Data Monetization</h2>
-                <p>Cortex is engineered around the principle of data minimization and zero unsolicited telemetry. We do not sell, rent, monetize, or broker personal information to third parties or advertising networks. By default, all research sessions, query history, and saved workspaces remain strictly within your browser's client-side storage (LocalStorage). Remote storage is strictly opt-in: data only leaves your device if you explicitly sign in to optional Cross-Device Cloud Sync (Google Firebase Auth & Firestore) or configure remote webhook alerts.</p>
+                <h2>1. Core Principles: Non-Commercial, Hardware-Local &amp; Zero Cloud Leakage</h2>
+                <p>Cortex is a personal, non-commercial, self-hosted private intelligence assistant built on the principle of strict data minimization and zero telemetry. We do not sell, rent, monetize, or broker personal data. All personal records—including chat threads, notes, email summaries, local Vault document indexes, holdings, action logs, and scorecard entries—are stored exclusively inside your own host laptop's local SQLite database and browser storage. Cloud AI services are hard-blocked in code from receiving any personal data.</p>
             </section>
 
             <section class="legal-section">
-                <h2>2. Client-Side Vault & Cryptographic Security</h2>
-                <p>Any API credentials (e.g., OpenRouter, OpenAI, Anthropic, or custom endpoint keys) supplied in the Cortex Settings modal are stored locally using client-side cryptographic primitives (PBKDF2 key derivation and AES-GCM encryption). Decryption keys are never transmitted to our servers. When requests are executed, calls route directly between your client browser and the designated frontier AI model provider.</p>
-            </section>
-
-            <section class="legal-section">
-                <h2>3. Information We Do Not Collect</h2>
+                <h2>2. Local Encryption, Local Ollama &amp; Firebase Auth-Only Sign-In</h2>
                 <ul>
-                    <li><strong>No Personal Identity Profiling:</strong> We do not require registration, personal names, phone numbers, or social identifiers to conduct market intelligence queries.</li>
-                    <li><strong>No Cross-Site Tracking:</strong> We do not deploy cross-site tracking pixels, persistent third-party advertising cookies, or browser fingerprinting scripts.</li>
-                    <li><strong>Opt-In Cloud Sync Isolation (Google Firebase):</strong> If you choose to sign in to Cross-Device Cloud Sync, your Firebase account identifier (<code>uid</code> / email) and saved research threads are stored solely under your private path (<code>users/{uid}/threads</code>) protected by Firebase Security Rules, with optional client-side AES-256-GCM encryption and 1-click full deletion via <em>Wipe Cloud History</em>.</li>
+                    <li><strong>100% Local Personal AI (Ollama):</strong> Emails, notes, threads, Vault documents, and holdings run exclusively against local Ollama (<code>localhost:11434</code>) on your laptop. Any optional OpenRouter usage applies solely to public, non-personal web or market queries.</li>
+                    <li><strong>Firebase Auth-Only (Zero Firestore Storage):</strong> Google Firebase is used strictly for identity sign-in and ID token verification across your devices (e.g., over private Tailscale). No threads, notes, keys, or personal data are written to Firestore or any remote cloud database.</li>
+                    <li><strong>Encrypted Local Credentials:</strong> Gmail OAuth tokens are encrypted locally at rest using symmetric authenticated encryption (<code>Fernet</code> via <code>TOKEN_ENCRYPTION_KEY</code> in <code>.env</code>), and optional client keys stay encrypted inside browser storage.</li>
                 </ul>
             </section>
 
             <section class="legal-section">
-                <h2>4. Cookies and Local Storage</h2>
-                <p>We utilize standard web storage technologies solely for technical functionality and persistent user preferences:</p>
+                <h2>3. Google Gmail API &amp; Limited Use Policy (<code>gmail.readonly</code>)</h2>
+                <p>When you explicitly authorize an inbox under Read-Only Gmail Tracking:</p>
                 <ul>
-                    <li><strong>Strictly Necessary Storage:</strong> Maintains UI themes, active research desks, and client cryptographic vault state.</li>
-                    <li><strong>Functional Telemetry (Optional):</strong> Client-side session metrics (e.g., queries conducted) stored locally to prevent rate abuse, respecting your browser's <code>Do-Not-Track</code> (DNT) header.</li>
+                    <li><strong>Read-Only Scope Only:</strong> Cortex requests solely the <code>https://www.googleapis.com/auth/gmail.readonly</code> scope. It never sends, deletes, archives, labels, or modifies email messages. Draft replies stay strictly local on your device.</li>
+                    <li><strong>Local-Only Processing:</strong> Fetched messages are summarized and tagged locally by Ollama on your laptop. Email bodies are never sent to external LLM providers, never stored in unredacted action logs, and never included in Discord webhook phone alerts (which contain only sender, subject, one-line summary, tag, and a local Tailscale <code>/items/&lt;id&gt;</code> link).</li>
+                    <li><strong>Google Limited Use Compliance:</strong> Cortex's use and transfer of information received from Google APIs strictly adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener noreferrer" style="color: #38bdf8;">Google API Services User Data Policy</a>, including the Limited Use requirements.</li>
                 </ul>
             </section>
 
             <section class="legal-section">
-                <h2>5. User Rights Under GDPR and CCPA</h2>
-                <p>Under international privacy frameworks including the General Data Protection Regulation (GDPR) and the California Consumer Privacy Act (CCPA), you retain full rights over your data:</p>
+                <h2>4. Information We Do Not Collect &amp; Storage</h2>
                 <ul>
-                    <li><strong>Right to Eradication (Right to be Forgotten):</strong> You can wipe 100% of your search history, saved memos, and stored keys at any time via the 1-click "Clear Workspace Search History" button.</li>
-                    <li><strong>Right to Data Portability:</strong> Export all threads, research memos, and settings to a standard structured JSON file via the Research Library modal.</li>
-                    <li><strong>Right to Non-Discrimination:</strong> Cortex provides identical core research features regardless of privacy choices.</li>
+                    <li><strong>No Tracking or Ad Cookies:</strong> Cortex deploys zero third-party analytics pixels, ad cookies, or behavioral tracking scripts, using only strictly necessary local storage for UI state and authentication session tokens.</li>
+                    <li><strong>Per-User Multi-User Isolation:</strong> When shared privately with invited family or friends over Tailscale, each Firebase Auth user's threads, notes, Gmail tokens, alert settings, Vault index, holdings, and logs are strictly isolated by <code>user_id</code>.</li>
+                </ul>
+            </section>
+
+            <section class="legal-section">
+                <h2>5. Your Data Controls (Export &amp; Erasure)</h2>
+                <p>Under international privacy frameworks including GDPR and CCPA, you hold complete local control over your records:</p>
+                <ul>
+                    <li><strong>Delete All My Data:</strong> Permanently erase all of your mutable local records (threads, notes, email summaries, OAuth tokens, vault index, holdings, settings, and logs) anytime via <strong>Export / Delete All My Data</strong> or <code>DELETE /api/data/all</code>.</li>
+                    <li><strong>Full Data Portability:</strong> Export a structured JSON bundle of all your local data via <strong>Export My Data</strong> (<code>GET /api/data/export</code>) or the Research Library modal.</li>
                 </ul>
             </section>
 
