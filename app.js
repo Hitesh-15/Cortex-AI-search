@@ -59,24 +59,24 @@ const FALLBACK_DESK_SUGGESTIONS = {
    ========================================================================== */
 class CortexTemporalIntelligenceEngine {
     constructor() {
-        this.cacheKey = "cortex_master_telemetry_v3";
+        this.cacheKey = "cortex_master_telemetry_v4";
         this.maxCacheAgeMs = 15 * 60 * 1000; // Strict 15-minute TTL anchored to live clock
         this.lastFeedSyncMs = Date.now();
         this.lastFeedSyncUtc = new Date().toISOString();
         this.lastFeedSource = "boot-anchor";
         
-        // 2026 Verified Market Telemetry & Commodity Anchors
+        // Live market telemetry slots (populated strictly from live feeds; never fabricated)
         this.state = {
             lastUpdated: new Date().toISOString(),
             marketData: {
-                gold: { val: "$4,353.18/oz", raw: 4353.18, change: "+0.65%", isUp: true, label: "Gold Spot (XAU/USD)" },
-                silver: { val: "$64.80/oz", raw: 64.80, change: "+1.25%", isUp: true, label: "Silver Spot (XAG/USD)" },
-                copper: { val: "$5.42/lb", raw: 5.42, change: "+0.45%", isUp: true, label: "Copper Futures" },
-                oil: { val: "$91.40/bbl", raw: 91.40, change: "+0.80%", isUp: true, label: "Brent Crude" },
-                sp500: { val: "7,688.50", raw: 7688.50, change: "+0.54%", isUp: true, label: "S&P 500 Index" },
-                nasdaq: { val: "26,317.40", raw: 26317.40, change: "+0.88%", isUp: true, label: "NASDAQ Composite" },
-                us10y: { val: "4.71%", raw: 4.71, change: "+3 bps", isUp: true, label: "US 10-Year Yield" },
-                vix: { val: "16.20", raw: 16.20, change: "-1.40%", isUp: false, label: "CBOE VIX Volatility" }
+                gold: { val: "—", raw: null, change: "", isUp: null, live: false, label: "Gold Spot (XAU/USD)" },
+                silver: { val: "—", raw: null, change: "", isUp: null, live: false, label: "Silver Spot (XAG/USD)" },
+                copper: { val: "—", raw: null, change: "", isUp: null, live: false, label: "Copper Futures" },
+                oil: { val: "—", raw: null, change: "", isUp: null, live: false, label: "Brent Crude" },
+                sp500: { val: "—", raw: null, change: "", isUp: null, live: false, label: "S&P 500 Index" },
+                nasdaq: { val: "—", raw: null, change: "", isUp: null, live: false, label: "NASDAQ Composite" },
+                us10y: { val: "—", raw: null, change: "", isUp: null, live: false, label: "US 10-Year Yield" },
+                vix: { val: "—", raw: null, change: "", isUp: null, live: false, label: "CBOE VIX Volatility" }
             }
         };
 
@@ -201,9 +201,10 @@ class CortexTemporalIntelligenceEngine {
             this.state.marketData[key] = {
                 ...this.state.marketData[key],
                 val: val || this.state.marketData[key].val,
-                change: change || this.state.marketData[key].change,
+                change: change != null ? change : this.state.marketData[key].change,
                 isUp: (typeof isUp === 'boolean') ? isUp : this.state.marketData[key].isUp,
-                raw: raw || this.state.marketData[key].raw
+                raw: (raw != null) ? raw : this.state.marketData[key].raw,
+                live: Boolean(val && val !== "—")
             };
             this.persistState();
             this.broadcastToUI();
@@ -212,17 +213,18 @@ class CortexTemporalIntelligenceEngine {
 
     getSystemPromptContext() {
         const now = new Date();
-        const gold = this.getAsset('gold');
-        const silver = this.getAsset('silver');
-        const oil = this.getAsset('oil');
-        const sp500 = this.getAsset('sp500');
-        const nasdaq = this.getAsset('nasdaq');
-        const us10y = this.getAsset('us10y');
         const currentTime = this.getCurrentTime();
         const timePeriod = this.getTimePeriod();
         const utcIso = this.getExactUtcIso();
         const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
         const epochMs = now.getTime();
+        const liveAnchors = ['gold', 'silver', 'oil', 'sp500', 'nasdaq', 'us10y']
+            .map((k) => this.getAsset(k))
+            .filter((a) => a && a.live && a.val && a.val !== "—")
+            .map((a) => `  * ${a.label}: ${a.val}${a.change ? ` (${a.change})` : ''}`);
+        const anchorSection = liveAnchors.length
+            ? `\n- Verified Live Market Anchors:\n${liveAnchors.join('\n')}`
+            : '';
 
         return `CRITICAL SYSTEM TIMESTAMP & REAL-TIME TEMPORAL ANCHOR:
 - Real-Time UTC Timestamp: ${utcIso} (Epoch: ${epochMs}ms)
@@ -237,14 +239,7 @@ class CortexTemporalIntelligenceEngine {
   * CLEAN CITATIONS & NO FAKE PDF LINKS: Strip raw file markers like "[pdf]", "[PDF]", "(pdf)", or trailing "..." from titles. Ground factual claims only with clean source numbers like <span class="citation-ref">[1]</span>. NEVER hallucinate broken or inaccessible direct PDF links.
   * DO NOT start answers with conversational greetings (e.g. NEVER say "Good morning", "Hello", etc.).
   * DO NOT prepend redundant date headers UNLESS the user explicitly asked for today's date or a daily briefing.
-  * Start IMMEDIATELY with the substantive, direct answer answering the user's specific prompt.
-- Verified Market Anchors (Cross-Component Synchronized):
-  * Gold Spot (XAU/USD): ${gold.val} (${gold.change})
-  * Silver Spot (XAG/USD): ${silver.val} (${silver.change})
-  * Brent Crude Oil: ${oil.val} (${oil.change})
-  * S&P 500 Index: ${sp500.val} (${sp500.change})
-  * NASDAQ Composite: ${nasdaq.val} (${nasdaq.change})
-  * US 10-Year Treasury Yield: ${us10y.val} (${us10y.change})`;
+  * Start IMMEDIATELY with the substantive, direct answer answering the user's specific prompt.${anchorSection}`;
     }
 
     broadcastToUI() {
@@ -254,9 +249,14 @@ class CortexTemporalIntelligenceEngine {
             if (pill) {
                 const valSpan = pill.querySelector('.ticker-val');
                 if (valSpan) {
-                    const arrowIcon = data.isUp ? '<i class="fa-solid fa-arrow-trend-up"></i>' : '<i class="fa-solid fa-arrow-trend-down"></i>';
-                    valSpan.className = `ticker-val ${data.isUp ? 'up' : 'down'}`;
-                    valSpan.innerHTML = `${data.val} ${arrowIcon} ${data.change}`;
+                    if (!data.live || !data.val || data.val === "—") {
+                        valSpan.className = 'ticker-val';
+                        valSpan.textContent = '—';
+                    } else {
+                        const arrowIcon = data.isUp ? '<i class="fa-solid fa-arrow-trend-up"></i>' : '<i class="fa-solid fa-arrow-trend-down"></i>';
+                        valSpan.className = `ticker-val ${data.isUp ? 'up' : 'down'}`;
+                        valSpan.innerHTML = `${data.val} ${arrowIcon} ${data.change}`;
+                    }
                 }
             }
         });
@@ -274,10 +274,10 @@ var appState = {
     activeEffortLevel: localStorage.getItem("ambu_effort_level") || "auto",
     dynamicSuggestions: (() => {
         try {
-            const raw = JSON.parse(localStorage.getItem("cortex_live_trends_v12") || "null");
+            const raw = JSON.parse(localStorage.getItem("cortex_live_trends_v13") || "null");
             if (raw && raw.savedAt && raw.desks) {
                 if ((Date.now() - raw.savedAt) <= 15 * 60 * 1000) return raw.desks;
-                localStorage.removeItem("cortex_live_trends_v12");
+                localStorage.removeItem("cortex_live_trends_v13");
                 return null;
             }
         } catch (e) {}
@@ -1350,6 +1350,46 @@ function renderSuggestedCards(mode) {
 }
 window.renderSuggestedCards = renderSuggestedCards;
 
+const FINANCE_ENTITY_BUCKETS = [
+    ["nvidia", ["nvidia", "nvda", "jensen"]],
+    ["oracle", ["oracle", "orcl"]],
+    ["apple", ["apple", "aapl"]],
+    ["microsoft", ["microsoft", "msft"]],
+    ["amazon", ["amazon", "amzn"]],
+    ["alphabet", ["google", "alphabet", "googl", "goog"]],
+    ["meta", ["meta", "facebook"]],
+    ["tesla", ["tesla", "tsla"]],
+    ["broadcom", ["broadcom", "avgo"]],
+    ["openai", ["openai", "chatgpt"]],
+    ["crypto", ["crypto", "bitcoin", "ethereum", "btc"]]
+];
+
+function diversifyFinanceCards(rawCards) {
+    const diversified = [];
+    const used = new Set();
+    const seenEntities = new Set();
+    for (let i = 0; i < rawCards.length; i++) {
+        const card = rawCards[i];
+        const tLow = (card.title || "").toLowerCase();
+        let bucket = "";
+        for (const [bName, kws] of FINANCE_ENTITY_BUCKETS) {
+            if (kws.some((kw) => tLow.includes(kw))) {
+                bucket = bName;
+                break;
+            }
+        }
+        if (bucket && seenEntities.has(bucket)) continue;
+        if (bucket) seenEntities.add(bucket);
+        diversified.push(card);
+        used.add(i);
+        if (diversified.length >= 6) return diversified;
+    }
+    for (let i = 0; i < rawCards.length && diversified.length < 6; i++) {
+        if (!used.has(i)) diversified.push(rawCards[i]);
+    }
+    return diversified;
+}
+
 // Autonomous Multi-Category Real-Time Trends Ingestion Engine
 async function fetchDynamicTrendingPrompts(targetMode = null) {
     const activeMode = targetMode || appState.activeFocusMode || "web";
@@ -1358,25 +1398,61 @@ async function fetchDynamicTrendingPrompts(targetMode = null) {
         appState.dynamicSuggestions = JSON.parse(JSON.stringify(FALLBACK_DESK_SUGGESTIONS));
     }
 
-    if (activeMode === "finance" && window.CortexPrivateAssistant && window.CortexPrivateAssistant.backendAvailable) {
+    if (activeMode === "finance") {
+        const hasBackend = Boolean(window.CortexPrivateAssistant && window.CortexPrivateAssistant.backendAvailable);
         try {
             const finController = new AbortController();
-            const finTimeout = setTimeout(() => finController.abort(), 4000);
-            const finRes = await fetch('/api/trending?mode=finance', { signal: finController.signal, cache: 'no-store' });
-            clearTimeout(finTimeout);
-            if (finRes.ok) {
-                const finData = await finRes.json().catch(() => null);
-                if (finData && finData.ok && Array.isArray(finData.cards) && finData.cards.length > 0) {
-                    appState.dynamicSuggestions.finance = finData.cards.slice(0, 6);
-                    localStorage.setItem("cortex_live_trends_v12", JSON.stringify({ savedAt: Date.now(), desks: appState.dynamicSuggestions }));
-                    if (typeof cortexTemporal !== "undefined" && cortexTemporal.markFeedSynced) {
-                        cortexTemporal.markFeedSynced("trends-finance");
+            const finTimeout = setTimeout(() => finController.abort(), 4500);
+            let liveFinCards = [];
+            if (hasBackend) {
+                const finRes = await fetch('/api/trending?mode=finance', { signal: finController.signal, cache: 'no-store' });
+                clearTimeout(finTimeout);
+                if (finRes.ok) {
+                    const finData = await finRes.json().catch(() => null);
+                    if (finData && finData.ok && Array.isArray(finData.cards)) {
+                        liveFinCards = finData.cards;
                     }
-                    if ((appState.activeFocusMode || "web") === "finance") {
-                        renderSuggestedCards("finance");
-                    }
-                    return;
                 }
+            } else {
+                const rssUrl = "https://feeds.finance.yahoo.com/rss/2.0/headline?s=%5EGSPC,%5EIXIC,%5EDJI,%5ETNX,GC=F,CL=F&region=US&lang=en-US";
+                const apiUrl = `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(rssUrl)}`;
+                const finRes = await fetch(apiUrl, { signal: finController.signal, cache: 'no-store' });
+                clearTimeout(finTimeout);
+                if (finRes.ok) {
+                    const finData = await finRes.json().catch(() => null);
+                    if (finData && finData.status === 'ok' && Array.isArray(finData.items)) {
+                        const seenTitles = new Set();
+                        const rawCards = [];
+                        for (const item of finData.items) {
+                            const title = String(item.title || '').trim();
+                            if (!title || title.length < 15 || title.length > 105) continue;
+                            const key = title.toLowerCase();
+                            if (seenTitles.has(key)) continue;
+                            seenTitles.add(key);
+                            rawCards.push({
+                                icon: "fa-chart-line",
+                                tagClass: "tag-finance",
+                                tagText: "Live Market",
+                                title: title,
+                                sub: "Live Market • Yahoo Finance",
+                                meta: "Live Market Signal",
+                                query: title
+                            });
+                        }
+                        liveFinCards = diversifyFinanceCards(rawCards);
+                    }
+                }
+            }
+            if (liveFinCards.length > 0) {
+                appState.dynamicSuggestions.finance = liveFinCards.slice(0, 6);
+                localStorage.setItem("cortex_live_trends_v13", JSON.stringify({ savedAt: Date.now(), desks: appState.dynamicSuggestions }));
+                if (typeof cortexTemporal !== "undefined" && cortexTemporal.markFeedSynced) {
+                    cortexTemporal.markFeedSynced("trends-finance");
+                }
+                if ((appState.activeFocusMode || "web") === "finance") {
+                    renderSuggestedCards("finance");
+                }
+                return;
             }
         } catch (e) {}
     }
@@ -1386,7 +1462,7 @@ async function fetchDynamicTrendingPrompts(targetMode = null) {
         web: "https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=30",
         academic: `https://hn.algolia.com/api/v1/search?tags=story&query=paper&optionalWords=arxiv+research+physics+biology+quantum&numericFilters=points>15,created_at_i>${weekAgo}&hitsPerPage=30`,
         code: `https://hn.algolia.com/api/v1/search?tags=story&query=release&optionalWords=github+rust+compiler+kernel+database&numericFilters=points>15,created_at_i>${weekAgo}&hitsPerPage=30`,
-        finance: "https://hn.algolia.com/api/v1/search?tags=story&query=market&optionalWords=stock+revenue+earnings+valuation+fed&numericFilters=points>15&hitsPerPage=30",
+        finance: `https://hn.algolia.com/api/v1/search?tags=story&query=market&optionalWords=stock+revenue+earnings+valuation+fed&numericFilters=points>15,created_at_i>${weekAgo}&hitsPerPage=30`,
         writing: `https://hn.algolia.com/api/v1/search?tags=story&query=enterprise&optionalWords=strategy+policy+management+governance&numericFilters=points>15,created_at_i>${weekAgo}&hitsPerPage=30`
     };
 
@@ -1475,7 +1551,7 @@ async function fetchDynamicTrendingPrompts(targetMode = null) {
                 }
 
                 appState.dynamicSuggestions[activeMode] = fullSet.slice(0, 6);
-                localStorage.setItem("cortex_live_trends_v12", JSON.stringify({ savedAt: Date.now(), desks: appState.dynamicSuggestions }));
+                localStorage.setItem("cortex_live_trends_v13", JSON.stringify({ savedAt: Date.now(), desks: appState.dynamicSuggestions }));
                 if (typeof cortexTemporal !== "undefined" && cortexTemporal.markFeedSynced) {
                     cortexTemporal.markFeedSynced(`trends-${activeMode}`);
                 }

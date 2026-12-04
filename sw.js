@@ -4,7 +4,7 @@
  * - Cache-first for static brand icons and manifest
  * - Strict bypass for all live search, market telemetry, and Firebase API requests
  */
-const CACHE_NAME = 'cortex-pwa-v7.3.0';
+const CACHE_NAME = 'cortex-pwa-v7.3.1';
 const APP_SHELL = [
     './',
     './index.html',
@@ -42,6 +42,11 @@ self.addEventListener('fetch', (event) => {
 
     // Never intercept external APIs, CDNs, Firebase, or live telemetry endpoints
     if (url.origin !== self.location.origin) {
+        return;
+    }
+
+    // Never cache live backend API routes or health endpoints
+    if (url.pathname.startsWith('/api/') || url.pathname === '/health') {
         return;
     }
 

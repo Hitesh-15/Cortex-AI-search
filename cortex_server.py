@@ -107,42 +107,15 @@ _FINANCE_ENTITY_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
 
 
 def _fetch_live_finance_trending_cards() -> list[dict[str, Any]]:
-    """Fetch broad live market + today's trending-ticker headlines from Yahoo Finance (10-min TTL)."""
+    """Fetch broad live market headlines via Yahoo Finance RSS using the same benchmark basket as the web client (10-min TTL)."""
     now = time.time()
     cached = _TRENDING_CACHE.get("finance")
     if cached and (now - cached[0]) < 600.0:
         return cached[1]
 
-    dynamic_syms: list[str] = []
-    try:
-        sym_url = OutboundGuard.validate_url(
-            "https://query1.finance.yahoo.com/v1/finance/trending/US?count=8",
-            purpose="public_trending_symbols",
-            data_scope="public",
-            method="GET",
-        )
-        sym_resp = requests.get(sym_url, headers={"User-Agent": "Mozilla/5.0"}, timeout=4)
-        if sym_resp.status_code == 200:
-            quotes = (sym_resp.json().get("finance") or {}).get("result", [{}])[0].get("quotes") or []
-            for q in quotes:
-                s = str((q or {}).get("symbol") or "").strip().upper()
-                if s and s not in dynamic_syms:
-                    dynamic_syms.append(s)
-                if len(dynamic_syms) >= 4:
-                    break
-    except Exception:
-        dynamic_syms = []
-
-    broad_benchmarks = ["^GSPC", "^IXIC", "^DJI", "^TNX", "GC=F", "CL=F"]
-    combined_syms = []
-    for sym in dynamic_syms + broad_benchmarks:
-        if sym not in combined_syms:
-            combined_syms.append(sym)
-    encoded_syms = ",".join(sym.replace("^", "%5E") for sym in combined_syms[:10])
-
     try:
         url = OutboundGuard.validate_url(
-            f"https://feeds.finance.yahoo.com/rss/2.0/headline?s={encoded_syms}&region=US&lang=en-US",
+            "https://feeds.finance.yahoo.com/rss/2.0/headline?s=%5EGSPC,%5EIXIC,%5EDJI,%5ETNX,GC=F,CL=F&region=US&lang=en-US",
             purpose="public_trending_finance",
             data_scope="public",
             method="GET",
