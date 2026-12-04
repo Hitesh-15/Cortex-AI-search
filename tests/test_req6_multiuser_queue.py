@@ -254,6 +254,13 @@ class TestReq6MultiUserQueue(unittest.TestCase):
         self.assertEqual(tr_json["mode"], "finance")
         self.assertIsInstance(tr_json["cards"], list)
 
+        # Live market tickers endpoint returns valid JSON structure
+        tk = requests.get(f"{self.base_url}/api/market/tickers", timeout=10)
+        self.assertEqual(tk.status_code, 200)
+        tk_json = tk.json()
+        self.assertTrue(tk_json["ok"])
+        self.assertIsInstance(tk_json["tickers"], dict)
+
 
 if __name__ == "__main__":
     unittest.main()

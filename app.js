@@ -274,10 +274,10 @@ var appState = {
     activeEffortLevel: localStorage.getItem("ambu_effort_level") || "auto",
     dynamicSuggestions: (() => {
         try {
-            const raw = JSON.parse(localStorage.getItem("cortex_live_trends_v11") || "null");
+            const raw = JSON.parse(localStorage.getItem("cortex_live_trends_v12") || "null");
             if (raw && raw.savedAt && raw.desks) {
                 if ((Date.now() - raw.savedAt) <= 15 * 60 * 1000) return raw.desks;
-                localStorage.removeItem("cortex_live_trends_v11");
+                localStorage.removeItem("cortex_live_trends_v12");
                 return null;
             }
         } catch (e) {}
@@ -481,6 +481,27 @@ function initCortexApp() {
 // Live Financial Market Ticker Engine (Cache-Busted & Clock-Anchored)
 async function fetchLiveMarketTickers() {
     cortexTemporal.broadcastToUI();
+
+    if (window.CortexPrivateAssistant && window.CortexPrivateAssistant.backendAvailable) {
+        try {
+            const bController = new AbortController();
+            const bTimeout = setTimeout(() => bController.abort(), 6000);
+            const bRes = await fetch("/api/market/tickers", { signal: bController.signal, cache: "no-store" });
+            clearTimeout(bTimeout);
+            if (bRes.ok) {
+                const bData = await bRes.json().catch(() => null);
+                if (bData && bData.ok && bData.tickers && Object.keys(bData.tickers).length > 0) {
+                    Object.entries(bData.tickers).forEach(([key, t]) => {
+                        if (t && t.val) {
+                            cortexTemporal.updateAsset(key, t.val, t.change || "", Boolean(t.isUp), t.raw);
+                        }
+                    });
+                    cortexTemporal.markFeedSynced("market-tickers");
+                    return;
+                }
+            }
+        } catch (err) {}
+    }
 
     try {
         const controller = new AbortController();
@@ -1347,7 +1368,7 @@ async function fetchDynamicTrendingPrompts(targetMode = null) {
                 const finData = await finRes.json().catch(() => null);
                 if (finData && finData.ok && Array.isArray(finData.cards) && finData.cards.length > 0) {
                     appState.dynamicSuggestions.finance = finData.cards.slice(0, 6);
-                    localStorage.setItem("cortex_live_trends_v11", JSON.stringify({ savedAt: Date.now(), desks: appState.dynamicSuggestions }));
+                    localStorage.setItem("cortex_live_trends_v12", JSON.stringify({ savedAt: Date.now(), desks: appState.dynamicSuggestions }));
                     if (typeof cortexTemporal !== "undefined" && cortexTemporal.markFeedSynced) {
                         cortexTemporal.markFeedSynced("trends-finance");
                     }
@@ -1360,12 +1381,13 @@ async function fetchDynamicTrendingPrompts(targetMode = null) {
         } catch (e) {}
     }
 
+    const weekAgo = Math.floor(Date.now() / 1000) - 7 * 86400;
     const categoryEndpoints = {
         web: "https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=30",
-        academic: "https://hn.algolia.com/api/v1/search_by_date?tags=story&query=paper&optionalWords=arxiv+research+physics+biology+quantum&hitsPerPage=30",
-        code: "https://hn.algolia.com/api/v1/search_by_date?tags=story&query=release&optionalWords=github+rust+compiler+kernel+database&hitsPerPage=30",
-        finance: "https://hn.algolia.com/api/v1/search_by_date?tags=story&query=market&optionalWords=stock+revenue+earnings+valuation+fed&hitsPerPage=30",
-        writing: "https://hn.algolia.com/api/v1/search_by_date?tags=story&query=enterprise&optionalWords=strategy+policy+management+governance&hitsPerPage=30"
+        academic: `https://hn.algolia.com/api/v1/search?tags=story&query=paper&optionalWords=arxiv+research+physics+biology+quantum&numericFilters=points>15,created_at_i>${weekAgo}&hitsPerPage=30`,
+        code: `https://hn.algolia.com/api/v1/search?tags=story&query=release&optionalWords=github+rust+compiler+kernel+database&numericFilters=points>15,created_at_i>${weekAgo}&hitsPerPage=30`,
+        finance: "https://hn.algolia.com/api/v1/search?tags=story&query=market&optionalWords=stock+revenue+earnings+valuation+fed&numericFilters=points>15&hitsPerPage=30",
+        writing: `https://hn.algolia.com/api/v1/search?tags=story&query=enterprise&optionalWords=strategy+policy+management+governance&numericFilters=points>15,created_at_i>${weekAgo}&hitsPerPage=30`
     };
 
     const targetUrl = categoryEndpoints[activeMode] || categoryEndpoints.web;
@@ -1453,7 +1475,7 @@ async function fetchDynamicTrendingPrompts(targetMode = null) {
                 }
 
                 appState.dynamicSuggestions[activeMode] = fullSet.slice(0, 6);
-                localStorage.setItem("cortex_live_trends_v11", JSON.stringify({ savedAt: Date.now(), desks: appState.dynamicSuggestions }));
+                localStorage.setItem("cortex_live_trends_v12", JSON.stringify({ savedAt: Date.now(), desks: appState.dynamicSuggestions }));
                 if (typeof cortexTemporal !== "undefined" && cortexTemporal.markFeedSynced) {
                     cortexTemporal.markFeedSynced(`trends-${activeMode}`);
                 }

@@ -9,6 +9,7 @@ import socketserver
 import threading
 import time
 import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
@@ -88,17 +89,60 @@ from private_assistant.vault_rag import get_vault_status, query_vault, reindex_v
 
 
 _TRENDING_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+_TICKERS_CACHE: tuple[float, dict[str, Any]] | None = None
+
+_FINANCE_ENTITY_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("nvidia", ("nvidia", "nvda", "jensen")),
+    ("oracle", ("oracle", "orcl")),
+    ("apple", ("apple", "aapl")),
+    ("microsoft", ("microsoft", "msft")),
+    ("amazon", ("amazon", "amzn")),
+    ("alphabet", ("google", "alphabet", "googl", "goog")),
+    ("meta", ("meta", "facebook")),
+    ("tesla", ("tesla", "tsla")),
+    ("broadcom", ("broadcom", "avgo")),
+    ("openai", ("openai", "chatgpt")),
+    ("crypto", ("crypto", "bitcoin", "ethereum", "btc")),
+)
 
 
 def _fetch_live_finance_trending_cards() -> list[dict[str, Any]]:
-    """Fetch current market & NVDA/index headlines via Yahoo Finance RSS (10-min TTL)."""
+    """Fetch broad live market + today's trending-ticker headlines from Yahoo Finance (10-min TTL)."""
     now = time.time()
     cached = _TRENDING_CACHE.get("finance")
     if cached and (now - cached[0]) < 600.0:
         return cached[1]
+
+    dynamic_syms: list[str] = []
+    try:
+        sym_url = OutboundGuard.validate_url(
+            "https://query1.finance.yahoo.com/v1/finance/trending/US?count=8",
+            purpose="public_trending_symbols",
+            data_scope="public",
+            method="GET",
+        )
+        sym_resp = requests.get(sym_url, headers={"User-Agent": "Mozilla/5.0"}, timeout=4)
+        if sym_resp.status_code == 200:
+            quotes = (sym_resp.json().get("finance") or {}).get("result", [{}])[0].get("quotes") or []
+            for q in quotes:
+                s = str((q or {}).get("symbol") or "").strip().upper()
+                if s and s not in dynamic_syms:
+                    dynamic_syms.append(s)
+                if len(dynamic_syms) >= 4:
+                    break
+    except Exception:
+        dynamic_syms = []
+
+    broad_benchmarks = ["^GSPC", "^IXIC", "^DJI", "^TNX", "GC=F", "CL=F"]
+    combined_syms = []
+    for sym in dynamic_syms + broad_benchmarks:
+        if sym not in combined_syms:
+            combined_syms.append(sym)
+    encoded_syms = ",".join(sym.replace("^", "%5E") for sym in combined_syms[:10])
+
     try:
         url = OutboundGuard.validate_url(
-            "https://feeds.finance.yahoo.com/rss/2.0/headline?s=NVDA,SPY,QQQ,AAPL,MSFT,%5EGSPC&region=US&lang=en-US",
+            f"https://feeds.finance.yahoo.com/rss/2.0/headline?s={encoded_syms}&region=US&lang=en-US",
             purpose="public_trending_finance",
             data_scope="public",
             method="GET",
@@ -110,20 +154,20 @@ def _fetch_live_finance_trending_cards() -> list[dict[str, Any]]:
     except Exception:
         return cached[1] if cached else []
 
-    cards: list[dict[str, Any]] = []
-    seen: set[str] = set()
+    raw_cards: list[dict[str, Any]] = []
+    seen_titles: set[str] = set()
     for item in root.findall(".//item"):
         title = (item.findtext("title") or "").strip()
         if not title or len(title) < 15 or len(title) > 105:
             continue
         key = title.lower()
-        if key in seen:
+        if key in seen_titles:
             continue
-        seen.add(key)
+        seen_titles.add(key)
         pub_raw = (item.findtext("pubDate") or "").strip()
         pub_short = " ".join(pub_raw.split()[:4]) if pub_raw else "Live Yahoo Finance"
         link = (item.findtext("link") or "").strip()
-        cards.append(
+        raw_cards.append(
             {
                 "icon": "fa-chart-line",
                 "tagClass": "tag-finance",
@@ -135,12 +179,122 @@ def _fetch_live_finance_trending_cards() -> list[dict[str, Any]]:
                 "source_url": link,
             }
         )
-        if len(cards) >= 6:
+
+    # First pass: at most 1 story per major entity bucket so no single ticker dominates all cards
+    diversified: list[dict[str, Any]] = []
+    used_indices: set[int] = set()
+    seen_entities: set[str] = set()
+    for idx, card in enumerate(raw_cards):
+        t_low = card["title"].lower()
+        matched_bucket = ""
+        for bucket_name, kws in _FINANCE_ENTITY_GROUPS:
+            if any(kw in t_low for kw in kws):
+                matched_bucket = bucket_name
+                break
+        if matched_bucket and matched_bucket in seen_entities:
+            continue
+        if matched_bucket:
+            seen_entities.add(matched_bucket)
+        diversified.append(card)
+        used_indices.add(idx)
+        if len(diversified) >= 6:
             break
 
-    if cards:
-        _TRENDING_CACHE["finance"] = (now, cards)
-    return cards
+    # Second pass: backfill remaining slots up to 6 if needed
+    if len(diversified) < 6:
+        for idx, card in enumerate(raw_cards):
+            if idx in used_indices:
+                continue
+            diversified.append(card)
+            if len(diversified) >= 6:
+                break
+
+    if diversified:
+        _TRENDING_CACHE["finance"] = (now, diversified)
+    return diversified
+
+
+_MARKET_TICKER_SPECS: tuple[tuple[str, str, str], ...] = (
+    ("gold", "GC=F", "currency_oz"),
+    ("silver", "SI=F", "currency_oz"),
+    ("copper", "HG=F", "currency_lb"),
+    ("oil", "CL=F", "currency_bbl"),
+    ("sp500", "%5EGSPC", "index"),
+    ("nasdaq", "%5EIXIC", "index"),
+    ("us10y", "%5ETNX", "yield_bps"),
+    ("vix", "%5EVIX", "index"),
+)
+
+
+def _fetch_single_ticker(spec: tuple[str, str, str]) -> tuple[str, dict[str, Any] | None]:
+    key, encoded_sym, fmt_kind = spec
+    try:
+        url = OutboundGuard.validate_url(
+            f"https://query1.finance.yahoo.com/v8/finance/chart/{encoded_sym}?interval=1d&range=2d",
+            purpose=f"public_ticker_{key}",
+            data_scope="public",
+            method="GET",
+        )
+        resp = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=5)
+        if resp.status_code != 200:
+            return key, None
+        result = (resp.json().get("chart") or {}).get("result") or []
+        if not result:
+            return key, None
+        meta = result[0].get("meta") or {}
+        price = meta.get("regularMarketPrice")
+        prev = meta.get("chartPreviousClose") or meta.get("previousClose")
+        if price is None:
+            return key, None
+        p_val = float(price)
+        prev_val = float(prev) if prev else p_val
+        pct = ((p_val - prev_val) / prev_val * 100.0) if prev_val else 0.0
+        if fmt_kind == "currency_oz":
+            val_str = f"${p_val:,.2f}/oz"
+            chg_str = f"{pct:+.2f}%"
+            is_up = pct >= 0
+        elif fmt_kind == "currency_lb":
+            val_str = f"${p_val:,.2f}/lb"
+            chg_str = f"{pct:+.2f}%"
+            is_up = pct >= 0
+        elif fmt_kind == "currency_bbl":
+            val_str = f"${p_val:,.2f}/bbl"
+            chg_str = f"{pct:+.2f}%"
+            is_up = pct >= 0
+        elif fmt_kind == "yield_bps":
+            bps = round((p_val - prev_val) * 100.0)
+            val_str = f"{p_val:.2f}%"
+            chg_str = f"{bps:+d} bps"
+            is_up = bps >= 0
+        else:
+            val_str = f"{p_val:,.2f}"
+            chg_str = f"{pct:+.2f}%"
+            is_up = pct >= 0
+        return key, {"val": val_str, "raw": p_val, "change": chg_str, "isUp": is_up}
+    except Exception:
+        return key, None
+
+
+def _fetch_live_market_tickers() -> dict[str, Any]:
+    """Fetch all 8 live header market tickers in parallel (3-min TTL)."""
+    global _TICKERS_CACHE
+    now = time.time()
+    if _TICKERS_CACHE and (now - _TICKERS_CACHE[0]) < 180.0:
+        return _TICKERS_CACHE[1]
+
+    tickers: dict[str, Any] = {}
+    try:
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            for key, payload in pool.map(_fetch_single_ticker, _MARKET_TICKER_SPECS):
+                if payload:
+                    tickers[key] = payload
+    except Exception:
+        pass
+
+    if tickers:
+        _TICKERS_CACHE = (now, tickers)
+        return tickers
+    return _TICKERS_CACHE[1] if _TICKERS_CACHE else {}
 
 
 class ServerContext:
@@ -412,6 +566,11 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             mode = ((qs.get("mode") or ["finance"])[0] or "finance").strip().lower()
             cards = _fetch_live_finance_trending_cards() if mode == "finance" else []
             self._send_json(200, {"ok": True, "mode": mode, "cards": cards})
+            return
+
+        if path == "/api/market/tickers":
+            tickers = _fetch_live_market_tickers()
+            self._send_json(200, {"ok": True, "tickers": tickers})
             return
 
         if path == "/api/auth/firebase-config":
