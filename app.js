@@ -274,10 +274,10 @@ var appState = {
     activeEffortLevel: localStorage.getItem("ambu_effort_level") || "auto",
     dynamicSuggestions: (() => {
         try {
-            const raw = JSON.parse(localStorage.getItem("cortex_live_trends_v10") || "null");
+            const raw = JSON.parse(localStorage.getItem("cortex_live_trends_v11") || "null");
             if (raw && raw.savedAt && raw.desks) {
                 if ((Date.now() - raw.savedAt) <= 15 * 60 * 1000) return raw.desks;
-                localStorage.removeItem("cortex_live_trends_v10");
+                localStorage.removeItem("cortex_live_trends_v11");
                 return null;
             }
         } catch (e) {}
@@ -1243,17 +1243,14 @@ function renderSuggestedCards(mode) {
         let displayCards = [...config.cards];
         if (appState.dynamicSuggestions && Array.isArray(appState.dynamicSuggestions[currentMode]) && appState.dynamicSuggestions[currentMode].length > 0) {
             const live = appState.dynamicSuggestions[currentMode];
-            const anchorCard = config.cards[0];
-            const anchorPrompt = (anchorCard.title || anchorCard.query || "").trim();
-            const newCards = [{
-                ...anchorCard,
-                title: anchorPrompt,
-                query: anchorPrompt
-            }];
+            const newCards = [];
+            const seenPrompts = new Set();
             for (let i = 0; i < live.length && newCards.length < 4; i++) {
                 const item = live[i];
                 const cardPrompt = (item.title || item.query || "").trim();
-                if (cardPrompt && cardPrompt.toLowerCase() !== anchorPrompt.toLowerCase()) {
+                const key = cardPrompt.toLowerCase();
+                if (cardPrompt && !seenPrompts.has(key)) {
+                    seenPrompts.add(key);
                     newCards.push({
                         tagClass: item.tagClass || "tag-tech",
                         icon: item.icon || "fa-bolt",
@@ -1264,14 +1261,18 @@ function renderSuggestedCards(mode) {
                     });
                 }
             }
-            while (newCards.length < 4 && newCards.length < config.cards.length) {
-                const fallbackCard = config.cards[newCards.length];
+            for (let i = 0; i < config.cards.length && newCards.length < 4; i++) {
+                const fallbackCard = config.cards[i];
                 const fallbackPrompt = (fallbackCard.title || fallbackCard.query || "").trim();
-                newCards.push({
-                    ...fallbackCard,
-                    title: fallbackPrompt,
-                    query: fallbackPrompt
-                });
+                const key = fallbackPrompt.toLowerCase();
+                if (fallbackPrompt && !seenPrompts.has(key)) {
+                    seenPrompts.add(key);
+                    newCards.push({
+                        ...fallbackCard,
+                        title: fallbackPrompt,
+                        query: fallbackPrompt
+                    });
+                }
             }
             displayCards = newCards.slice(0, 4);
         }
@@ -1334,6 +1335,29 @@ async function fetchDynamicTrendingPrompts(targetMode = null) {
 
     if (!appState.dynamicSuggestions) {
         appState.dynamicSuggestions = JSON.parse(JSON.stringify(FALLBACK_DESK_SUGGESTIONS));
+    }
+
+    if (activeMode === "finance" && window.CortexPrivateAssistant && window.CortexPrivateAssistant.backendAvailable) {
+        try {
+            const finController = new AbortController();
+            const finTimeout = setTimeout(() => finController.abort(), 4000);
+            const finRes = await fetch('/api/trending?mode=finance', { signal: finController.signal, cache: 'no-store' });
+            clearTimeout(finTimeout);
+            if (finRes.ok) {
+                const finData = await finRes.json().catch(() => null);
+                if (finData && finData.ok && Array.isArray(finData.cards) && finData.cards.length > 0) {
+                    appState.dynamicSuggestions.finance = finData.cards.slice(0, 6);
+                    localStorage.setItem("cortex_live_trends_v11", JSON.stringify({ savedAt: Date.now(), desks: appState.dynamicSuggestions }));
+                    if (typeof cortexTemporal !== "undefined" && cortexTemporal.markFeedSynced) {
+                        cortexTemporal.markFeedSynced("trends-finance");
+                    }
+                    if ((appState.activeFocusMode || "web") === "finance") {
+                        renderSuggestedCards("finance");
+                    }
+                    return;
+                }
+            }
+        } catch (e) {}
     }
 
     const categoryEndpoints = {
@@ -1429,7 +1453,7 @@ async function fetchDynamicTrendingPrompts(targetMode = null) {
                 }
 
                 appState.dynamicSuggestions[activeMode] = fullSet.slice(0, 6);
-                localStorage.setItem("cortex_live_trends_v10", JSON.stringify({ savedAt: Date.now(), desks: appState.dynamicSuggestions }));
+                localStorage.setItem("cortex_live_trends_v11", JSON.stringify({ savedAt: Date.now(), desks: appState.dynamicSuggestions }));
                 if (typeof cortexTemporal !== "undefined" && cortexTemporal.markFeedSynced) {
                     cortexTemporal.markFeedSynced(`trends-${activeMode}`);
                 }
@@ -2395,7 +2419,7 @@ async function runAsyncSearchPipeline(userQuery) {
 
         <!-- Main Answer Box (100% visible at the top!) -->
         <div class="ai-answer-box" id="${stepId}_answer">
-            <span class="text-muted"><i class="fa-solid fa-brain fa-pulse text-cyan"></i> Synthesizing response with Cortex Neural Engine...</span>
+            <span class="text-muted"><i class="fa-solid fa-brain fa-pulse text-cyan"></i> ${window.CortexPrivateAssistant && window.CortexPrivateAssistant.backendAvailable ? "Synthesizing response with Local Ollama (gpt-oss:20b)..." : "Synthesizing response with Cortex Neural Engine..."}</span>
         </div>
     `;
 
@@ -3914,9 +3938,12 @@ async function synthesizeAIResponse(query, sources, focusMode, effortLevel, effo
     } else if (localRoute.useExtractive) {
         localFailedClosed = true;
         const reason = localRoute.error || "The local model did not respond.";
+        const needsSignInBtn = /sign\s*in/i.test(reason)
+            ? ' <button type="button" onclick="if(typeof openAuthModal===\'function\') openAuthModal()" style="margin-left:8px;padding:3px 10px;border-radius:6px;border:1px solid rgba(56,189,248,0.45);background:rgba(56,189,248,0.16);color:#38bdf8;font-size:0.78rem;font-weight:600;cursor:pointer;">Sign In</button>'
+            : '';
         const neuralResponse = await callEmbeddedFreeNeuralEngine(query, sources, activeModel);
         const extractive = (neuralResponse && neuralResponse.html) ? neuralResponse.html : generateLocalSynthesizedAnswer(query, sources, appState.activeFocusMode, effortLevel, activeModel);
-        contentHTML = `<div class="api-key-error-card" style="background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.35); padding: 12px 14px; border-radius: 8px; margin-bottom: 12px;"><h4 style="color: #fbbf24; margin: 0 0 6px 0; font-size: 0.9rem;"><i class="fa-solid fa-microchip"></i> Private local AI did not answer</h4><p style="color: #cbd5e1; font-size: 0.82rem; margin: 0;">${escapeHTML(reason)} The cloud gateway was not called because fallback is off.</p></div>${extractive}`;
+        contentHTML = `<div class="api-key-error-card" style="background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.35); padding: 12px 14px; border-radius: 8px; margin-bottom: 12px;"><h4 style="color: #fbbf24; margin: 0 0 6px 0; font-size: 0.9rem;"><i class="fa-solid fa-microchip"></i> Private local AI did not answer</h4><p style="color: #cbd5e1; font-size: 0.82rem; margin: 0;">${escapeHTML(reason)} The cloud gateway was not called because fallback is off.${needsSignInBtn}</p></div>${extractive}`;
         activeModelDisplay = localRoute.modelUsed || "Cortex Neural Extractive Engine (local server unreachable)";
         spendMetrics.costUSD = 0;
         spendMetrics.costFormatted = "$0.00000";

@@ -70,6 +70,13 @@
                     throw new Error('Config must include apiKey, authDomain, and projectId.');
                 }
                 localStorage.setItem(STORAGE_CONFIG_KEY, JSON.stringify(parsed));
+                if (window.CortexPrivateAssistant && window.CortexPrivateAssistant.backendAvailable) {
+                    fetch('/api/auth/firebase-config', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ config: parsed })
+                    }).catch(() => {});
+                }
                 this.showStatus(`Firebase Auth "${parsed.projectId}" saved. Sign in below (local SQLite stores your data).`, 'success');
                 this.ensureInitialized().then(() => this.updateUI());
             } catch (err) {
@@ -90,8 +97,20 @@
 
         async autoBootIfConfigured() {
             this.importConfigFromUrlHash();
+            let cfg = this.getConfig();
+            if (!cfg && window.CortexPrivateAssistant && window.CortexPrivateAssistant.backendAvailable) {
+                try {
+                    const res = await fetch('/api/auth/firebase-config', { cache: 'no-store' });
+                    if (res.ok) {
+                        const data = await res.json().catch(() => null);
+                        if (data && data.configured && data.config && data.config.apiKey && data.config.projectId) {
+                            localStorage.setItem(STORAGE_CONFIG_KEY, JSON.stringify(data.config));
+                            cfg = data.config;
+                        }
+                    }
+                } catch (e) {}
+            }
             this.updateUI();
-            const cfg = this.getConfig();
             if (!cfg) return;
             if (localStorage.getItem('cortex_firebase_enabled') === 'true') {
                 await this.ensureInitialized().catch(() => {});

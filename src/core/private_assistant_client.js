@@ -201,8 +201,69 @@
 
         async testDiscordAlert() {
             const { res, data } = await this.apiFetch('/api/alerts/test', { method: 'POST', body: '{}' });
+            if (res.status === 401) {
+                if (typeof window.showToast === 'function') {
+                    window.showToast('Sign in to your Cortex Account on this URL first to send a test alert.', 'info');
+                }
+                if (typeof window.closeSettingsModal === 'function') window.closeSettingsModal();
+                if (typeof window.openAuthModal === 'function') window.openAuthModal();
+                return;
+            }
             if (typeof window.showToast === 'function') {
                 window.showToast(res.ok ? 'Discord test alert sent!' : (data.error || 'Discord webhook missing.'), res.ok ? 'success' : 'error');
+            }
+        }
+
+        async askLocalOllama(prompt, systemPrompt = '', dataScope = 'public', onStatus = null) {
+            if (!this.backendAvailable) {
+                return { success: false, authRequired: false, error: 'Backend unavailable.' };
+            }
+            try {
+                const { res, data } = await this.apiFetch('/api/assistant/chat', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        prompt,
+                        system_prompt: systemPrompt,
+                        data_scope: dataScope,
+                        wait_seconds: 2.0
+                    })
+                });
+                if (res.status === 401 || res.status === 403) {
+                    return {
+                        success: false,
+                        authRequired: true,
+                        status: res.status,
+                        error: data.error || 'Sign-in required.'
+                    };
+                }
+                if (data.status === 'completed' && data.text) {
+                    return { success: true, text: data.text, modelUsed: data.model_used || 'gpt-oss:20b' };
+                }
+                if ((data.status === 'queued' || data.status === 'running') && data.job_id) {
+                    if (typeof onStatus === 'function' && data.message) onStatus(data.message);
+                    const deadline = Date.now() + 120000;
+                    while (Date.now() < deadline) {
+                        await new Promise((r) => setTimeout(r, 900));
+                        const { res: pRes, data: poll } = await this.apiFetch(`/api/assistant/queue-status/${encodeURIComponent(data.job_id)}`);
+                        if (pRes.status === 401 || pRes.status === 403) {
+                            return { success: false, authRequired: true, status: pRes.status, error: poll.error || 'Sign-in required.' };
+                        }
+                        if (!pRes.ok && poll.status !== 'queued' && poll.status !== 'running') {
+                            return { success: false, authRequired: false, error: poll.error || 'Local Ollama failed.' };
+                        }
+                        if (typeof onStatus === 'function' && poll.message) onStatus(poll.message);
+                        if (poll.status === 'completed' && poll.text) {
+                            return { success: true, text: poll.text, modelUsed: poll.model_used || 'gpt-oss:20b' };
+                        }
+                        if (poll.status === 'failed') {
+                            return { success: false, authRequired: false, error: poll.error || 'Local Ollama failed.' };
+                        }
+                    }
+                    return { success: false, authRequired: false, error: 'Local Ollama request timed out after 120s.' };
+                }
+                return { success: false, authRequired: false, error: data.error || 'Local Ollama did not respond.' };
+            } catch (e) {
+                return { success: false, authRequired: false, error: (e && e.message) || 'Backend request failed.' };
             }
         }
 

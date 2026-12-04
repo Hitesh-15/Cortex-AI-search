@@ -483,10 +483,9 @@ class CortexLocalAIGatewayEngine {
     }
 
     /**
-     * Chat completion for the research desk. Local only; the caller decides fallback.
+     * Build the standardized system & user prompts for a desktop research query.
      */
-    async generateCompletion(query, sources = [], onStreamChunk = null) {
-        const model = this.config.model || '';
+    buildDeskPrompts(query, sources = []) {
         const sourceContext = (sources || [])
             .slice(0, 10)
             .map((s, idx) => `[${s.num || idx + 1}] ${s.title}: ${s.snippet || ''}`)
@@ -511,6 +510,15 @@ class CortexLocalAIGatewayEngine {
         ].filter(Boolean).join('\n');
 
         const userPrompt = `Query: "${query}"\n\nVerified Sources${crawlStamp}:\n${sourceContext}`;
+        return { systemPrompt, userPrompt };
+    }
+
+    /**
+     * Chat completion for the research desk. Local only; the caller decides fallback.
+     */
+    async generateCompletion(query, sources = [], onStreamChunk = null) {
+        const model = this.config.model || '';
+        const { systemPrompt, userPrompt } = this.buildDeskPrompts(query, sources);
         const local = await this.completeRaw(systemPrompt, userPrompt);
         if (local.success && local.text && local.text.trim().length > 20) {
             if (typeof onStreamChunk === 'function') onStreamChunk(local.text);
@@ -535,10 +543,54 @@ class CortexLocalAIGatewayEngine {
     }
 
     /**
-     * Desk routing. Cloud fallback stays closed unless the user allowed it.
+     * Desk routing. Prefers backend Ollama when hosted by cortex_server.py; cloud fallback stays closed unless allowed.
      */
     async tryDeskAnswer(query, sources, onStreamChunk, options = {}) {
         const dataScope = (options && options.dataScope) || 'public';
+        const hasBackend = Boolean(
+            typeof window !== 'undefined' &&
+            window.CortexPrivateAssistant &&
+            window.CortexPrivateAssistant.backendAvailable &&
+            typeof window.CortexPrivateAssistant.askLocalOllama === 'function'
+        );
+
+        if (hasBackend) {
+            const { systemPrompt, userPrompt } = this.buildDeskPrompts(query, sources);
+            const backendRes = await window.CortexPrivateAssistant.askLocalOllama(userPrompt, systemPrompt, dataScope);
+            if (backendRes && backendRes.success && backendRes.text && backendRes.text.trim().length > 10) {
+                if (typeof onStreamChunk === 'function') onStreamChunk(backendRes.text);
+                const formatted = typeof formatAIResponseHTML === 'function' ? formatAIResponseHTML(backendRes.text) : backendRes.text;
+                return {
+                    active: true,
+                    allowCloud: false,
+                    html: formatted,
+                    modelUsed: `Local Ollama • ${backendRes.modelUsed || 'gpt-oss:20b'} (Offline · $0.00)`,
+                    costUSD: 0
+                };
+            }
+            if (backendRes && backendRes.authRequired) {
+                return {
+                    active: true,
+                    allowCloud: false,
+                    html: '',
+                    modelUsed: 'Extractive Fallback (Sign in for Local Ollama)',
+                    costUSD: 0,
+                    error: 'Sign in to your Cortex Account on this URL to synthesize answers with local Ollama (gpt-oss:20b).',
+                    useExtractive: true
+                };
+            }
+            const allowFallback = this.isCloudAllowed(dataScope);
+            return {
+                active: true,
+                allowCloud: allowFallback,
+                html: '',
+                modelUsed: 'Extractive Fallback (Local Ollama offline)',
+                costUSD: 0,
+                error: (backendRes && backendRes.error) || 'Local Ollama did not respond.',
+                useExtractive: !allowFallback
+            };
+        }
+
         if (this.classifyDataScope(dataScope) === 'personal') {
             const localOnlyRes = await this.generateCompletion(query, sources, onStreamChunk);
             if (localOnlyRes && localOnlyRes.success && localOnlyRes.html) {

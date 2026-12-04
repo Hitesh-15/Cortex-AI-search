@@ -8,11 +8,14 @@ import mimetypes
 import socketserver
 import threading
 import time
+import xml.etree.ElementTree as ET
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
+
+import requests
 
 from private_assistant.action_log import answer_log_question, get_user_logs, log_action
 from private_assistant.advisor import (
@@ -38,7 +41,7 @@ from private_assistant.auth import (
     verify_firebase_id_token,
     verify_session_cookie_value,
 )
-from private_assistant.config import REPO_ROOT, AppConfig, save_install_settings
+from private_assistant.config import REPO_ROOT, AppConfig, load_install_settings, save_install_settings
 from private_assistant.cost_controls import fetch_openrouter_usage, route_model
 from private_assistant.db import (
     _DB_LOCK,
@@ -68,7 +71,7 @@ from private_assistant.gmail_service import (
     sync_user_gmail,
     verify_oauth_state,
 )
-from private_assistant.guardrails import PerUserRateLimiter, format_error
+from private_assistant.guardrails import OutboundGuard, PerUserRateLimiter, format_error
 from private_assistant.health import collect_health, render_health_html
 from private_assistant.items import build_item_url, create_item, get_item, render_item_page
 from private_assistant.llm_queue import OllamaRequestQueue
@@ -82,6 +85,62 @@ from private_assistant.scorecard import (
     send_monthly_scorecard_summary,
 )
 from private_assistant.vault_rag import get_vault_status, query_vault, reindex_vault, resolve_user_vault_dir
+
+
+_TRENDING_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+
+
+def _fetch_live_finance_trending_cards() -> list[dict[str, Any]]:
+    """Fetch current market & NVDA/index headlines via Yahoo Finance RSS (10-min TTL)."""
+    now = time.time()
+    cached = _TRENDING_CACHE.get("finance")
+    if cached and (now - cached[0]) < 600.0:
+        return cached[1]
+    try:
+        url = OutboundGuard.validate_url(
+            "https://feeds.finance.yahoo.com/rss/2.0/headline?s=NVDA,SPY,QQQ,AAPL,MSFT,%5EGSPC&region=US&lang=en-US",
+            purpose="public_trending_finance",
+            data_scope="public",
+            method="GET",
+        )
+        resp = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=6)
+        if resp.status_code != 200 or not resp.text:
+            return cached[1] if cached else []
+        root = ET.fromstring(resp.text)
+    except Exception:
+        return cached[1] if cached else []
+
+    cards: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for item in root.findall(".//item"):
+        title = (item.findtext("title") or "").strip()
+        if not title or len(title) < 15 or len(title) > 105:
+            continue
+        key = title.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        pub_raw = (item.findtext("pubDate") or "").strip()
+        pub_short = " ".join(pub_raw.split()[:4]) if pub_raw else "Live Yahoo Finance"
+        link = (item.findtext("link") or "").strip()
+        cards.append(
+            {
+                "icon": "fa-chart-line",
+                "tagClass": "tag-finance",
+                "tagText": "Live Market",
+                "title": title,
+                "sub": f"{pub_short} • Yahoo Finance",
+                "meta": f"{pub_short} • Live Market Signal",
+                "query": title,
+                "source_url": link,
+            }
+        )
+        if len(cards) >= 6:
+            break
+
+    if cards:
+        _TRENDING_CACHE["finance"] = (now, cards)
+    return cards
 
 
 class ServerContext:
@@ -348,6 +407,21 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             self._send_json(200 if models_info.get("ok") else 503, models_info)
             return
 
+        if path == "/api/trending":
+            qs = parse_qs(parsed.query)
+            mode = ((qs.get("mode") or ["finance"])[0] or "finance").strip().lower()
+            cards = _fetch_live_finance_trending_cards() if mode == "finance" else []
+            self._send_json(200, {"ok": True, "mode": mode, "cards": cards})
+            return
+
+        if path == "/api/auth/firebase-config":
+            install_data = load_install_settings(self.ctx.config.install_settings_path)
+            fb_cfg = install_data.get("firebase_web_config")
+            if not isinstance(fb_cfg, dict) or not fb_cfg.get("apiKey") or not fb_cfg.get("projectId"):
+                fb_cfg = None
+            self._send_json(200, {"ok": True, "configured": bool(fb_cfg), "config": fb_cfg})
+            return
+
         if path == "/api/gmail/callback":
             qs = parse_qs(parsed.query)
             accept = (self.headers.get("Accept") or "").lower()
@@ -524,6 +598,35 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                     "Set-Cookie": f"{SESSION_COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0",
                 },
             )
+            return
+
+        if path == "/api/auth/firebase-config":
+            raw_cfg = body.get("config") if isinstance(body.get("config"), dict) else body
+            allowed_keys = ("apiKey", "authDomain", "projectId", "appId", "storageBucket", "messagingSenderId")
+            clean_cfg = {k: str(raw_cfg.get(k) or "").strip() for k in allowed_keys if raw_cfg.get(k)}
+            if not clean_cfg.get("apiKey") or not clean_cfg.get("authDomain") or not clean_cfg.get("projectId"):
+                self._send_json(
+                    400,
+                    format_error(
+                        "INVALID_FIREBASE_CONFIG",
+                        "Firebase config must include apiKey, authDomain, and projectId.",
+                        "Paste your Firebase Console web config JSON.",
+                    ),
+                )
+                return
+            expected_pid = (self.ctx.config.firebase_project_id or "").strip()
+            if expected_pid and clean_cfg["projectId"] != expected_pid:
+                self._send_json(
+                    403,
+                    format_error(
+                        "PROJECT_MISMATCH",
+                        f"Firebase project `{clean_cfg['projectId']}` does not match server FIREBASE_PROJECT_ID (`{expected_pid}`).",
+                        "Paste the web config for the Firebase project configured in .env.",
+                    ),
+                )
+                return
+            save_install_settings(self.ctx.config.install_settings_path, {"firebase_web_config": clean_cfg})
+            self._send_json(200, {"ok": True, "configured": True, "config": clean_cfg})
             return
 
         if path == "/api/admin/invites":

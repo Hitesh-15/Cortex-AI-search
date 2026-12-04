@@ -212,6 +212,48 @@ class TestReq6MultiUserQueue(unittest.TestCase):
         self.assertIn("Max-Age=0", logout_resp.headers.get("Set-Cookie", ""))
         self.assertEqual(bob_sess.get(f"{self.base_url}/scorecard", timeout=5).status_code, 401)
 
+    def test_firebase_web_config_sync_and_trending_endpoint(self):
+        # Initially unconfigured
+        init_cfg = requests.get(f"{self.base_url}/api/auth/firebase-config", timeout=5)
+        self.assertEqual(init_cfg.status_code, 200)
+        self.assertFalse(init_cfg.json()["configured"])
+
+        # Mismatched Firebase project ID is rejected (403)
+        bad_save = requests.post(
+            f"{self.base_url}/api/auth/firebase-config",
+            json={"config": {"apiKey": "AIzaTestKey", "authDomain": "wrong.firebaseapp.com", "projectId": "wrong-proj"}},
+            timeout=5,
+        )
+        self.assertEqual(bad_save.status_code, 403)
+
+        # Matching public Firebase web config is saved & readable from any browser origin on this server
+        good_save = requests.post(
+            f"{self.base_url}/api/auth/firebase-config",
+            json={
+                "config": {
+                    "apiKey": "AIzaPublicWebKey",
+                    "authDomain": "test-firebase-proj.firebaseapp.com",
+                    "projectId": "test-firebase-proj",
+                    "appId": "1:123456:web:abcdef",
+                }
+            },
+            timeout=5,
+        )
+        self.assertEqual(good_save.status_code, 200)
+
+        fetched = requests.get(f"{self.base_url}/api/auth/firebase-config", timeout=5)
+        self.assertEqual(fetched.status_code, 200)
+        self.assertTrue(fetched.json()["configured"])
+        self.assertEqual(fetched.json()["config"]["projectId"], "test-firebase-proj")
+
+        # Live finance trending endpoint returns valid JSON structure (graceful if offline)
+        tr = requests.get(f"{self.base_url}/api/trending?mode=finance", timeout=10)
+        self.assertEqual(tr.status_code, 200)
+        tr_json = tr.json()
+        self.assertTrue(tr_json["ok"])
+        self.assertEqual(tr_json["mode"], "finance")
+        self.assertIsInstance(tr_json["cards"], list)
+
 
 if __name__ == "__main__":
     unittest.main()
