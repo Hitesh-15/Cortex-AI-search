@@ -64,7 +64,7 @@ class AppConfig:
     gmail_sync_interval_minutes: int = 15
     discord_webhook_url: str = ""
     openrouter_api_key: str = ""
-    openrouter_default_model: str = "google/gemini-2.0-flash-lite-001"
+    openrouter_default_model: str = "auto"
     openrouter_monthly_budget_usd: float = 10.0
     vault_dir: Path = field(default_factory=lambda: Path.home() / "Documents" / "Cortex-Vault")
     advisor_scan_interval_minutes: int = 60
@@ -100,7 +100,7 @@ class AppConfig:
             gmail_sync_interval_minutes=max(1, int(os.environ.get("GMAIL_SYNC_INTERVAL_MINUTES", "15") or "15")),
             discord_webhook_url=os.environ.get("DISCORD_WEBHOOK_URL", "").strip(),
             openrouter_api_key=os.environ.get("OPENROUTER_API_KEY", "").strip(),
-            openrouter_default_model=os.environ.get("OPENROUTER_DEFAULT_MODEL", "google/gemini-2.0-flash-lite-001").strip(),
+            openrouter_default_model=os.environ.get("OPENROUTER_DEFAULT_MODEL", "auto").strip() or "auto",
             openrouter_monthly_budget_usd=float(os.environ.get("OPENROUTER_MONTHLY_BUDGET_USD", "10.0") or "10.0"),
             vault_dir=_expand_path(os.environ.get("CORTEX_VAULT_DIR", "~/Documents/Cortex-Vault")),
             advisor_scan_interval_minutes=max(5, int(os.environ.get("ADVISOR_SCAN_INTERVAL_MINUTES", "60") or "60")),

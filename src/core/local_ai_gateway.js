@@ -618,7 +618,7 @@ class CortexLocalAIGatewayEngine {
                     active: true,
                     allowCloud: false,
                     html: formatted,
-                    modelUsed: `OpenRouter • ${orRes.modelUsed || 'gemini-2.0-flash-lite'} (Public Web)`,
+                    modelUsed: `OpenRouter • ${orRes.modelUsed || 'auto'} (Public Web)`,
                     costUSD: 0
                 };
             }

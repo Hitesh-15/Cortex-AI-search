@@ -6,6 +6,7 @@ import html
 import time
 from typing import Any
 
+from private_assistant.cost_controls import is_auto_openrouter_model, resolve_best_openrouter_model
 from private_assistant.network import is_loopback_ip, is_tailscale_ip
 
 
@@ -34,6 +35,26 @@ def collect_health(ctx: Any) -> dict[str, Any]:
     gmail_connections = ctx.conn.execute("SELECT COUNT(*) FROM gmail_tokens").fetchone()[0]
     vault_files = ctx.conn.execute("SELECT COUNT(*) FROM vault_files").fetchone()[0]
     queue_depth = ctx.llm_queue.depth() if hasattr(ctx, "llm_queue") else 0
+
+    or_configured = bool((ctx.config.openrouter_api_key or "").strip())
+    or_default = (ctx.config.openrouter_default_model or "auto").strip() or "auto"
+    or_auto = is_auto_openrouter_model(or_default)
+    or_health: dict[str, Any] = {
+        "configured_in_env": or_configured,
+        "default_model": or_default,
+        "auto_selection": or_auto,
+        "resolved_model": None,
+        "selection_mode": "auto" if or_auto else "pinned",
+    }
+    if or_configured:
+        resolved = resolve_best_openrouter_model(or_default)
+        or_health["resolved_model"] = resolved.get("model")
+        or_health["selection_mode"] = resolved.get("mode", or_health["selection_mode"])
+        if "prompt_per_m" in resolved and "completion_per_m" in resolved:
+            or_health["pricing_per_m"] = {
+                "prompt_usd": resolved["prompt_per_m"],
+                "completion_usd": resolved["completion_per_m"],
+            }
 
     overall_ok = bool(db_ok and bind_safe and ollama_ok)
     degraded_reasons = []
@@ -81,9 +102,7 @@ def collect_health(ctx: Any) -> dict[str, Any]:
             "discord": {
                 "configured_in_env": bool(ctx.config.discord_webhook_url and "REPLACE_" not in ctx.config.discord_webhook_url),
             },
-            "openrouter": {
-                "configured_in_env": bool((ctx.config.openrouter_api_key or "").strip()),
-            },
+            "openrouter": or_health,
         },
     }
 
@@ -97,6 +116,11 @@ def render_health_html(report: dict[str, Any]) -> str:
     if report.get("degraded_reasons"):
         items = "".join(f"<li>{html.escape(r)}</li>" for r in report["degraded_reasons"])
         reasons_html = f'<div class="warn"><strong>Action Needed:</strong><ul>{items}</ul></div>'
+
+    or_comp = comp.get("openrouter") or {}
+    or_status = "Configured" if or_comp.get("configured_in_env") else "Not configured"
+    or_model = or_comp.get("resolved_model") or or_comp.get("default_model") or "auto"
+    or_mode = or_comp.get("selection_mode") or "auto"
 
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -127,6 +151,7 @@ a {{ color:#38bdf8; text-decoration:none; font-weight:600; }}
         <div class="tile"><strong>Local SQLite DB</strong><br>Status: {html.escape(comp['database']['status'])}<br>Size: {comp['database']['size_kb']} KB</div>
         <div class="tile"><strong>Local Ollama</strong><br>Status: {html.escape(comp['ollama']['status'])}<br>Default: <code>{html.escape(str(comp['ollama']['selected_model']))}</code><br>Installed: {html.escape(models_str)}</div>
         <div class="tile"><strong>Workers &amp; Queue</strong><br>Gmail links: {comp['gmail']['connected_accounts']}<br>Vault files: {comp['vault_rag']['indexed_files']}<br>Queue depth: {comp['llm_queue']['depth']}</div>
+        <div class="tile"><strong>Public OpenRouter</strong><br>Key: {html.escape(or_status)}<br>Model ({html.escape(str(or_mode))}): <code>{html.escape(str(or_model))}</code></div>
       </div>
       <p style="color:#94a3b8;font-size:0.84rem;margin-top:14px;">Uptime: {report['uptime_seconds']}s • JSON view: <a href="/health?format=json">/health?format=json</a></p>
     </div>

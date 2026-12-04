@@ -51,7 +51,7 @@ CREATE TABLE IF NOT EXISTS user_settings (
     gmail_interval_min INTEGER NOT NULL DEFAULT 15,
     alert_tags_json TEXT NOT NULL DEFAULT '["job/career","bills","needs-reply"]',
     discord_webhook_url TEXT DEFAULT '',
-    openrouter_model TEXT DEFAULT 'google/gemini-2.0-flash-lite-001',
+    openrouter_model TEXT DEFAULT 'auto',
     openrouter_budget_usd REAL NOT NULL DEFAULT 10.0,
     advisor_interval_min INTEGER NOT NULL DEFAULT 60,
     vault_dir TEXT DEFAULT '',
@@ -267,7 +267,7 @@ def ensure_user(
                     user_id, ollama_model, gmail_interval_min, alert_tags_json,
                     discord_webhook_url, openrouter_model, openrouter_budget_usd,
                     advisor_interval_min, vault_dir, updated_at
-                ) VALUES (?, '', 15, '["job/career","bills","needs-reply"]', '', 'google/gemini-2.0-flash-lite-001', 10.0, 60, '', ?)
+                ) VALUES (?, '', 15, '["job/career","bills","needs-reply"]', '', 'auto', 10.0, 60, '', ?)
                 """,
                 (user_id, now),
             )
@@ -290,7 +290,7 @@ def get_user_settings(conn: sqlite3.Connection, user_id: str) -> dict[str, Any]:
             "gmail_interval_min": 15,
             "alert_tags": ["job/career", "bills", "needs-reply"],
             "discord_webhook_url": "",
-            "openrouter_model": "google/gemini-2.0-flash-lite-001",
+            "openrouter_model": "auto",
             "openrouter_budget_usd": 10.0,
             "advisor_interval_min": 60,
             "vault_dir": "",
@@ -315,7 +315,7 @@ def update_user_settings(conn: sqlite3.Connection, user_id: str, updates: dict[s
         "gmail_interval_min": max(1, int(updates.get("gmail_interval_min", current.get("gmail_interval_min", 15)) or 15)),
         "alert_tags_json": json.dumps([str(t).strip() for t in alert_tags if str(t).strip()]),
         "discord_webhook_url": str(updates.get("discord_webhook_url", current.get("discord_webhook_url", "")) or "").strip(),
-        "openrouter_model": str(updates.get("openrouter_model", current.get("openrouter_model", "google/gemini-2.0-flash-lite-001")) or "").strip(),
+        "openrouter_model": str(updates.get("openrouter_model", current.get("openrouter_model", "auto")) or "").strip(),
         "openrouter_budget_usd": float(updates.get("openrouter_budget_usd", current.get("openrouter_budget_usd", 10.0)) or 10.0),
         "advisor_interval_min": max(5, int(updates.get("advisor_interval_min", current.get("advisor_interval_min", 60)) or 60)),
         "vault_dir": str(updates.get("vault_dir", current.get("vault_dir", "")) or "").strip(),

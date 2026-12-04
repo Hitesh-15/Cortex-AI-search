@@ -7,6 +7,9 @@ import unittest
 from private_assistant.cost_controls import (
     DEFAULT_CHEAP_OPENROUTER_MODEL,
     fetch_openrouter_usage,
+    invalidate_openrouter_model_cache,
+    is_auto_openrouter_model,
+    resolve_best_openrouter_model,
     route_model,
 )
 
@@ -65,6 +68,85 @@ class TestReq13CostControls(unittest.TestCase):
         over_res = fetch_openrouter_usage("dummy_test_key", budget_usd=10.0, http_get=mock_get_over)
         self.assertTrue(over_res["over_budget"])
         self.assertIn("exceeded", over_res["warning"])
+
+    def test_resolve_best_openrouter_model_auto_and_pinned(self):
+        invalidate_openrouter_model_cache()
+        self.assertTrue(is_auto_openrouter_model("auto"))
+        self.assertTrue(is_auto_openrouter_model(""))
+        self.assertTrue(is_auto_openrouter_model("google/gemini-2.0-flash-lite-001"))
+        self.assertFalse(is_auto_openrouter_model("anthropic/claude-sonnet-5.5"))
+
+        # Explicitly pinned model makes zero network calls
+        def fail_if_called(*args, **kwargs):
+            raise AssertionError("Pinned model should not query OpenRouter catalog")
+
+        pinned = resolve_best_openrouter_model("anthropic/claude-sonnet-5.5", http_get=fail_if_called)
+        self.assertEqual(pinned["model"], "anthropic/claude-sonnet-5.5")
+        self.assertEqual(pinned["mode"], "pinned")
+
+        now_ts = 1_800_000_000
+        mock_catalog = {
+            "data": [
+                {
+                    "id": "openai/gpt-6-pro:batch",
+                    "created": now_ts,
+                    "context_length": 1_050_000,
+                    "pricing": {"prompt": "0.0000005", "completion": "0.000002"},
+                },
+                {
+                    "id": "google/gemini-3.9-flash:free",
+                    "created": now_ts,
+                    "context_length": 1_048_576,
+                    "pricing": {"prompt": "0", "completion": "0"},
+                },
+                {
+                    "id": "google/gemini-4-preview",
+                    "created": now_ts,
+                    "context_length": 1_048_576,
+                    "pricing": {"prompt": "0.0000005", "completion": "0.000002"},
+                },
+                {
+                    "id": "openai/gpt-6.2-sol",
+                    "created": now_ts,
+                    "context_length": 1_050_000,
+                    "pricing": {"prompt": "0.000002", "completion": "0.000010"},
+                },
+                {
+                    "id": "anthropic/claude-haiku-5.5",
+                    "created": now_ts - 86400 * 5,
+                    "context_length": 1_000_000,
+                    "pricing": {"prompt": "0.0000001", "completion": "0.0000005"},
+                },
+                {
+                    "id": "qwen/qwen3.7-plus",
+                    "created": now_ts - 86400 * 10,
+                    "context_length": 1_000_000,
+                    "pricing": {"prompt": "0.00000032", "completion": "0.00000128"},
+                },
+                {
+                    "id": "google/gemini-2.5-flash",
+                    "created": now_ts - 86400 * 240,
+                    "context_length": 1_000_000,
+                    "pricing": {"prompt": "0.00000015", "completion": "0.0000006"},
+                },
+            ]
+        }
+
+        def mock_get_catalog(url, headers=None, timeout=8):
+            return _DummyOpenRouterResp(200, mock_catalog)
+
+        for sentinel in ("auto", "", "google/gemini-2.0-flash-lite-001"):
+            res = resolve_best_openrouter_model(sentinel, http_get=mock_get_catalog)
+            self.assertEqual(res["mode"], "auto")
+            self.assertEqual(res["model"], "qwen/qwen3.7-plus")
+
+        # Network error falls back cleanly to openrouter/auto
+        def mock_get_fail(url, headers=None, timeout=8):
+            raise RuntimeError("network down")
+
+        fallback = resolve_best_openrouter_model("auto", http_get=mock_get_fail)
+        self.assertEqual(fallback["mode"], "auto_fallback")
+        self.assertEqual(fallback["model"], "openrouter/auto")
 
 
 if __name__ == "__main__":

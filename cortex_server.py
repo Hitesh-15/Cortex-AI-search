@@ -43,7 +43,13 @@ from private_assistant.auth import (
     verify_session_cookie_value,
 )
 from private_assistant.config import REPO_ROOT, AppConfig, load_install_settings, save_install_settings
-from private_assistant.cost_controls import fetch_openrouter_usage, route_model
+from private_assistant.cost_controls import (
+    fetch_openrouter_usage,
+    invalidate_openrouter_model_cache,
+    is_auto_openrouter_model,
+    resolve_best_openrouter_model,
+    route_model,
+)
 from private_assistant.db import (
     _DB_LOCK,
     delete_note,
@@ -866,7 +872,21 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                 user_settings=settings,
                 local_default=self.ctx.ollama.default_model,
             )
-            chosen_model = str(routed.get("model") or self.ctx.config.openrouter_default_model or "google/gemini-2.0-flash-lite-001").strip()
+            user_model = str(settings.get("openrouter_model") or "").strip()
+            env_model = str(self.ctx.config.openrouter_default_model or "").strip()
+            if explicit_model:
+                chosen_model = explicit_model
+                auto_selected = False
+            elif not is_auto_openrouter_model(user_model):
+                chosen_model = user_model
+                auto_selected = False
+            elif not is_auto_openrouter_model(env_model):
+                chosen_model = env_model
+                auto_selected = False
+            else:
+                resolved = resolve_best_openrouter_model("auto")
+                chosen_model = str(resolved.get("model") or "openrouter/auto").strip()
+                auto_selected = True
             system_prompt = str(body.get("system_prompt") or "")
             messages: list[dict[str, str]] = []
             if system_prompt:
@@ -879,17 +899,27 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                     data_scope="public",
                     method="POST",
                 )
+                or_headers = {
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": "application/json",
+                    "HTTP-Referer": "https://ai.ambulkar.com",
+                    "X-Title": "Cortex Private Assistant",
+                }
                 resp = requests.post(
                     or_url,
-                    headers={
-                        "Authorization": f"Bearer {api_key}",
-                        "Content-Type": "application/json",
-                        "HTTP-Referer": "https://ai.ambulkar.com",
-                        "X-Title": "Cortex Private Assistant",
-                    },
+                    headers=or_headers,
                     json={"model": chosen_model, "messages": messages},
                     timeout=30,
                 )
+                if resp.status_code in (400, 404) and auto_selected and chosen_model != "openrouter/auto":
+                    invalidate_openrouter_model_cache()
+                    chosen_model = "openrouter/auto"
+                    resp = requests.post(
+                        or_url,
+                        headers=or_headers,
+                        json={"model": chosen_model, "messages": messages},
+                        timeout=30,
+                    )
                 if resp.status_code != 200:
                     self._send_json(
                         502,
@@ -912,7 +942,17 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                         format_error("OPENROUTER_EMPTY", "OpenRouter returned an empty completion.", "Retry your search query."),
                     )
                     return
-                self._send_json(200, {"ok": True, "text": text, "model_used": chosen_model, "via": "openrouter_public"})
+                model_used = str(payload.get("model") or chosen_model).strip() or chosen_model
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "text": text,
+                        "model_used": model_used,
+                        "auto_selected": auto_selected,
+                        "via": "openrouter_public",
+                    },
+                )
             except Exception as exc:
                 self._send_json(
                     502,
