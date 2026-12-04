@@ -28,6 +28,14 @@ from private_assistant.db import (
     upsert_thread,
     get_user_settings,
 )
+from private_assistant.gmail_service import (
+    GmailScheduler,
+    TokenCrypto,
+    build_auth_url as build_gmail_auth_url,
+    exchange_code as exchange_gmail_code,
+    set_gmail_schedule,
+    sync_user_gmail,
+)
 from private_assistant.guardrails import PerUserRateLimiter
 from private_assistant.items import build_item_url, create_item, get_item, render_item_page
 from private_assistant.ollama_client import OllamaClient
@@ -45,7 +53,12 @@ class ServerContext:
             base_url=self.config.ollama_base_url,
             default_model=self.config.ollama_default_model,
         )
+        self.crypto = TokenCrypto(
+            key_str=self.config.token_encryption_key,
+            fallback_key_file=self.config.db_path.parent / ".fernet.key",
+        )
         self.rate_limiter = PerUserRateLimiter(max_requests=120, window_seconds=60.0)
+        self.gmail_scheduler = GmailScheduler(self.conn, self.crypto, self.config, self.ollama)
         self.started_at_epoch = __import__("time").time()
 
     def close(self) -> None:
@@ -213,6 +226,19 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
         if path == "/api/emails":
             self._send_json(200, {"ok": True, "user_id": uid, "emails": list_emails(self.ctx.conn, uid)})
             return
+        if path == "/api/gmail/auth-url":
+            res = build_gmail_auth_url(self.ctx.config, uid)
+            self._send_json(200 if res.get("ok") else 400, res)
+            return
+        if path == "/api/gmail/callback":
+            qs = parse_qs(parsed.query)
+            code = (qs.get("code") or [""])[0]
+            if not code:
+                self._send_json(400, {"ok": False, "error": "Missing OAuth authorization code.", "next_step": "Complete Google consent screen."})
+                return
+            res = exchange_gmail_code(self.ctx.conn, self.ctx.crypto, self.ctx.config, uid, code)
+            self._send_json(200 if res.get("ok") else 400, res)
+            return
         if path == "/api/settings":
             settings = get_user_settings(self.ctx.conn, uid)
             if not settings.get("ollama_model"):
@@ -222,6 +248,16 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
         if path == "/api/data/export":
             bundle = export_user_data(self.ctx.conn, uid)
             self._send_json(200, bundle, download_filename=f"cortex-export-{uid}.json")
+            return
+
+        if path == "/api/gmail/sync":
+            res = sync_user_gmail(self.ctx.conn, self.ctx.crypto, self.ctx.config, uid, self.ctx.ollama)
+            self._send_json(200 if res.get("ok") else 400, res)
+            return
+        if path == "/api/gmail/schedule":
+            interval = int(body.get("gmail_interval_min") or 15)
+            res = set_gmail_schedule(self.ctx.conn, uid, interval)
+            self._send_json(200, res)
             return
 
         self._send_json(404, {"ok": False, "error": f"Unknown API endpoint: {path}", "next_step": "Check the API route."})
@@ -288,6 +324,16 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(403, {"ok": False, "error": str(exc), "next_step": "Create your own note ID."})
             return
 
+        if path == "/api/gmail/sync":
+            res = sync_user_gmail(self.ctx.conn, self.ctx.crypto, self.ctx.config, uid, self.ctx.ollama)
+            self._send_json(200 if res.get("ok") else 400, res)
+            return
+        if path == "/api/gmail/schedule":
+            interval = int(body.get("gmail_interval_min") or 15)
+            res = set_gmail_schedule(self.ctx.conn, uid, interval)
+            self._send_json(200, res)
+            return
+
         self._send_json(404, {"ok": False, "error": f"Unknown API endpoint: {path}", "next_step": "Check the API route."})
 
     def do_PUT(self) -> None:
@@ -310,6 +356,16 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                 save_install_settings(self.ctx.config.install_settings_path, {"ollama_model": str(body["ollama_model"]).strip()})
                 self.ctx.ollama.default_model = str(body["ollama_model"]).strip()
             self._send_json(200, {"ok": True, "settings": updated})
+            return
+
+        if path == "/api/gmail/sync":
+            res = sync_user_gmail(self.ctx.conn, self.ctx.crypto, self.ctx.config, uid, self.ctx.ollama)
+            self._send_json(200 if res.get("ok") else 400, res)
+            return
+        if path == "/api/gmail/schedule":
+            interval = int(body.get("gmail_interval_min") or 15)
+            res = set_gmail_schedule(self.ctx.conn, uid, interval)
+            self._send_json(200, res)
             return
 
         self._send_json(404, {"ok": False, "error": f"Unknown API endpoint: {path}", "next_step": "Check the API route."})
@@ -343,6 +399,16 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             self._send_json(200, res)
             return
 
+        if path == "/api/gmail/sync":
+            res = sync_user_gmail(self.ctx.conn, self.ctx.crypto, self.ctx.config, uid, self.ctx.ollama)
+            self._send_json(200 if res.get("ok") else 400, res)
+            return
+        if path == "/api/gmail/schedule":
+            interval = int(body.get("gmail_interval_min") or 15)
+            res = set_gmail_schedule(self.ctx.conn, uid, interval)
+            self._send_json(200, res)
+            return
+
         self._send_json(404, {"ok": False, "error": f"Unknown API endpoint: {path}", "next_step": "Check the API route."})
 
 
@@ -369,6 +435,7 @@ def start_server(host: str | None = None, port: int | None = None, config: AppCo
 def main() -> None:
     cfg = AppConfig.from_env()
     srv, ctx, _thread = start_server(config=cfg)
+    ctx.gmail_scheduler.start(poll_seconds=60.0)
     actual_host, actual_port = srv.server_address
     print(f"[Cortex Private Assistant] Listening on http://{actual_host}:{actual_port}")
     print(f"[Cortex Private Assistant] Local DB: {cfg.db_path}")
