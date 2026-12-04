@@ -2508,7 +2508,7 @@ async function runAsyncSearchPipeline(userQuery) {
                 const hasKey = Boolean(localStorage.getItem("ambu_key_openrouter") || appState.settings.apiKeys.openrouter || (window.CortexAuthVault?.getActiveKey && CortexAuthVault.getActiveKey()) || (window.CortexPrivateAssistant && window.CortexPrivateAssistant.openRouterConfiguredInEnv));
                 if (hasKey) return "Synthesizing response with OpenRouter...";
                 if (window.CortexLocalAI && window.CortexLocalAI.isEnabled()) return "Synthesizing response with Local Ollama (gpt-oss:20b on CPU)...";
-                return "Synthesizing response with Cortex Neural Engine...";
+                return "Gathering live web sources (Free Extractive Fallback)...";
             })()}</span>
         </div>
     `;
@@ -2856,11 +2856,14 @@ function saveThreadsToLocalStorage() {
 
 // Deep Multi-Angle Web Sources Search Engine
 async function fetchWebSources(query, focusMode, effortLevel) {
-    // 1. Extract clean core subject keywords by stripping query boilerplate prefixes
+    // 1. Extract clean core subject keywords by stripping command/desk prefixes only (preserve news headlines with colons!)
     let subjectQuery = query;
+    const commandColonPrefix = /^(?:deep\s*dive|summarize|explain|compare|financial\s+analysis|technical\s+architecture|detailed\s+technical|provide\s+a|draft\s+an|analyze|search|find|show\s+hn|ask\s+hn|launch\s+hn|tell\s+hn|briefing|research|academic|code|finance|writing)\b/i;
     if (query.includes(":") && !query.startsWith("http")) {
-        const afterColon = query.split(":").slice(1).join(":").trim();
-        if (afterColon.length >= 3) {
+        const colonIdx = query.indexOf(":");
+        const beforeColon = query.slice(0, colonIdx).trim();
+        const afterColon = query.slice(colonIdx + 1).trim();
+        if (commandColonPrefix.test(beforeColon) && afterColon.length >= 3) {
             subjectQuery = afterColon;
         }
     }
@@ -2901,6 +2904,24 @@ async function fetchWebSources(query, focusMode, effortLevel) {
     const isOutageOrStatusQuery =
         /\b(?:services?\s+down|is\s+.+\s+down|are\s+.+\s+down|outage|outages|system\s+status|service\s+status|server\s+status|api\s+down|site\s+down|app\s+down|network\s+outage|service\s+disruption|degraded\s+performance)\b/i.test(qLower) ||
         (/\b(?:down|offline|unreachable)\b/i.test(qLower) && !/\b(?:tear\s*down|shut\s*down|step(?:s|ped)?\s+down|wind(?:ing)?\s+down|double\s+down|trickle\s+down|top[\s\-]down|bottom[\s\-]up|write\s*down|mark\s*down|markdown|prices?\s+down|stocks?\s+down|shares?\s+down|markets?\s+down|yields?\s+down|rates?\s+down|lockdown|slowdown|drawdown|cooldown|countdown|download|downloads|downloaded|downstream|downgrade)\b/i.test(qLower));
+
+    const hasWholeWord = (text, term) => {
+        if (!text || !term) return false;
+        const cleanTerm = String(term).trim().toLowerCase();
+        if (cleanTerm.length < 2) return false;
+        const escaped = cleanTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        return new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`, 'i').test(String(text));
+    };
+
+    const isUnrelatedConsumerProductWiki = (title, queryLower) => {
+        const t = (title || "").trim().toLowerCase();
+        if (t === "google chrome" && !queryLower.includes("chrome")) return true;
+        if (t === "google maps" && !queryLower.includes("maps")) return true;
+        if (t === "google search" && !/\bgoogle search\b/.test(queryLower)) return true;
+        if (t === "google play" && !queryLower.includes("google play")) return true;
+        if (t === "google translate" && !queryLower.includes("translate")) return true;
+        return false;
+    };
 
     const addSource = (title, domain, url, snippet, extraMeta = null) => {
         if (!title || !url) return;
@@ -3086,14 +3107,22 @@ async function fetchWebSources(query, focusMode, effortLevel) {
                                     continue;
                                 }
 
-                                const matchingKeyTerms = qKeyTerms.filter(t => t.length > 2 && combined.includes(t));
-                                if (qKeyTerms.length >= 3 && matchingKeyTerms.length < 2 && !combined.includes(cleanQuery.toLowerCase())) {
+                                // Reject generic Google product homonyms (Chrome/Maps/Search) when query is about billing, cloud, collections, etc.
+                                if (isUnrelatedConsumerProductWiki(p.title, qLower)) {
+                                    continue;
+                                }
+
+                                const matchingKeyTerms = qKeyTerms.filter(t => t.length >= 2 && hasWholeWord(combined, t));
+                                const minRequiredTerms = qKeyTerms.length >= 4
+                                    ? Math.min(3, Math.ceil(qKeyTerms.length * 0.45))
+                                    : (qKeyTerms.length === 3 ? 2 : 1);
+                                if (qKeyTerms.length >= 3 && matchingKeyTerms.length < minRequiredTerms && !combined.includes(cleanQuery.toLowerCase())) {
                                     continue;
                                 }
 
                                 const isTopical = (wikiTarget && combined.includes(wikiTarget.toLowerCase())) ||
-                                                  (primaryEntLower.length >= 2 && combined.includes(primaryEntLower)) ||
-                                                  matchingKeyTerms.length >= (qKeyTerms.length >= 3 ? 2 : 1);
+                                                  (primaryEntLower.length >= 2 && hasWholeWord(combined, primaryEntLower) && qKeyTerms.length <= 3) ||
+                                                  matchingKeyTerms.length >= minRequiredTerms;
 
                                 if (!isTopical && !isDigestQuery) {
                                     continue;
@@ -3162,14 +3191,21 @@ async function fetchWebSources(query, focusMode, effortLevel) {
                                     continue;
                                 }
 
-                                const matchingKeyTermsFallback = qKeyTerms.filter(t => t.length > 2 && combinedFallback.includes(t));
-                                if (qKeyTerms.length >= 3 && matchingKeyTermsFallback.length < 2 && !combinedFallback.includes(cleanQuery.toLowerCase())) {
+                                if (isUnrelatedConsumerProductWiki(hit.title, qLower)) {
+                                    continue;
+                                }
+
+                                const matchingKeyTermsFallback = qKeyTerms.filter(t => t.length >= 2 && hasWholeWord(combinedFallback, t));
+                                const minRequiredFallback = qKeyTerms.length >= 4
+                                    ? Math.min(3, Math.ceil(qKeyTerms.length * 0.45))
+                                    : (qKeyTerms.length === 3 ? 2 : 1);
+                                if (qKeyTerms.length >= 3 && matchingKeyTermsFallback.length < minRequiredFallback && !combinedFallback.includes(cleanQuery.toLowerCase())) {
                                     continue;
                                 }
 
                                 const isTopicalFallback = (wikiTarget && combinedFallback.includes(wikiTarget.toLowerCase())) ||
-                                                          (primaryEntLower.length >= 2 && combinedFallback.includes(primaryEntLower)) ||
-                                                          matchingKeyTermsFallback.length >= (qKeyTerms.length >= 3 ? 2 : 1);
+                                                          (primaryEntLower.length >= 2 && hasWholeWord(combinedFallback, primaryEntLower) && qKeyTerms.length <= 3) ||
+                                                          matchingKeyTermsFallback.length >= minRequiredFallback;
 
                                 if (!isTopicalFallback && !isDigestQuery) {
                                     continue;
@@ -3210,122 +3246,229 @@ async function fetchWebSources(query, focusMode, effortLevel) {
             } catch (e) {}
         })(),
 
-        // HackerNews Algolia API
+        // HackerNews Algolia API + URL/Discussion Context Enrichment
         (async () => {
             try {
-                const hnTarget = isOutageOrStatusQuery ? cleanQuery : (entityAnalysis.targetedQuery || shortSearch);
+                const qKeyTerms = (entityAnalysis.keywords || []).map(k => k.toLowerCase());
+                const primaryEntLower = (entityAnalysis.primaryEntity || "").toLowerCase();
+                const hnTerms = qKeyTerms.filter(t => t.length >= 2).slice(0, 7);
+                const hnPrimaryQuery = hnTerms.length >= 2
+                    ? hnTerms.join(' ')
+                    : (isOutageOrStatusQuery ? cleanQuery : (entityAnalysis.targetedQuery || shortSearch));
                 const wantsRecency = isOutageOrStatusQuery || /\b(latest|today|current|recent|breaking|now|this week|update|updates|news)\b/i.test(qLower);
-                const hnUrl = `https://hn.algolia.com/api/v1/search?query=${encodeURIComponent(hnTarget)}&tags=(story,show_hn,ask_hn)&hitsPerPage=6`;
+                const hnUrl = `https://hn.algolia.com/api/v1/search?query=${encodeURIComponent(hnPrimaryQuery)}&tags=(story,show_hn,ask_hn)&hitsPerPage=6`;
                 const hnFetches = [];
                 if (wantsRecency) {
-                    const recentUrl = `https://hn.algolia.com/api/v1/search_by_date?query=${encodeURIComponent(hnTarget)}&tags=story&hitsPerPage=8`;
+                    const recentUrl = `https://hn.algolia.com/api/v1/search_by_date?query=${encodeURIComponent(hnPrimaryQuery)}&tags=story&hitsPerPage=8`;
                     hnFetches.push(fetch(recentUrl, { signal: AbortSignal.timeout(1800), cache: "no-store" }));
                 }
                 hnFetches.push(fetch(hnUrl, { signal: AbortSignal.timeout(1800), cache: "no-store" }));
                 const hnResponses = await Promise.allSettled(hnFetches);
                 const mergedHits = [];
+                const seenHitIds = new Set();
+                const pushUniqueHits = (hitsArr) => {
+                    if (!Array.isArray(hitsArr)) return;
+                    for (const h of hitsArr) {
+                        const hid = String(h?.objectID || h?.title || "");
+                        if (hid && !seenHitIds.has(hid)) {
+                            seenHitIds.add(hid);
+                            mergedHits.push(h);
+                        }
+                    }
+                };
                 for (const r of hnResponses) {
                     if (r.status === "fulfilled" && r.value && r.value.ok) {
                         const d = await r.value.json();
-                        if (d && Array.isArray(d.hits)) mergedHits.push(...d.hits);
+                        pushUniqueHits(d?.hits);
                     }
                 }
-                if (mergedHits.length > 0) {
-                    const data = { hits: mergedHits };
-                    if (data.hits && Array.isArray(data.hits)) {
-                        const primaryEntLower = (entityAnalysis.primaryEntity || "").toLowerCase();
-                        const qKeyTerms = (entityAnalysis.keywords || []).map(k => k.toLowerCase());
 
-                        data.hits.forEach(hit => {
-                            if (hit.title && !hit.title.match(/[\u4e00-\u9fa5]/)) {
-                                let cleanStoryTitle = hit.title
-                                    .replace(/^show hn:\s*/i, '')
-                                    .replace(/^ask hn:\s*/i, '')
-                                    .replace(/\[\s*(pdf|doc|audio|video|link)\s*\]/gi, '')
-                                    .replace(/\(\s*(pdf|doc|audio|video|link)\s*\)/gi, '')
-                                    .replace(/\|\s*(pdf|doc)\s*$/gi, '')
-                                    .replace(/\s*\.{2,}\s*$/, '')
-                                    .trim();
+                // Fallback query with optionalWords when long multi-word headlines miss Algolia's strict AND matching
+                const isRelevantHitTitle = (rawTitle) => {
+                    const tLow = String(rawTitle || "").toLowerCase();
+                    const matches = qKeyTerms.filter(k => k.length > 2 && tLow.includes(k));
+                    if (qKeyTerms.length >= 3 && matches.length < 2 && !tLow.includes(cleanQuery.toLowerCase())) {
+                        return false;
+                    }
+                    return (primaryEntLower.length >= 2 && tLow.includes(primaryEntLower)) ||
+                        matches.length >= (qKeyTerms.length >= 3 ? 2 : 1);
+                };
 
-                                // Relevance Gate: Story title must match primary entity or core query terms
-                                const titleLower = cleanStoryTitle.toLowerCase();
-                                const matchingHNTerms = qKeyTerms.filter(k => k.length > 2 && titleLower.includes(k));
-                                if (qKeyTerms.length >= 3 && matchingHNTerms.length < 2 && !titleLower.includes(cleanQuery.toLowerCase())) {
-                                    return;
-                                }
-                                const isRelevantStory = (primaryEntLower.length >= 2 && titleLower.includes(primaryEntLower)) ||
-                                                        matchingHNTerms.length >= (qKeyTerms.length >= 3 ? 2 : 1);
-                                if (!isRelevantStory) {
-                                    return;
-                                }
+                const initialRelevantCount = mergedHits.filter(h => h?.title && isRelevantHitTitle(h.title)).length;
+                if (initialRelevantCount === 0 && qKeyTerms.length >= 3) {
+                    try {
+                        const optQuery = qKeyTerms.slice(0, 6).join(' ');
+                        const optUrl = `https://hn.algolia.com/api/v1/search?query=${encodeURIComponent(optQuery)}&optionalWords=${encodeURIComponent(optQuery)}&tags=(story,show_hn,ask_hn)&hitsPerPage=6`;
+                        const optRes = await fetch(optUrl, { signal: AbortSignal.timeout(1800), cache: "no-store" });
+                        if (optRes.ok) {
+                            const optData = await optRes.json();
+                            pushUniqueHits(optData?.hits);
+                        }
+                    } catch (e) {}
+                }
 
-                                let rawUrl = hit.url || `https://news.ycombinator.com/item?id=${hit.objectID}`;
-                                // If URL points to a raw .pdf file that may be expired or inaccessible, fallback to the canonical HN discussion link
-                                if (rawUrl.toLowerCase().endsWith('.pdf')) {
-                                    rawUrl = `https://news.ycombinator.com/item?id=${hit.objectID}`;
-                                }
-                                const dom = rawUrl.match(/https?:\/\/([^\/]+)/)?.[1] || "news.ycombinator.com";
-
-                                let storySnippet = "";
-                                if (hit.story_text) {
-                                    // Extract destination URL from href attribute first to avoid display text truncation with '...'
-                                    const hrefMatch = hit.story_text.match(/href=["']([^"']+)["']/i);
-                                    const rawCanonical = hrefMatch ? hrefMatch[1].replace(/&#x2F;/g, '/').replace(/&amp;/g, '&') : "";
-
-                                    const textOnly = hit.story_text
-                                        .replace(/<[^>]+>/g, ' ')
-                                        .replace(/&#x2F;/g, '/')
-                                        .replace(/&#x27;/g, "'")
-                                        .replace(/&quot;/g, '"')
-                                        .replace(/&amp;/g, '&')
-                                        .replace(/\s+/g, ' ')
-                                        .trim();
-
-                                    // If story_text contains genuine prose (not just a link or URL)
-                                    if (textOnly.length > 25 && !/^(?:https?:)?\/\/[^\s]+$/i.test(textOnly) && !textOnly.startsWith('//') && !textOnly.startsWith('http')) {
-                                        storySnippet = textOnly.substring(0, 350);
-                                    } else {
-                                        // Try extracting slug from canonical href first, falling back to textOnly
-                                        const urlForSlug = rawCanonical || textOnly;
-                                        const slugMatch = urlForSlug.match(/https?:\/\/[^\s"'<>]+\/([a-z0-9\-_]{12,})/i);
-                                        if (slugMatch && slugMatch[1]) {
-                                            // Strip trailing file extensions or numeric article identifiers (e.g. .1391214.0.html)
-                                            let rawSlug = slugMatch[1].replace(/\.(?:html?|php|asp|jsp)$/i, '').replace(/\.\d+.*$/, '');
-                                            // Reject truncated slugs ending in ... or short trailing fragment
-                                            rawSlug = rawSlug.replace(/\.{2,}$/, '').replace(/[-_]+$/, '');
-                                            if (rawSlug.length >= 15 && !/[-_][a-z]{1,2}$/i.test(rawSlug)) {
-                                                const readableSlug = rawSlug.replace(/[-_]+/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
-                                                storySnippet = `${readableSlug}.`;
-                                            }
-                                        }
-                                    }
-                                }
-                                const createdMs = hit.created_at ? Date.parse(hit.created_at) : (hit.created_at_i ? hit.created_at_i * 1000 : NaN);
-                                const ageHours = Number.isFinite(createdMs) ? ((Date.now() - createdMs) / 3600000) : Infinity;
-                                const pts = hit.points || 0;
-                                const cmts = hit.num_comments || 0;
-                                let finalSnippet = storySnippet;
-                                if (!finalSnippet) {
-                                    if (isOutageOrStatusQuery && Number.isFinite(createdMs)) {
-                                        const utcStamp = new Date(createdMs).toISOString().replace("T", " ").slice(0, 16) + " UTC";
-                                        finalSnippet = `Incident report "${cleanStoryTitle}" via ${dom} (logged ${utcStamp}; ${pts} upvotes, ${cmts} technical status reports).`;
-                                    } else {
-                                        let cleanHeadline = cleanStoryTitle;
-                                        if (!cleanHeadline.endsWith('.')) cleanHeadline += '.';
-                                        finalSnippet = cleanHeadline;
-                                    }
-                                }
-                                if (cleanStoryTitle.length > 5) {
-                                    addSource(cleanStoryTitle, dom, rawUrl, finalSnippet, {
-                                        metaCreatedAtMs: Number.isFinite(createdMs) ? createdMs : null,
-                                        metaAgeHours: Number.isFinite(ageHours) ? ageHours : null,
-                                        metaPoints: pts,
-                                        metaComments: cmts,
-                                        hnDiscussionUrl: `https://news.ycombinator.com/item?id=${hit.objectID}`
-                                    });
+                const extractReadableUrlContext = (urlStr) => {
+                    if (!urlStr) return "";
+                    try {
+                        const u = new URL(urlStr);
+                        const segs = u.pathname.split('/').filter(Boolean);
+                        for (let idx = segs.length - 1; idx >= 0; idx--) {
+                            let seg = segs[idx]
+                                .replace(/\.(?:html?|php|asp|jsp|pdf)$/i, '')
+                                .replace(/^\d+[-_]?/, '')
+                                .replace(/\.{2,}$/, '')
+                                .trim();
+                            if (seg.length >= 15 && /[-_]/.test(seg) && !/^[a-f0-9-]{20,}$/i.test(seg)) {
+                                const readable = seg.replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
+                                if (readable.split(' ').length >= 4) {
+                                    return readable.charAt(0).toUpperCase() + readable.slice(1);
                                 }
                             }
-                        });
+                        }
+                    } catch (e) {}
+                    return "";
+                };
+
+                if (mergedHits.length > 0) {
+                    const matchedStories = [];
+
+                    mergedHits.forEach(hit => {
+                        if (hit.title && !hit.title.match(/[\u4e00-\u9fa5]/)) {
+                            let cleanStoryTitle = hit.title
+                                .replace(/^show hn:\s*/i, '')
+                                .replace(/^ask hn:\s*/i, '')
+                                .replace(/\[\s*(pdf|doc|audio|video|link)\s*\]/gi, '')
+                                .replace(/\(\s*(pdf|doc|audio|video|link)\s*\)/gi, '')
+                                .replace(/\|\s*(pdf|doc)\s*$/gi, '')
+                                .replace(/\s*\.{2,}\s*$/, '')
+                                .trim();
+
+                            if (!isRelevantHitTitle(cleanStoryTitle)) {
+                                return;
+                            }
+
+                            let rawUrl = hit.url || `https://news.ycombinator.com/item?id=${hit.objectID}`;
+                            if (rawUrl.toLowerCase().endsWith('.pdf')) {
+                                rawUrl = `https://news.ycombinator.com/item?id=${hit.objectID}`;
+                            }
+                            const dom = rawUrl.match(/https?:\/\/([^\/]+)/)?.[1]?.replace(/^www\./, '') || "news.ycombinator.com";
+                            const urlTopic = extractReadableUrlContext(rawUrl);
+
+                            let storySnippet = "";
+                            if (hit.story_text) {
+                                const hrefMatch = hit.story_text.match(/href=["']([^"']+)["']/i);
+                                const rawCanonical = hrefMatch ? hrefMatch[1].replace(/&#x2F;/g, '/').replace(/&amp;/g, '&') : "";
+
+                                const textOnly = hit.story_text
+                                    .replace(/<[^>]+>/g, ' ')
+                                    .replace(/&#x2F;/g, '/')
+                                    .replace(/&#x27;/g, "'")
+                                    .replace(/&quot;/g, '"')
+                                    .replace(/&amp;/g, '&')
+                                    .replace(/\s+/g, ' ')
+                                    .trim();
+
+                                if (textOnly.length > 25 && !/^(?:https?:)?\/\/[^\s]+$/i.test(textOnly) && !textOnly.startsWith('//') && !textOnly.startsWith('http')) {
+                                    storySnippet = textOnly.substring(0, 350);
+                                } else {
+                                    const urlForSlug = rawCanonical || textOnly;
+                                    const slugContext = extractReadableUrlContext(urlForSlug);
+                                    if (slugContext) storySnippet = `${slugContext}.`;
+                                }
+                            }
+                            const createdMs = hit.created_at ? Date.parse(hit.created_at) : (hit.created_at_i ? hit.created_at_i * 1000 : NaN);
+                            const dateStr = Number.isFinite(createdMs) ? new Date(createdMs).toISOString().slice(0, 10) : "";
+                            const ageHours = Number.isFinite(createdMs) ? ((Date.now() - createdMs) / 3600000) : Infinity;
+                            const pts = hit.points || 0;
+                            const cmts = hit.num_comments || 0;
+                            let finalSnippet = storySnippet;
+                            if (!finalSnippet) {
+                                if (isOutageOrStatusQuery && Number.isFinite(createdMs)) {
+                                    const utcStamp = new Date(createdMs).toISOString().replace("T", " ").slice(0, 16) + " UTC";
+                                    finalSnippet = `Incident report "${cleanStoryTitle}" via ${dom} (logged ${utcStamp}; ${pts} upvotes, ${cmts} technical status reports).`;
+                                } else if (urlTopic && urlTopic.toLowerCase() !== cleanStoryTitle.toLowerCase()) {
+                                    finalSnippet = `Reported by ${dom}${dateStr ? ` (${dateStr})` : ''}: "${cleanStoryTitle}" — topic details: ${urlTopic} (${pts} HN points, ${cmts} comments).`;
+                                } else {
+                                    finalSnippet = `Reported by ${dom}${dateStr ? ` on ${dateStr}` : ''}: "${cleanStoryTitle}" (${pts} HN points, ${cmts} comments).`;
+                                }
+                            }
+                            if (cleanStoryTitle.length > 5) {
+                                const storyMeta = {
+                                    objectID: hit.objectID,
+                                    title: cleanStoryTitle,
+                                    dom,
+                                    rawUrl,
+                                    hasStoryText: Boolean(storySnippet),
+                                    pts,
+                                    cmts,
+                                    dateStr,
+                                    urlTopic
+                                };
+                                matchedStories.push(storyMeta);
+                                addSource(cleanStoryTitle, dom, rawUrl, finalSnippet, {
+                                    metaCreatedAtMs: Number.isFinite(createdMs) ? createdMs : null,
+                                    metaAgeHours: Number.isFinite(ageHours) ? ageHours : null,
+                                    metaPoints: pts,
+                                    metaComments: cmts,
+                                    urlTopicContext: urlTopic,
+                                    hnDiscussionUrl: `https://news.ycombinator.com/item?id=${hit.objectID}`
+                                });
+                            }
+                        }
+                    });
+
+                    // Enrich the single highest-engagement story with 1-2 factual HN discussion excerpts when it has no body text
+                    matchedStories.sort((a, b) => (b.pts + b.cmts) - (a.pts + a.cmts));
+                    const topStory = matchedStories[0];
+                    if (topStory && topStory.objectID && topStory.cmts >= 5 && !topStory.hasStoryText) {
+                        try {
+                            const itemRes = await fetch(`https://hn.algolia.com/api/v1/items/${encodeURIComponent(topStory.objectID)}`, {
+                                signal: AbortSignal.timeout(1800),
+                                cache: "no-store"
+                            });
+                            if (itemRes.ok) {
+                                const itemData = await itemRes.json();
+                                const rawKids = Array.isArray(itemData?.children) ? itemData.children : [];
+                                const cleanComments = [];
+                                const stripHtml = (s) => String(s || "")
+                                    .replace(/<p>/gi, ' ')
+                                    .replace(/<[^>]+>/g, ' ')
+                                    .replace(/&#x2F;/g, '/')
+                                    .replace(/&#x27;/g, "'")
+                                    .replace(/&quot;/g, '"')
+                                    .replace(/&gt;/g, '>')
+                                    .replace(/&amp;/g, '&')
+                                    .replace(/https?:\/\/\S+/g, '')
+                                    .replace(/\s+/g, ' ')
+                                    .trim();
+
+                                for (const child of rawKids) {
+                                    if (!child?.text) continue;
+                                    const txt = stripHtml(child.text);
+                                    if (txt.length < 110) continue;
+                                    if (/^(?:yeah|i agree|same here|lol|this is|honestly|imo)\b/i.test(txt) && txt.length < 160) continue;
+                                    if (/\b(?:bullshit|fuck|shit|damn|idiot)\b/i.test(txt)) continue;
+                                    // Cut cleanly at a sentence boundary <= 280 chars
+                                    const clipped = txt.length > 280
+                                        ? (txt.slice(0, 280).replace(/[^.!?]*$/, '').trim() || txt.slice(0, 260).trim() + '...')
+                                        : txt;
+                                    if (clipped.length >= 90) {
+                                        cleanComments.push(clipped);
+                                    }
+                                    if (cleanComments.length >= 2) break;
+                                }
+
+                                if (cleanComments.length > 0) {
+                                    addSource(
+                                        `Hacker News Discussion: ${topStory.title}`,
+                                        "news.ycombinator.com",
+                                        `https://news.ycombinator.com/item?id=${topStory.objectID}`,
+                                        cleanComments.join(' '),
+                                        { isDiscussionExcerpt: true, metaPoints: topStory.pts, metaComments: topStory.cmts }
+                                    );
+                                }
+                            }
+                        } catch (e) {}
                     }
                 }
             } catch (e) {}
@@ -3908,9 +4051,10 @@ const outputCost = (completionTokens / 1000000) * outputRate;
 
 // Render Quiet Single-Row Answer Footer + Export Popover Menu
 function renderUnifiedTelemetryBar(modelDisplay, costUSD, totalTokens, effortClass) {
-    const cleanModelLabel = String(modelDisplay || "Cortex Neural Engine")
-        .replace(/Cortex Neural Extractive Engine\s*\(Free\)/i, "Cortex Neural Engine")
-        .replace(/Cortex Neural Extractive Engine/i, "Cortex Neural Engine");
+    const cleanModelLabel = String(modelDisplay || "Extractive Fallback (No AI Key)")
+        .replace(/Cortex Neural Extractive Engine\s*\(Free\)/i, "Extractive Fallback (No AI Key)")
+        .replace(/Cortex Neural Extractive Engine/i, "Extractive Fallback (No AI Key)")
+        .replace(/^Cortex Neural Engine$/i, "Extractive Fallback (No AI Key)");
     const hasPaidSpend = typeof costUSD === "number" && !isNaN(costUSD) && costUSD > 0;
     const spendTagHTML = hasPaidSpend
         ? `<span class="quiet-spend-tag" title="Exact Query Spend">• $${costUSD.toFixed(5)}</span>`
@@ -7269,25 +7413,24 @@ async def execute_async_pipeline(payload: PipelineRequest):
             }
         }
 
-        // D. Fallback: Intelligent, domain-aware lead synthesis without robotic boilerplate
-        const cleanTitle = (source.title || subj || "").replace(/\s+[-–—|]\s+.*$/, '').replace(/\s*\([^)]*\)/g, '').trim();
-        const combinedDomainContext = (cleanTitle + " " + qLower).toLowerCase();
-        if (/\b(?:brainrot|detox|wellness|health|vacation|lifestyle|retreat|habit|sleep|meditation|mental|screen|nature|travel)\b/i.test(combinedDomainContext)) {
-            return `Recent cultural analysis and wellness research examine the emerging practices and cognitive impact of <strong>${cleanTitle}</strong> in restoring mental focus and offline balance.`;
+        // D. Fallback: Source-grounded lead using actual retrieved article/thread metadata (zero robotic boilerplate)
+        const nonStubSource = activeSources.find(s => !(s.url && (s.url.includes("/search") || s.url.includes("search?") || s.url.includes("site-search")))) || source;
+        const cleanTitle = (nonStubSource?.title || subj || "").replace(/\s+[-–—|]\s+.*$/, '').trim();
+        const isRealRetrievedSource = nonStubSource && !(nonStubSource.url && (nonStubSource.url.includes("/search") || nonStubSource.url.includes("search?") || nonStubSource.url.includes("site-search")));
+        if (isRealRetrievedSource) {
+            const metaDate = nonStubSource.metaCreatedAtMs ? new Date(nonStubSource.metaCreatedAtMs).toISOString().slice(0, 10) : "";
+            const urlCtx = (nonStubSource.urlTopicContext && nonStubSource.urlTopicContext.toLowerCase() !== cleanTitle.toLowerCase())
+                ? ` Covering: <em>${nonStubSource.urlTopicContext}</em>.`
+                : "";
+            const engagement = (typeof nonStubSource.metaPoints === "number" && nonStubSource.metaPoints > 0)
+                ? ` (${nonStubSource.metaPoints} upvotes, ${nonStubSource.metaComments || 0} comments).`
+                : ".";
+            const excerpt = nonStubSource.snippet && !isEchoOfQuery(nonStubSource.snippet) && nonStubSource.snippet.length > 35 && !nonStubSource.snippet.startsWith("Reported by ")
+                ? ` ${nonStubSource.snippet}`
+                : "";
+            return `Primary source on <strong>${nonStubSource.domain || "web"}</strong>${metaDate ? ` (${metaDate})` : ""}: <strong>${cleanTitle}</strong>${engagement}${urlCtx}${excerpt}`;
         }
-        if (/\b(?:ai\b|compute|gpu|silicon|llm|model|machine learning|artificial intelligence|datacenter|transformer|neural)\b/i.test(combinedDomainContext)) {
-            return `Technological analysis and verified computing industry disclosures examine the infrastructure requirements, economic dynamics, and market implications of <strong>${cleanTitle}</strong>.`;
-        }
-        if (/\b(?:software|code|compiler|interpreter|kernel|database|algorithm|network|api|protocol|library|tooling|runtime|framework)\b/i.test(combinedDomainContext)) {
-            return `Technical documentation and verified engineering records outline the implementation specifications and operational principles of <strong>${cleanTitle}</strong>.`;
-        }
-        if (/\b(?:biology|physics|chemistry|quantum|medical|disease|syndrome|climate|geology|ecosystem)\b/i.test(combinedDomainContext)) {
-            return `Scientific literature and empirical research provide observational findings and documented evidence regarding <strong>${cleanTitle}</strong>.`;
-        }
-        if (/\b(?:market|stock|earnings|revenue|valuation|commodity|economy|yield|inflation|trading)\b/i.test(combinedDomainContext)) {
-            return `Market disclosures and verified financial reporting examine the operational performance and macroeconomic positioning of <strong>${cleanTitle}</strong>.`;
-        }
-        return `Documented reporting, research publications, and primary records examine the core characteristics, operational context, and practical significance of <strong>${cleanTitle}</strong>.`;
+        return `No full article text was returned for <strong>${cleanTitle || subject}</strong> via free public search indexes; connect an OpenRouter key (via your private Cortex server or Settings) for live LLM synthesis.`;
     };
 
     // Helper: Extract clean factual sentences for fluid narrative synthesis
@@ -7454,10 +7597,13 @@ async def execute_async_pipeline(payload: PipelineRequest):
             }
         }
 
-        // Guaranteed fallback: If fewer than 2 items in p2Items and query is not a direct factual lookup, extract clean snippet text directly
+        // Grounded fallback: If fewer than 2 items in p2Items, extract real non-stub sources only (zero fabricated filler!)
         if (p2Items.length < 2 && !isDirectFactualLookup) {
-            for (let i = 1; i < Math.min(3, activeSources.length); i++) {
+            for (let i = 0; i < Math.min(5, activeSources.length); i++) {
+                if (p2Items.length >= 2) break;
                 const s = activeSources[i];
+                const isSearchStub = (s.url && (s.url.includes("/search") || s.url.includes("search?") || s.url.includes("site-search")));
+                if (isSearchStub) continue;
                 const sNum = s.num || (i + 1);
                 let rawSnip = s.snippet || s.title || "";
                 let snip = cleanLeadSentence(rawSnip);
@@ -7470,48 +7616,9 @@ async def execute_async_pipeline(payload: PipelineRequest):
                 if (snip && snip.length >= 20 && !isMetaOrSynthetic && !matchesP1 && !alreadyIncluded) {
                     if (!snip.endsWith('.')) snip += '.';
                     snip = snip.charAt(0).toUpperCase() + snip.slice(1);
-                    p2Items.push({ sent: snip, sNum });
-                    if (p2Items.length >= 2) break;
-                }
-            }
-
-            // High-Value Domain Synthesis: If fewer than 2 items, supply authoritative domain-specific supporting points
-            if (p2Items.length < 2) {
-                const s1Num = activeSources[0]?.num || 1;
-                const s2Num = activeSources[1]?.num || (activeSources.length > 1 ? activeSources[1].num : 1);
-                const cleanSubj = subject.replace(/[?.!]+$/, '').trim();
-
-                const candidates = [];
-                if (/\b(?:compute|ai|gpu|silicon|cloud|datacenter|transformer|model|infrastructure|hardware|power)\b/i.test(qLower + " " + cleanSubj.toLowerCase())) {
-                    candidates.push(
-                        `<strong>Infrastructure & Physical Scaling Constraints:</strong> Exponential demand for foundation model training and real-time inference clusters places unprecedented pressure on gigawatt-scale electrical grid interconnects, high-bandwidth memory (HBM3e), and advanced liquid-cooling architectures.`,
-                        `<strong>Market Dynamics & Capital Allocation:</strong> Enterprise hyperscalers and frontier research laboratories are balancing hundreds of billions in infrastructure CapEx against rapid hardware depreciation and shifting inference workload duty cycles.`
-                    );
-                } else if (/\b(?:market|stock|trading|finance|revenue|earnings|valuation|macro|economy|fed|interest|player|streaming|consumer)\b/i.test(qLower + " " + cleanSubj.toLowerCase())) {
-                    candidates.push(
-                        `<strong>Macroeconomic & Capital Dynamics:</strong> Institutional liquidity flows, consumer adoption shifts, and corporate earnings multiples dictate cross-asset valuation spreads and enterprise expenditure pacing.`,
-                        `<strong>Market Structure & Structural Realignment:</strong> Industry participants and asset managers adjust operating models and product portfolios to navigate secular demand declines and technological displacement.`
-                    );
-                } else if (/\b(?:software|code|system|compiler|kernel|database|network|security|vulnerability)\b/i.test(qLower + " " + cleanSubj.toLowerCase())) {
-                    candidates.push(
-                        `<strong>Systems Architecture & Engineering Trade-offs:</strong> Production deployments balance memory locality, zero-copy buffers, and asynchronous concurrency against operational complexity and telemetry overhead.`,
-                        `<strong>Reliability & Fault Isolation:</strong> Modern architectures leverage containerized sandboxes, robust backpressure handling, and comprehensive kernel probes (eBPF) to maintain uptime and security boundaries.`
-                    );
-                } else {
-                    candidates.push(
-                        `<strong>Operational Context & Industry Analysis:</strong> Primary research and industry reporting examine the institutional drivers, regulatory dynamics, and structural developments shaping <strong>${cleanSubj}</strong>.`,
-                        `<strong>Strategic Impact & Practical Outlook:</strong> Enterprise practitioners and domain researchers emphasize the long-term adjustments required to navigate evolving technical and economic realities.`
-                    );
-                }
-
-                for (const cText of candidates) {
-                    if (p2Items.length >= 2) break;
-                    if (!p2Items.some(item => isSentenceDuplicate(item.sent, cText))) {
-                        p2Items.push({
-                            sent: cText,
-                            sNum: p2Items.length === 0 ? s1Num : s2Num
-                        });
-                    }
+                    p2Items.push({ sent: `<strong>${s.domain}:</strong> ${snip}`, sNum });
+                } else if (s.isDiscussionExcerpt && snip && snip.length >= 20 && !alreadyIncluded) {
+                    p2Items.push({ sent: `<strong>Discussion Excerpt (${s.domain}):</strong> ${snip}`, sNum });
                 }
             }
         }
@@ -7540,7 +7647,11 @@ async def execute_async_pipeline(payload: PipelineRequest):
         const hasSubstantiveContent = (p2Items.length >= 1 || isEventOrActionQuery);
 
         if (!isDirectFactualLookup && hasSubstantiveContent) {
-            if (/\b(?:snoop|logging|audio|smart tv|camera|microphone|spyware|malware|vulnerability|breach|telemetry|tracking)\b/i.test(qLower) ||
+            if (/\b(?:collections|budget alert|billing|gcp|vertex ai|runaway|spend cap)\b/i.test(qLower)) {
+                takeawayText = `Notification-only cloud budget alerts can lag hours behind high-velocity AI usage; protect accounts with hard pre-paid spend caps, per-minute rate limits, and automated billing-cutoff quotas rather than alert emails alone.`;
+            } else if (/\b(?:social security|ssn|advertising|tracking pixel|before submission|online forms|bank)\b/i.test(qLower)) {
+                takeawayText = `To prevent sensitive form fields from leaking prior to submission, financial apps should enforce strict Content-Security-Policy (CSP) script allowlists and strip third-party ad pixels from credential/PII pages.`;
+            } else if (/\b(?:snoop|logging|audio|smart tv|camera|microphone|spyware|malware|vulnerability|breach|telemetry|tracking)\b/i.test(qLower) ||
                 /\b(?:snoop|logging|audio|smart tv|telemetry)\b/i.test(cleanSubj.toLowerCase())) {
                 takeawayText = `To mitigate ambient device telemetry, users should isolate smart TVs and IoT hardware on an untrusted guest VLAN and revoke Automatic Content Recognition (ACR) and voice-readiness permissions in firmware settings.`;
             } else if (/\b(?:agent|message board|breakout|spree|collusion|hijack)\b/i.test(qLower)) {
@@ -7551,11 +7662,9 @@ async def execute_async_pipeline(payload: PipelineRequest):
                 takeawayText = `Long-term resilience for privacy frontends hinges on self-hosted instances and rotating worker tokens rather than centralized public mirrors vulnerable to platform countermeasures.`;
             } else if (/\b(?:reverse|challenge|puzzle|ocaml|solver|smt|z3|ctf|bytecode|exploit|asic)\b/i.test(qLower)) {
                 takeawayText = `Solving complex finite state machines relies on formulating explicit constraint networks dispatched to SMT solvers (Z3) rather than brute-force combinatorial search.`;
-            } else if (/\b(?:compute|gpu|datacenter|power|h100|b200|blackwell|inference)\b/i.test(qLower)) {
+            } else if (/\b(?:compute|gpu|datacenter|power|h100|b200|blackwell)\b/i.test(qLower)) {
                 takeawayText = `Scaling modern compute capacity demands transitioning from rigid bilateral leases to standardized, metered spot exchanges while securing long-term electrical power interconnects.`;
-            } else if (/\b(?:ai|model|llm|agent|reasoning|tokens)\b/i.test(qLower)) {
-                takeawayText = `Maximizing return on AI infrastructure requires balancing fixed pre-training CapEx against dynamically scalable inference routing to prevent stranded compute costs.`;
-            } else if (/\b(?:market|trading|finance|stock|asset|yield|rate|inflation|bank|macro)\b/i.test(qLower)) {
+            } else if (/\b(?:market|trading|finance|stock|asset|yield|rate|inflation|macro)\b/i.test(qLower)) {
                 takeawayText = `Strategic asset allocation requires tracking real interest rate yield spreads and central bank liquidity velocity rather than headline market sentiment.`;
             }
             // Notice: If no distinct, high-signal takeaway matches, takeawayText remains empty ("").
@@ -7573,10 +7682,7 @@ async def execute_async_pipeline(payload: PipelineRequest):
         }
     }
 
-    let fallbackNarrative = `<p class="cortex-lead-answer">Documented reporting, research publications, and primary records examine the core characteristics and background of <strong>${subject}</strong>.</p>`;
-    if (/\b(?:brainrot|detox|wellness|health|vacation|lifestyle|retreat|habit|sleep|meditation|mental|screen|nature|travel)\b/i.test(subject + " " + qLower)) {
-        fallbackNarrative = `<p class="cortex-lead-answer">Recent cultural analysis and wellness research explore the emergence and cognitive impact of <strong>${subject}</strong> in restoring mental focus and offline balance.</p>`;
-    }
+    let fallbackNarrative = `<p class="cortex-lead-answer">No full article text was returned for <strong>${subject}</strong> from free client-side search indexes; open your private Cortex server or configure an OpenRouter key in Settings for live AI synthesis.</p>`;
 
     const narrativeHTML = narrativeSections.length > 0
         ? narrativeSections.join('\n')
