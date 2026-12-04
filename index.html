@@ -567,17 +567,20 @@
                             <div style="display: flex; align-items: center; justify-content: space-between; background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.25); border-radius: 8px; padding: 9px 12px; margin-bottom: 10px;">
                                 <div>
                                     <div style="font-size: 0.82rem; font-weight: 600; color: #34d399;"><i class="fa-solid fa-circle-check"></i> <span id="firebaseUserEmail">Signed In</span></div>
-                                    <div style="font-size: 0.72rem; color: #94a3b8;" id="firebaseSyncMeta">Real-time Firestore sync active</div>
+                                    <div style="font-size: 0.72rem; color: #94a3b8;" id="firebaseSyncMeta">Firebase Auth Sign-In active • Data stored locally in SQLite</div>
                                 </div>
                                 <button type="button" class="btn-secondary" onclick="CortexFirebaseSync.syncAllNow()" style="font-size: 0.74rem; padding: 5px 10px;">
-                                    <i class="fa-solid fa-arrows-rotate text-cyan"></i> Sync All
+                                    <i class="fa-solid fa-arrows-rotate text-cyan"></i> Save Locally
                                 </button>
                             </div>
                             <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                                <button type="button" class="btn-secondary" onclick="CortexFirebaseSync.clearAllCloudThreads()" style="font-size: 0.74rem; padding: 6px 10px; color: #fca5a5;">
-                                    <i class="fa-solid fa-trash-can"></i> Wipe Cloud
+                                <button type="button" class="btn-secondary" id="btnExportMyData" onclick="window.CortexPrivateAssistant && CortexPrivateAssistant.exportMyData()" style="font-size: 0.74rem; padding: 6px 10px; color: #38bdf8;">
+                                    <i class="fa-solid fa-file-export"></i> Export My Data
                                 </button>
-                                <button type="button" class="btn-secondary" onclick="CortexFirebaseSync.signOut(true)" style="font-size: 0.74rem; padding: 6px 10px; color: #fbbf24;" title="Sign out and erase local threads, keys, and webhook from this device (ideal for shared/friend's phone)">
+                                <button type="button" class="btn-secondary" id="btnDeleteMyData" onclick="window.CortexPrivateAssistant && CortexPrivateAssistant.deleteAllMyData()" style="font-size: 0.74rem; padding: 6px 10px; color: #fca5a5;">
+                                    <i class="fa-solid fa-trash-can"></i> Delete All My Data
+                                </button>
+                                <button type="button" class="btn-secondary" onclick="CortexFirebaseSync.signOut(true)" style="font-size: 0.74rem; padding: 6px 10px; color: #fbbf24;" title="Sign out and erase cached browser state from this device">
                                     <i class="fa-solid fa-broom"></i> Sign Out &amp; Clean Device
                                 </button>
                                 <button type="button" class="btn-secondary" onclick="CortexFirebaseSync.signOut(false)" style="font-size: 0.74rem; padding: 6px 10px; margin-left: auto;">
@@ -1114,7 +1117,8 @@
     <script src="src/core/autonomous_bot.js?v=2026.12.02.03"></script>
     <script src="src/core/pwa_manager.js?v=2026.11.18.04"></script>
     <script src="src/core/firebase_config.js?v=2026.11.18.04"></script>
-    <script src="src/core/firebase_sync.js?v=2026.11.18.04"></script>
+    <script src="src/core/firebase_sync.js?v=7.3.0"></script>
+    <script src="src/core/private_assistant_client.js?v=7.3.0"></script>
     <!-- Application Script -->
     <script src="app.js?v=2026.12.02.03"></script>
 </body>

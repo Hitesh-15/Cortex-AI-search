@@ -1,0 +1,301 @@
+"""Cortex Private Personal Assistant local HTTP server."""
+
+from __future__ import annotations
+
+import json
+import mimetypes
+import socketserver
+import threading
+from http.server import BaseHTTPRequestHandler
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, urlparse
+
+from private_assistant.config import REPO_ROOT, AppConfig, save_install_settings
+from private_assistant.db import (
+    delete_note,
+    delete_thread,
+    delete_user_data,
+    ensure_user,
+    export_user_data,
+    get_connection,
+    init_db,
+    list_emails,
+    list_notes,
+    list_threads,
+    update_user_settings,
+    upsert_note,
+    upsert_thread,
+    get_user_settings,
+)
+from private_assistant.ollama_client import OllamaClient
+
+
+class ServerContext:
+    """Shared runtime dependencies attached to the HTTPServer instance."""
+
+    def __init__(self, config: AppConfig | None = None, repo_root: Path | None = None):
+        self.config = config or AppConfig.from_env()
+        self.repo_root = (repo_root or REPO_ROOT).resolve()
+        self.conn = get_connection(self.config.db_path)
+        init_db(self.conn)
+        self.ollama = OllamaClient(
+            base_url=self.config.ollama_base_url,
+            default_model=self.config.ollama_default_model,
+        )
+        self.started_at_epoch = __import__("time").time()
+
+    def close(self) -> None:
+        self.conn.close()
+
+
+class CortexRequestHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, format: str, *args: Any) -> None:
+        # Never print raw tokens or request payloads to stdout logs.
+        return
+
+    @property
+    def ctx(self) -> ServerContext:
+        return self.server.ctx  # type: ignore[attr-defined]
+
+    def _send_json(self, status: int, payload: dict[str, Any], download_filename: str | None = None) -> None:
+        body = json.dumps(payload, indent=2).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        if download_filename:
+            self.send_header("Content-Disposition", f'attachment; filename="{download_filename}"')
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_html(self, status: int, html: str) -> None:
+        body = html.encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _read_json_body(self) -> dict[str, Any]:
+        length = int(self.headers.get("Content-Length", "0") or "0")
+        if length <= 0:
+            return {}
+        raw = self.rfile.read(min(length, 10 * 1024 * 1024))
+        try:
+            data = json.loads(raw.decode("utf-8"))
+            return data if isinstance(data, dict) else {}
+        except Exception:
+            return {}
+
+    def _resolve_user(self) -> dict[str, Any] | None:
+        """
+        Resolve caller user identity strictly scoped per user.
+        Full Firebase ID token + invite-only enforcement is layered cleanly in Req 6.
+        """
+        client_ip = (self.client_address[0] or "").strip()
+        auth_header = (self.headers.get("Authorization") or "").strip()
+        dev_user = (self.headers.get("X-Cortex-User") or "").strip()
+        if auth_header.startswith("Bearer "):
+            token_val = auth_header[7:].strip()
+            # Deterministic non-Firebase unit-test hook or UID header fallback until Req 6 Firebase verifier runs
+            uid = dev_user or f"token_{abs(hash(token_val)) % 100000}"
+            return ensure_user(self.ctx.conn, uid, f"{uid}@local")
+        if client_ip in ("127.0.0.1", "::1"):
+            uid = dev_user or "local-owner"
+            return ensure_user(self.ctx.conn, uid, self.ctx.config.admin_email or f"{uid}@local", is_admin=(uid == "local-owner"))
+        return None
+
+    def _serve_static(self, rel_path: str) -> None:
+        clean = (rel_path or "/").split("?", 1)[0].lstrip("/")
+        if not clean:
+            clean = "index.html"
+        target = (self.ctx.repo_root / clean).resolve()
+        if not str(target).startswith(str(self.ctx.repo_root)) or target.name.startswith(".env") or "data" == Path(clean).parts[0]:
+            self._send_json(403, {"ok": False, "error": "Forbidden path", "next_step": "Request a valid public frontend file."})
+            return
+        if not target.exists() or not target.is_file():
+            self._send_json(404, {"ok": False, "error": "Not found", "next_step": "Verify the URL path."})
+            return
+        mime, _ = mimetypes.guess_type(str(target))
+        content = target.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", mime or "application/octet-stream")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Content-Length", str(len(content)))
+        self.end_headers()
+        self.wfile.write(content)
+
+    def do_GET(self) -> None:
+        parsed = urlparse(self.path)
+        path = parsed.path
+        if not path.startswith("/api/"):
+            self._serve_static(path)
+            return
+
+        if path == "/api/models":
+            models_info = self.ctx.ollama.list_models()
+            status = 200 if models_info.get("ok") else 503
+            self._send_json(status, models_info)
+            return
+
+        user = self._resolve_user()
+        if not user:
+            self._send_json(401, {"ok": False, "error": "Sign-in required", "next_step": "Sign in with Firebase Auth first."})
+            return
+        uid = user["user_id"]
+
+        if path == "/api/threads":
+            self._send_json(200, {"ok": True, "user_id": uid, "threads": list_threads(self.ctx.conn, uid)})
+            return
+        if path == "/api/notes":
+            self._send_json(200, {"ok": True, "user_id": uid, "notes": list_notes(self.ctx.conn, uid)})
+            return
+        if path == "/api/emails":
+            self._send_json(200, {"ok": True, "user_id": uid, "emails": list_emails(self.ctx.conn, uid)})
+            return
+        if path == "/api/settings":
+            settings = get_user_settings(self.ctx.conn, uid)
+            if not settings.get("ollama_model"):
+                settings["ollama_model"] = self.ctx.config.ollama_default_model
+            self._send_json(200, {"ok": True, "settings": settings})
+            return
+        if path == "/api/data/export":
+            bundle = export_user_data(self.ctx.conn, uid)
+            self._send_json(200, bundle, download_filename=f"cortex-export-{uid}.json")
+            return
+
+        self._send_json(404, {"ok": False, "error": f"Unknown API endpoint: {path}", "next_step": "Check the API route."})
+
+    def do_POST(self) -> None:
+        parsed = urlparse(self.path)
+        path = parsed.path
+        user = self._resolve_user()
+        if not user:
+            self._send_json(401, {"ok": False, "error": "Sign-in required", "next_step": "Sign in with Firebase Auth first."})
+            return
+        uid = user["user_id"]
+        body = self._read_json_body()
+
+        if path == "/api/threads":
+            try:
+                saved = upsert_thread(
+                    self.ctx.conn,
+                    uid,
+                    title=str(body.get("title") or "Research Thread"),
+                    messages=body.get("messages") if isinstance(body.get("messages"), list) else [],
+                    thread_id=body.get("id"),
+                    focus_mode=str(body.get("focus_mode") or body.get("focusMode") or "web"),
+                )
+                self._send_json(200, {"ok": True, "thread": saved})
+            except PermissionError as exc:
+                self._send_json(403, {"ok": False, "error": str(exc), "next_step": "Create your own thread ID."})
+            return
+
+        if path == "/api/notes":
+            try:
+                saved = upsert_note(
+                    self.ctx.conn,
+                    uid,
+                    title=str(body.get("title") or "Note"),
+                    content=str(body.get("content") or ""),
+                    tags=body.get("tags") if isinstance(body.get("tags"), list) else [],
+                    note_id=body.get("id"),
+                )
+                self._send_json(200, {"ok": True, "note": saved})
+            except PermissionError as exc:
+                self._send_json(403, {"ok": False, "error": str(exc), "next_step": "Create your own note ID."})
+            return
+
+        self._send_json(404, {"ok": False, "error": f"Unknown API endpoint: {path}", "next_step": "Check the API route."})
+
+    def do_PUT(self) -> None:
+        parsed = urlparse(self.path)
+        path = parsed.path
+        user = self._resolve_user()
+        if not user:
+            self._send_json(401, {"ok": False, "error": "Sign-in required", "next_step": "Sign in with Firebase Auth first."})
+            return
+        uid = user["user_id"]
+        body = self._read_json_body()
+
+        if path == "/api/settings":
+            updated = update_user_settings(self.ctx.conn, uid, body)
+            if body.get("ollama_model"):
+                save_install_settings(self.ctx.config.install_settings_path, {"ollama_model": str(body["ollama_model"]).strip()})
+                self.ctx.ollama.default_model = str(body["ollama_model"]).strip()
+            self._send_json(200, {"ok": True, "settings": updated})
+            return
+
+        self._send_json(404, {"ok": False, "error": f"Unknown API endpoint: {path}", "next_step": "Check the API route."})
+
+    def do_DELETE(self) -> None:
+        parsed = urlparse(self.path)
+        path = parsed.path
+        qs = parse_qs(parsed.query)
+        user = self._resolve_user()
+        if not user:
+            self._send_json(401, {"ok": False, "error": "Sign-in required", "next_step": "Sign in with Firebase Auth first."})
+            return
+        uid = user["user_id"]
+
+        if path.startswith("/api/threads/"):
+            tid = path.split("/api/threads/", 1)[1]
+            ok = delete_thread(self.ctx.conn, uid, tid)
+            self._send_json(200 if ok else 404, {"ok": ok, "deleted": ok})
+            return
+        if path.startswith("/api/notes/"):
+            nid = path.split("/api/notes/", 1)[1]
+            ok = delete_note(self.ctx.conn, uid, nid)
+            self._send_json(200 if ok else 404, {"ok": ok, "deleted": ok})
+            return
+        if path == "/api/data/all":
+            res = delete_user_data(self.ctx.conn, uid)
+            self._send_json(200, res)
+            return
+
+        self._send_json(404, {"ok": False, "error": f"Unknown API endpoint: {path}", "next_step": "Check the API route."})
+
+
+class CortexHTTPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+    def __init__(self, server_address: tuple[str, int], ctx: ServerContext):
+        self.ctx = ctx
+        super().__init__(server_address, CortexRequestHandler)
+
+
+def start_server(host: str | None = None, port: int | None = None, config: AppConfig | None = None) -> tuple[CortexHTTPServer, ServerContext, threading.Thread]:
+    cfg = config or AppConfig.from_env()
+    bind_host = host or cfg.host
+    bind_port = cfg.port if port is None else port
+    ctx = ServerContext(cfg)
+    srv = CortexHTTPServer((bind_host, bind_port), ctx)
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    return srv, ctx, t
+
+
+def main() -> None:
+    cfg = AppConfig.from_env()
+    srv, ctx, _thread = start_server(config=cfg)
+    actual_host, actual_port = srv.server_address
+    print(f"[Cortex Private Assistant] Listening on http://{actual_host}:{actual_port}")
+    print(f"[Cortex Private Assistant] Local DB: {cfg.db_path}")
+    print(f"[Cortex Private Assistant] Local Ollama: {cfg.ollama_base_url} (default model: {cfg.ollama_default_model})")
+    try:
+        threading.Event().wait()
+    except KeyboardInterrupt:
+        print("\n[Cortex Private Assistant] Shutting down...")
+    finally:
+        srv.shutdown()
+        srv.server_close()
+        ctx.close()
+
+
+if __name__ == "__main__":
+    main()

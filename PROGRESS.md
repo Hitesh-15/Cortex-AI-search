@@ -2,9 +2,9 @@
 
 - **Branch**: `feature/private-assistant`
 - **Base Commit**: `ec58c63` (`main`)
-- **Last Commit**: `897fd65` (Step 0) -> committing `req 1`
+- **Last Commit**: `8eb967d` (Req 1) -> committing `req 2`
 - **Draft PR URL**: `https://github.com/Hitesh-15/Cortex-AI-search/pull/new/feature/private-assistant` (open draft PR via browser since `gh` CLI is not installed)
-- **What's Next**: Req 2 — Local SQLite storage & Firebase Auth-only
+- **What's Next**: Req 7 — Safety rules (read/summarize/alert/draft only & secret redaction)
 - **Environment Notes / Blockers**:
   - Python 3.14.6 (`sqlite3`, `cryptography`, `google-auth`, `requests`, `selenium` installed).
   - Ollama is running at `http://localhost:11434` with `gpt-oss:20b` available.
@@ -15,8 +15,8 @@
 
 | Order | Req | Description | Status | Test Command & Summary | Commit |
 |---|---|---|---|---|---|
-| 1 | Req 1 | Local model only for personal data | DONE | `python -m unittest tests/test_req1_local_only.py -v` (5/5 OK, live Ollama `gpt-oss:20b` confirmed); `python scratch/check_js.py` (0 errors) | pending |
-| 2 | Req 2 | Local SQLite storage & Firebase Auth-only | NOT STARTED | - | - |
+| 1 | Req 1 | Local model only for personal data | DONE | `python -m unittest tests/test_req1_local_only.py -v` (5/5 OK, live Ollama `gpt-oss:20b` confirmed); `python scratch/check_js.py` (0 errors) | `8eb967d` |
+| 2 | Req 2 | Local SQLite storage & Firebase Auth-only | DONE | `python -m unittest tests/test_req2_sqlite_storage.py -v` (3/3 OK); `python scratch/check_js.py` (0 errors) | pending |
 | 3 | Req 7 | Safety rules (read/summarize/alert/draft only & secret redaction) | NOT STARTED | - | - |
 | 4 | Req 8 | Guardrails in code (allowlist, rate limits, plain-English errors) | NOT STARTED | - | - |
 | 5 | Req 14 | Discord alert deep links (`/items/<id>` + 404 fix) | NOT STARTED | - | - |
