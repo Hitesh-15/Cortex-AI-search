@@ -24,6 +24,7 @@ from private_assistant.auth import (
 )
 from private_assistant.config import REPO_ROOT, AppConfig, save_install_settings
 from private_assistant.db import (
+    _DB_LOCK,
     delete_note,
     delete_thread,
     delete_user_data,
@@ -38,6 +39,7 @@ from private_assistant.db import (
     update_user_settings,
     upsert_note,
     upsert_thread,
+    utc_now_iso,
 )
 from private_assistant.discord_alerts import send_discord_alert
 from private_assistant.gmail_service import (
@@ -195,6 +197,8 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
         clean = (rel_path or "/").split("?", 1)[0].lstrip("/")
         if not clean:
             clean = "index.html"
+        elif clean == "help":
+            clean = "help.html"
         target = (self.ctx.repo_root / clean).resolve()
         if not str(target).startswith(str(self.ctx.repo_root)) or target.name.startswith(".env") or "data" == Path(clean).parts[0]:
             self._send_json(403, {"ok": False, "error": "Forbidden path", "next_step": "Request a valid public frontend file."})
@@ -313,6 +317,29 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             action_filter = (qs.get("action") or [None])[0]
             logs = get_user_logs(self.ctx.conn, uid, limit=limit, action_filter=action_filter)
             self._send_json(200, {"ok": True, "user_id": uid, "logs": logs})
+            return
+        if path == "/api/onboarding/status":
+            name_or_email = user.get("display_name") or user.get("email") or uid
+            onboarded = bool(user.get("onboarded"))
+            self._send_json(
+                200,
+                {
+                    "ok": True,
+                    "onboarded": onboarded,
+                    "greeting": f"Welcome to Cortex Private Assistant, {name_or_email}!",
+                    "capabilities": [
+                        "Private local AI on your laptop via Ollama (personal data never touches the cloud).",
+                        "Read-only Gmail summaries & tags (job/career, bills, deliveries, promos, needs-reply) with local-only drafts.",
+                        "Short Discord phone alerts with stable /items/<id> deep links over Tailscale.",
+                        "Private Vault Q&A across local documents with exact document & page/section citations.",
+                        "Per-user isolated storage, SQLite Action Log, and immutable Prove-It Scorecard.",
+                    ],
+                    "steps": [
+                        {"id": "connect_gmail", "title": "1. Connect secondary Gmail (read-only)", "action_endpoint": "/api/gmail/auth-url"},
+                        {"id": "configure_alerts", "title": "2. Configure Discord webhook & alert tags", "action_endpoint": "/api/alerts/test"},
+                    ],
+                },
+            )
             return
 
         self._send_json(404, format_error("UNKNOWN_ROUTE", f"Unknown API endpoint: {path}", "Check the API route."))
@@ -439,6 +466,13 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
         if path == "/api/logs/ask":
             q = str(body.get("question") or "")
             self._send_json(200, answer_log_question(self.ctx.conn, uid, q))
+            return
+        if path == "/api/onboarding/complete":
+            with _DB_LOCK:
+                self.ctx.conn.execute("UPDATE users SET onboarded = 1 WHERE user_id = ?", (uid,))
+                self.ctx.conn.commit()
+            log_action(self.ctx.conn, uid, uid, "onboarding_complete", "success", "Completed first-run onboarding walkthrough.")
+            self._send_json(200, {"ok": True, "onboarded": True, "user_id": uid})
             return
 
         self._send_json(404, format_error("UNKNOWN_ROUTE", f"Unknown API endpoint: {path}", "Check the API route."))

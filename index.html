@@ -740,9 +740,14 @@
                     </div>
                 </details>
 
-                <div class="modal-footer" style="margin-top: 24px;">
-                    <button type="button" class="btn-secondary" id="btnCancelSettings" onclick="closeSettingsModal()">Cancel</button>
-                    <button type="submit" class="btn-primary">Save Settings</button>
+                <div class="modal-footer" style="margin-top: 24px; display: flex; justify-content: space-between; align-items: center;">
+                    <a href="/help" target="_blank" rel="noopener" style="font-size: 0.8rem; color: #38bdf8; text-decoration: none;">
+                        <i class="fa-solid fa-circle-question"></i> Troubleshooting Help
+                    </a>
+                    <div style="display: flex; gap: 10px;">
+                        <button type="button" class="btn-secondary" id="btnCancelSettings" onclick="closeSettingsModal()">Cancel</button>
+                        <button type="submit" class="btn-primary">Save Settings</button>
+                    </div>
                 </div>
             </form>
         </div>
@@ -1074,6 +1079,35 @@
                         <i class="fa-brands fa-github"></i> View Full GitHub Changelog ➔
                     </a>
                     <button type="button" class="btn-primary" onclick="closeReleaseNotesModal()">Got It</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL: FIRST-RUN ONBOARDING -->
+    <div id="onboardingModal" class="modal-backdrop" onclick="if(event.target===this) window.CortexPrivateAssistant && CortexPrivateAssistant.closeOnboarding()">
+        <div class="modal-box" style="max-width: 560px;">
+            <div class="modal-header">
+                <h3><i class="fa-solid fa-wand-magic-sparkles text-cyan"></i> Welcome to Cortex Private Assistant</h3>
+                <button class="modal-close" onclick="window.CortexPrivateAssistant && CortexPrivateAssistant.closeOnboarding()">&times;</button>
+            </div>
+            <div style="padding: 8px 0;">
+                <p id="onboardingGreeting" style="color: #f8fafc; font-weight: 600; margin-bottom: 10px;">Welcome! Everything personal runs locally on your laptop.</p>
+                <ul id="onboardingCapabilities" style="margin: 0 0 14px 18px; color: #cbd5e1; font-size: 0.86rem; line-height: 1.55;">
+                    <li>Runs private emails, notes, threads, and Vault Q&amp;A locally on Ollama (never cloud).</li>
+                    <li>Reads secondary Gmail with <code>gmail.readonly</code> only; drafts stay local.</li>
+                    <li>Sends short Discord alerts with <code>/items/&lt;id&gt;</code> links over Tailscale.</li>
+                </ul>
+                <div style="background: rgba(56,189,248,0.08); border: 1px solid rgba(56,189,248,0.22); border-radius: 8px; padding: 12px; margin-bottom: 14px;">
+                    <div style="font-size: 0.84rem; font-weight: 600; color: #38bdf8; margin-bottom: 8px;">Quick Setup Steps</div>
+                    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                        <button type="button" class="btn-secondary" onclick="window.CortexPrivateAssistant && CortexPrivateAssistant.connectGmailReadonly()">1. Connect Gmail (Read-Only)</button>
+                        <button type="button" class="btn-secondary" onclick="window.CortexPrivateAssistant && CortexPrivateAssistant.testDiscordAlert()">2. Test Discord Alert</button>
+                        <a href="/help" target="_blank" class="btn-secondary" style="text-decoration: none; display: inline-flex; align-items: center;">Open Help Page</a>
+                    </div>
+                </div>
+                <div class="modal-footer" style="display: flex; justify-content: flex-end; gap: 10px;">
+                    <button type="button" class="btn-primary" onclick="window.CortexPrivateAssistant && CortexPrivateAssistant.completeOnboarding()">Finish Setup</button>
                 </div>
             </div>
         </div>

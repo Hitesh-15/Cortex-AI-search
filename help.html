@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cortex Help &amp; Troubleshooting</title>
+    <style>
+        body { background: #090d16; color: #f8fafc; font-family: system-ui, -apple-system, sans-serif; margin: 0; padding: 28px 18px; }
+        .wrap { max-width: 820px; margin: 0 auto; }
+        .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 10px; }
+        .topbar a { color: #38bdf8; text-decoration: none; font-weight: 600; font-size: 0.92rem; }
+        .card { background: #111827; border: 1px solid rgba(56, 189, 248, 0.22); border-radius: 12px; padding: 20px 22px; margin-bottom: 16px; }
+        h1 { margin: 0 0 6px 0; font-size: 1.55rem; }
+        h2 { margin: 0 0 8px 0; font-size: 1.08rem; color: #38bdf8; }
+        p, li { color: #cbd5e1; line-height: 1.6; margin: 6px 0; font-size: 0.94rem; }
+        code { background: rgba(15, 23, 42, 0.9); color: #34d399; padding: 2px 6px; border-radius: 5px; font-size: 0.88em; }
+        ul { margin: 8px 0 0 18px; padding: 0; }
+    </style>
+</head>
+<body>
+    <div class="wrap">
+        <div class="topbar">
+            <div>
+                <h1>Cortex Help &amp; Troubleshooting</h1>
+                <p style="margin:0; color:#94a3b8;">Quick fixes for your private laptop-hosted personal assistant</p>
+            </div>
+            <div style="display:flex; gap:14px;">
+                <a href="/">← Back to Cortex</a>
+                <a href="/health">Health Check</a>
+                <a href="/scorecard">Scorecard</a>
+            </div>
+        </div>
+
+        <section class="card" id="help-ollama">
+            <h2>1. Ollama Not Running</h2>
+            <p>Cortex keeps all emails, notes, threads, local vault files, and holdings strictly on your laptop using local Ollama (default <code>gpt-oss:20b</code>). If Ollama stops, personal AI requests fail closed instead of leaking to the cloud.</p>
+            <ul>
+                <li>Start Ollama locally: <code>ollama serve</code></li>
+                <li>Verify your model is installed: <code>ollama list</code> (pull with <code>ollama pull gpt-oss:20b</code> if absent).</li>
+                <li>Open <a href="/health" style="color:#38bdf8;">Health Check</a> to confirm live model connectivity.</li>
+            </ul>
+        </section>
+
+        <section class="card" id="help-laptop-asleep">
+            <h2>2. Laptop Went to Sleep (Phone Can't Connect)</h2>
+            <p>Your phone connects directly to this Windows laptop. If Windows sleeps or suspends on lid close, scheduled Gmail syncs, advisor scans, and Tailscale requests pause until it wakes.</p>
+            <ul>
+                <li>Open <strong>Windows Settings → System → Power &amp; battery</strong> and set <strong>When plugged in, put my device to sleep after</strong> to <strong>Never</strong>.</li>
+                <li>Open <strong>Control Panel → Power Options → Choose what closing the lid does</strong> and set <strong>Plugged in</strong> to <strong>Do nothing</strong>.</li>
+                <li>See <code>docs/TAILSCALE.md</code> for Windows Task Scheduler auto-start commands.</li>
+            </ul>
+        </section>
+
+        <section class="card" id="help-tailscale">
+            <h2>3. Tailscale Not Connected</h2>
+            <p>Cortex refuses public internet exposure and binds only to <code>127.0.0.1</code> or your Tailscale <code>100.x.y.z</code> IP.</p>
+            <ul>
+                <li>Confirm Tailscale is signed in on your Windows laptop (<code>tailscale ip -4</code>) and matches <code>CORTEX_HOST</code> in <code>.env</code>.</li>
+                <li>Toggle the <strong>Tailscale</strong> VPN switch <strong>ON</strong> on your phone and open <code>http://100.x.y.z:8080</code>.</li>
+                <li>For family/friends, confirm both Tailscale Machine Share AND Cortex Admin Invite (<code>POST /api/admin/invites</code>) are completed.</li>
+            </ul>
+        </section>
+
+        <section class="card" id="help-gmail">
+            <h2>4. Gmail Sign-In Failed</h2>
+            <p>Cortex requests ONLY the strictly read-only <code>https://www.googleapis.com/auth/gmail.readonly</code> scope and should be paired with your secondary Gmail account.</p>
+            <ul>
+                <li>Confirm <code>GMAIL_CLIENT_ID</code>, <code>GMAIL_CLIENT_SECRET</code>, and <code>GMAIL_REDIRECT_URI</code> are filled in <code>.env</code>.</li>
+                <li>In Google Cloud Console → OAuth Consent Screen (Testing mode), add your secondary Gmail address under <strong>Test users</strong>.</li>
+                <li>If your token expired or was revoked, reconnect Gmail from Onboarding or Settings.</li>
+            </ul>
+        </section>
+
+        <section class="card" id="help-discord">
+            <h2>5. No Discord Alerts Arriving</h2>
+            <p>Discord webhooks send concise deep-linked alerts (never full email bodies) ONLY for tags configured as important.</p>
+            <ul>
+                <li>Verify <code>DISCORD_WEBHOOK_URL</code> is set in <code>.env</code> (or Settings) to a valid <code>https://discord.com/api/webhooks/...</code> URL.</li>
+                <li>Check your tag filter (default: <code>job/career</code>, <code>bills</code>, <code>needs-reply</code>). Marketing emails tagged <code>promos</code> or <code>deliveries</code> are intentionally quiet unless enabled.</li>
+                <li>Click <strong>Test Alert</strong> in Settings or ask your assistant <em>"Why didn't I get an alert?"</em> to inspect your Action Log.</li>
+            </ul>
+        </section>
+    </div>
+</body>
+</html>

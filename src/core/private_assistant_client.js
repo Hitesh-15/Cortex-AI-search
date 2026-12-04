@@ -124,7 +124,55 @@
 
         async onSignedIn(user) {
             await this.loadInstalledModels();
+            await this.checkOnboarding();
             return user;
+        }
+
+        async checkOnboarding() {
+            try {
+                const { res, data } = await this.apiFetch('/api/onboarding/status');
+                if (res.ok && data.ok && data.onboarded === false) {
+                    const greetEl = document.getElementById('onboardingGreeting');
+                    const capEl = document.getElementById('onboardingCapabilities');
+                    const modal = document.getElementById('onboardingModal');
+                    if (greetEl && data.greeting) greetEl.textContent = data.greeting;
+                    if (capEl && Array.isArray(data.capabilities)) {
+                        capEl.innerHTML = data.capabilities.map((c) => `<li>${String(c)}</li>`).join('');
+                    }
+                    if (modal) modal.classList.add('active');
+                }
+            } catch (e) {}
+        }
+
+        closeOnboarding() {
+            const modal = document.getElementById('onboardingModal');
+            if (modal) modal.classList.remove('active');
+        }
+
+        async completeOnboarding() {
+            try {
+                await this.apiFetch('/api/onboarding/complete', { method: 'POST', body: '{}' });
+            } catch (e) {}
+            this.closeOnboarding();
+            if (typeof window.showToast === 'function') {
+                window.showToast('Onboarding completed!', 'success');
+            }
+        }
+
+        async connectGmailReadonly() {
+            const { res, data } = await this.apiFetch('/api/gmail/auth-url');
+            if (res.ok && data.auth_url) {
+                window.open(data.auth_url, '_blank', 'noopener');
+            } else if (typeof window.showToast === 'function') {
+                window.showToast(data.error || 'Configure GMAIL_CLIENT_ID in .env first.', 'info');
+            }
+        }
+
+        async testDiscordAlert() {
+            const { res, data } = await this.apiFetch('/api/alerts/test', { method: 'POST', body: '{}' });
+            if (typeof window.showToast === 'function') {
+                window.showToast(res.ok ? 'Discord test alert sent!' : (data.error || 'Discord webhook missing.'), res.ok ? 'success' : 'error');
+            }
         }
 
         async getActionLogs(limit = 50) {
