@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
+from private_assistant.config import AppConfig
 from private_assistant.db import ensure_user, get_connection, init_db, update_user_settings
 from private_assistant.discord_alerts import (
     DEFAULT_IMPORTANT_TAGS,
+    build_alert_payload,
     dispatch_email_alert_if_important,
     should_send_alert_for_tag,
 )
@@ -138,6 +142,13 @@ class TestReq4DiscordAlerts(unittest.TestCase):
         self.assertFalse(res["ok"])
         self.assertEqual(res["code"], "DISCORD_WEBHOOK_MISSING")
         self.assertIn("DISCORD_WEBHOOK_URL", res["next_step"])
+
+    def test_placeholder_tailscale_url_falls_back_to_local_host(self):
+        with patch.dict(os.environ, {"CORTEX_HOST": "127.0.0.1", "CORTEX_PORT": "8080", "CORTEX_TAILSCALE_BASE_URL": "http://100.x.y.z:8080"}, clear=False):
+            cfg = AppConfig.from_env(env_path=Path(self.tmpdir.name) / "nonexistent.env")
+        self.assertEqual(cfg.tailscale_base_url, "http://127.0.0.1:8080")
+        payload = build_alert_payload("itm_1", "Test", "Summary", "bills", base_url="http://100.x.y.z:8080")
+        self.assertEqual(payload["embeds"][0]["url"], "http://127.0.0.1:8080/items/itm_1")
 
 
 if __name__ == "__main__":

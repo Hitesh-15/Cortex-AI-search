@@ -34,7 +34,10 @@ def build_alert_payload(
 ) -> dict[str, Any]:
     """Build a short Discord webhook payload linking ONLY to /items/<id> plus optional source URL."""
     assert_capability_allowed("alert")
-    deep_link = build_item_url(item_id, base_url)
+    clean_base = (base_url or "http://127.0.0.1:8080").strip()
+    if "100.x.y.z" in clean_base.lower():
+        clean_base = "http://127.0.0.1:8080"
+    deep_link = build_item_url(item_id, clean_base)
     clean_summary = _one_line(summary, max_len=240)
     lines = [f"[{tag or 'alert'}] {title}"]
     if sender:
@@ -113,10 +116,17 @@ def send_discord_alert(
                 "item_url": build_item_url(item_id, base_url),
                 "source_url": source_url,
             }
+        detail = ""
+        try:
+            body_text = (getattr(resp, "text", "") or "").strip()
+            if body_text:
+                detail = f" Detail: {body_text[:180]}"
+        except Exception:
+            detail = ""
         return format_error(
             "DISCORD_HTTP_ERROR",
-            f"Discord webhook returned HTTP {status_code}.",
-            "Verify your DISCORD_WEBHOOK_URL in .env is active and not deleted.",
+            f"Discord webhook returned HTTP {status_code}.{detail}",
+            "Verify DISCORD_WEBHOOK_URL and CORTEX_TAILSCALE_BASE_URL in .env are valid.",
         )
     except requests.RequestException as exc:
         return format_error(

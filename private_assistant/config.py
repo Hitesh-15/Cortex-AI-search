@@ -77,12 +77,15 @@ class AppConfig:
         host = os.environ.get("CORTEX_HOST", "127.0.0.1").strip() or "127.0.0.1"
         port = int(os.environ.get("CORTEX_PORT", "8080") or "8080")
         default_base = f"http://{host}:{port}"
+        raw_tailscale = (os.environ.get("CORTEX_TAILSCALE_BASE_URL", "") or "").strip()
+        if not raw_tailscale or "100.x.y.z" in raw_tailscale.lower():
+            raw_tailscale = default_base
         db_path = _expand_path(os.environ.get("CORTEX_DB_PATH", "data/cortex_private.db"))
         settings_path = _expand_path(os.environ.get("CORTEX_INSTALL_SETTINGS_PATH", str(db_path.parent / "install_settings.json")))
         cfg = cls(
             host=host,
             port=port,
-            tailscale_base_url=(os.environ.get("CORTEX_TAILSCALE_BASE_URL", default_base).strip() or default_base).rstrip("/"),
+            tailscale_base_url=raw_tailscale.rstrip("/"),
             db_path=db_path,
             install_settings_path=settings_path,
             ollama_base_url=os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434").strip().rstrip("/"),
