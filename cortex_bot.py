@@ -683,8 +683,9 @@ class CortexAutonomousBotCLI:
     def dispatch_webhook(self, brief_data):
         try:
             is_teams = any(k in self.webhook_url for k in ["office.com", "logic.azure.com", "microsoft.com"])
-            encoded_query = urllib.parse.quote(brief_data.get("query", brief_data["title"]))
-            cortex_url = f"https://ai.ambulkar.com/?q={encoded_query}"
+            base_url = os.environ.get("CORTEX_TAILSCALE_BASE_URL", "http://127.0.0.1:8080").rstrip("/")
+            item_id = brief_data.get("item_id") or hashlib.sha256((brief_data.get("query") or brief_data.get("title", "")).encode("utf-8")).hexdigest()[:16]
+            cortex_url = f"{base_url}/items/{item_id}"
 
             if is_teams:
                 payload = {

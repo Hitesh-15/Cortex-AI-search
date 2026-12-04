@@ -29,6 +29,7 @@ from private_assistant.db import (
     get_user_settings,
 )
 from private_assistant.guardrails import PerUserRateLimiter
+from private_assistant.items import build_item_url, create_item, get_item, render_item_page
 from private_assistant.ollama_client import OllamaClient
 
 
@@ -134,6 +135,21 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
         path = parsed.path
+
+        if path.startswith("/items/"):
+            item_id = path.split("/items/", 1)[1].strip("/")
+            user = self._resolve_user()
+            if not user:
+                self._send_html(
+                    401,
+                    "<html><body style='background:#090d16;color:#f8fafc;font-family:sans-serif;padding:32px'><h2>Sign-In Required</h2><p>Please sign in on your Cortex dashboard to view this private item.</p><a href='/' style='color:#38bdf8'>Open Cortex</a></body></html>",
+                )
+                return
+            item = get_item(self.ctx.conn, item_id, user["user_id"])
+            status_code, html_doc = render_item_page(item, item_id)
+            self._send_html(status_code, html_doc)
+            return
+
         if not path.startswith("/api/"):
             self._serve_static(path)
             return
@@ -148,11 +164,45 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
         if not user:
             self._send_json(401, {"ok": False, "error": "Sign-in required", "next_step": "Sign in with Firebase Auth first."})
             return
-        allowed, rl_err = self.ctx.rate_limiter.check(user["user_id"], bucket="api_post")
+        allowed, rl_err = self.ctx.rate_limiter.check(user["user_id"], bucket="api_get")
         if not allowed:
             self._send_json(429, rl_err)
             return
         uid = user["user_id"]
+
+        if path.startswith("/api/items/"):
+            item_id = path.split("/api/items/", 1)[1].strip("/")
+            item = get_item(self.ctx.conn, item_id, uid)
+            if item is None:
+                self._send_json(
+                    404,
+                    {
+                        "ok": False,
+                        "error": "Item Not Found",
+                        "next_step": "Verify the item link ID or check your Action Log to see if it was deleted.",
+                    },
+                )
+                return
+            self._send_json(200, {"ok": True, "item": item, "url": build_item_url(item_id, self.ctx.config.tailscale_base_url)})
+            return
+
+        if path == "/api/items":
+            saved = create_item(
+                self.ctx.conn,
+                uid,
+                item_type=str(body.get("item_type") or "alert"),
+                title=str(body.get("title") or "Alert Item"),
+                summary=str(body.get("summary") or ""),
+                tag=str(body.get("tag") or ""),
+                source_url=str(body.get("source_url") or ""),
+                metadata=body.get("metadata") if isinstance(body.get("metadata"), dict) else {},
+                item_id=body.get("id"),
+            )
+            self._send_json(
+                200,
+                {"ok": True, "item": saved, "url": build_item_url(saved["id"], self.ctx.config.tailscale_base_url)},
+            )
+            return
 
         if path == "/api/threads":
             self._send_json(200, {"ok": True, "user_id": uid, "threads": list_threads(self.ctx.conn, uid)})
@@ -189,6 +239,24 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             return
         uid = user["user_id"]
         body = self._read_json_body()
+
+        if path == "/api/items":
+            saved = create_item(
+                self.ctx.conn,
+                uid,
+                item_type=str(body.get("item_type") or "alert"),
+                title=str(body.get("title") or "Alert Item"),
+                summary=str(body.get("summary") or ""),
+                tag=str(body.get("tag") or ""),
+                source_url=str(body.get("source_url") or ""),
+                metadata=body.get("metadata") if isinstance(body.get("metadata"), dict) else {},
+                item_id=body.get("id"),
+            )
+            self._send_json(
+                200,
+                {"ok": True, "item": saved, "url": build_item_url(saved["id"], self.ctx.config.tailscale_base_url)},
+            )
+            return
 
         if path == "/api/threads":
             try:
