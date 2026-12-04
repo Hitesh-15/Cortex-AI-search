@@ -368,7 +368,7 @@
             const badgeEl = document.getElementById('firebaseProjectBadge');
 
             if (badgeEl) {
-                badgeEl.textContent = cfg ? `Auth Project: ${cfg.projectId} (Local SQLite Storage)` : 'Not Configured (Local-Only)';
+                badgeEl.textContent = cfg ? `Project: ${cfg.projectId} • Local SQLite` : 'Not configured yet';
             }
 
             if (this.isSignedIn()) {

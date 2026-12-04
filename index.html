@@ -399,8 +399,8 @@
                 <div class="auth-modal-title" style="display: flex; align-items: center; gap: 10px;">
                     <i class="fa-solid fa-shield-halved text-cyan" style="font-size: 1.35rem;"></i>
                     <div>
-                        <h3 style="margin: 0; font-size: 1.12rem;">Cortex Account &amp; Cloud Sync</h3>
-                        <p class="auth-modal-sub" style="margin: 2px 0 0 0; font-size: 0.76rem; color: #94a3b8;">Sync threads, API keys &amp; Discord across Laptop, Android &amp; iOS</p>
+                        <h3 style="margin: 0; font-size: 1.12rem;">Cortex Account</h3>
+                        <p class="auth-modal-sub" style="margin: 2px 0 0 0; font-size: 0.76rem; color: #94a3b8;">Invite-only sign-in • Data stored locally in SQLite</p>
                     </div>
                 </div>
                 <button class="modal-close" id="btnCloseAuthModal" onclick="closeAuthModal()">&times;</button>
@@ -533,19 +533,15 @@
             <!-- TAB 4: OPT-IN FIREBASE CLOUD SYNC & PWA APP INSTALL -->
             <div id="authTabCloudSync" class="auth-tab-pane active">
                 <div style="padding: 6px 0;">
-                    <!-- GOOGLE FIREBASE PERMANENT CROSS-DEVICE SYNC -->
+                    <!-- FIREBASE AUTH SIGN-IN -->
                     <div style="background: rgba(15, 23, 42, 0.55); border: 1px solid rgba(56, 189, 248, 0.26); border-radius: 10px; padding: 14px; margin-bottom: 12px;">
                         <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px;">
-                            <div>
-                                <div style="font-size: 0.88rem; font-weight: 700; color: #f8fafc;"><i class="fa-solid fa-cloud text-cyan"></i> Firebase Cloud Sync (Opt-In)</div>
-                                <div style="font-size: 0.72rem; color: #94a3b8;" id="firebaseProjectBadge">Not Configured (Local-Only)</div>
-                            </div>
-                            <span style="font-size: 0.68rem; padding: 2px 8px; border-radius: 999px; background: rgba(16,185,129,0.12); color: #34d399; border: 1px solid rgba(16,185,129,0.28);">Laptop + Android + iOS</span>
+                            <div style="font-size: 0.88rem; font-weight: 700; color: #f8fafc;"><i class="fa-solid fa-user-shield text-cyan"></i> Account Sign-In</div>
+                            <div style="font-size: 0.72rem; color: #94a3b8;" id="firebaseProjectBadge">Local-Only</div>
                         </div>
 
                         <!-- SIGNED OUT VIEW -->
                         <div id="firebaseSignedOutView">
-                            <p style="font-size: 0.76rem; color: #94a3b8; margin: 0 0 12px 0; line-height: 1.45;">No API key and no Firebase project are included with this public page. Sign-in is optional and uses a Firebase web config you paste yourself. That web config is public by design; your Firestore rules must allow each user to read only their own data.</p>
                             <button type="button" class="btn-primary" onclick="CortexFirebaseSync.signInWithGoogle()" style="width: 100%; font-size: 0.86rem; padding: 10px 14px; margin-bottom: 10px;">
                                 <i class="fa-brands fa-google"></i> Sign in with Google
                             </button>
@@ -608,17 +604,6 @@
                                 </div>
                             </div>
                         </details>
-                    </div>
-
-                    <!-- INSTALL CORTEX AS MOBILE / DESKTOP PWA -->
-                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; background: rgba(56, 189, 248, 0.06); border: 1px solid rgba(56, 189, 248, 0.2); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px;">
-                        <div style="min-width: 0;">
-                            <div style="font-size: 0.82rem; font-weight: 600; color: #f8fafc;"><i class="fa-solid fa-mobile-screen-button text-cyan"></i> Install App (Android & iOS PWA)</div>
-                            <div style="font-size: 0.72rem; color: #94a3b8;" id="pwaInstallStatusText">Install Cortex on Android Chrome or iOS Safari for full-screen app mode.</div>
-                        </div>
-                        <button type="button" id="btnInstallPwaModal" class="btn-secondary" onclick="window.CortexPWA && CortexPWA.promptInstall()" style="font-size: 0.75rem; padding: 6px 12px; white-space: nowrap;">
-                            <i class="fa-solid fa-download text-cyan"></i> Install App
-                        </button>
                     </div>
                 </div>
             </div>
