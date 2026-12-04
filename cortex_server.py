@@ -28,6 +28,7 @@ from private_assistant.db import (
     upsert_thread,
     get_user_settings,
 )
+from private_assistant.guardrails import PerUserRateLimiter
 from private_assistant.ollama_client import OllamaClient
 
 
@@ -43,6 +44,7 @@ class ServerContext:
             base_url=self.config.ollama_base_url,
             default_model=self.config.ollama_default_model,
         )
+        self.rate_limiter = PerUserRateLimiter(max_requests=120, window_seconds=60.0)
         self.started_at_epoch = __import__("time").time()
 
     def close(self) -> None:
@@ -146,6 +148,10 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
         if not user:
             self._send_json(401, {"ok": False, "error": "Sign-in required", "next_step": "Sign in with Firebase Auth first."})
             return
+        allowed, rl_err = self.ctx.rate_limiter.check(user["user_id"], bucket="api_post")
+        if not allowed:
+            self._send_json(429, rl_err)
+            return
         uid = user["user_id"]
 
         if path == "/api/threads":
@@ -176,6 +182,10 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
         user = self._resolve_user()
         if not user:
             self._send_json(401, {"ok": False, "error": "Sign-in required", "next_step": "Sign in with Firebase Auth first."})
+            return
+        allowed, rl_err = self.ctx.rate_limiter.check(user["user_id"], bucket="api_post")
+        if not allowed:
+            self._send_json(429, rl_err)
             return
         uid = user["user_id"]
         body = self._read_json_body()
@@ -219,6 +229,10 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
         if not user:
             self._send_json(401, {"ok": False, "error": "Sign-in required", "next_step": "Sign in with Firebase Auth first."})
             return
+        allowed, rl_err = self.ctx.rate_limiter.check(user["user_id"], bucket="api_post")
+        if not allowed:
+            self._send_json(429, rl_err)
+            return
         uid = user["user_id"]
         body = self._read_json_body()
 
@@ -239,6 +253,10 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
         user = self._resolve_user()
         if not user:
             self._send_json(401, {"ok": False, "error": "Sign-in required", "next_step": "Sign in with Firebase Auth first."})
+            return
+        allowed, rl_err = self.ctx.rate_limiter.check(user["user_id"], bucket="api_post")
+        if not allowed:
+            self._send_json(429, rl_err)
             return
         uid = user["user_id"]
 

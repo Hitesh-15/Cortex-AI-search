@@ -8,6 +8,8 @@ from urllib.parse import urlparse
 
 import requests
 
+from private_assistant.guardrails import OutboundGuard
+
 
 PERSONAL_DATA_SCOPES = frozenset({
     "email",
@@ -96,7 +98,8 @@ class OllamaClient:
     def list_models(self, timeout: float = 5.0) -> dict[str, Any]:
         """Discover installed models dynamically from local Ollama /api/tags."""
         try:
-            resp = requests.get(f"{self.base_url}/api/tags", timeout=timeout)
+            url = OutboundGuard.validate_url(f"{self.base_url}/api/tags", purpose="ollama", data_scope="personal", method="GET")
+            resp = requests.get(url, timeout=timeout)
             resp.raise_for_status()
             payload = resp.json() if resp.content else {}
             models = [
@@ -153,8 +156,9 @@ class OllamaClient:
         messages.append({"role": "user", "content": prompt})
 
         try:
+            chat_url = OutboundGuard.validate_url(f"{self.base_url}/api/chat", purpose="ollama", data_scope=scope, method="POST")
             resp = requests.post(
-                f"{self.base_url}/api/chat",
+                chat_url,
                 json={"model": chosen_model, "messages": messages, "stream": False},
                 timeout=timeout,
             )
@@ -219,8 +223,9 @@ class OllamaClient:
         if not cleaned:
             return None
         try:
+            embed_url = OutboundGuard.validate_url(f"{self.base_url}/api/embed", purpose="ollama_embed", data_scope="vault", method="POST")
             resp = requests.post(
-                f"{self.base_url}/api/embed",
+                embed_url,
                 json={"model": embed_model, "input": cleaned},
                 timeout=timeout,
             )
@@ -233,8 +238,9 @@ class OllamaClient:
             return None
 
         try:
+            legacy_url = OutboundGuard.validate_url(f"{self.base_url}/api/embeddings", purpose="ollama_embed", data_scope="vault", method="POST")
             resp = requests.post(
-                f"{self.base_url}/api/embeddings",
+                legacy_url,
                 json={"model": embed_model, "prompt": cleaned},
                 timeout=timeout,
             )
