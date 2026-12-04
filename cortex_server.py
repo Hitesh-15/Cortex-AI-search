@@ -23,6 +23,7 @@ from private_assistant.auth import (
     verify_firebase_id_token,
 )
 from private_assistant.config import REPO_ROOT, AppConfig, save_install_settings
+from private_assistant.cost_controls import fetch_openrouter_usage, route_model
 from private_assistant.db import (
     _DB_LOCK,
     delete_note,
@@ -356,6 +357,14 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
         if path == "/api/vault/status":
             vdir = resolve_user_vault_dir(self.ctx.conn, uid, self.ctx.config.vault_dir)
             self._send_json(200, get_vault_status(self.ctx.conn, uid, vdir))
+            return
+        if path == "/api/costs/summary":
+            settings = get_user_settings(self.ctx.conn, uid)
+            budget = float(settings.get("openrouter_budget_usd") or self.ctx.config.openrouter_monthly_budget_usd)
+            usage = fetch_openrouter_usage(self.ctx.config.openrouter_api_key, budget_usd=budget)
+            usage["public_route_default"] = route_model("public", user_settings=settings, local_default=self.ctx.ollama.default_model)
+            usage["personal_route"] = route_model("personal", user_settings=settings, local_default=self.ctx.ollama.default_model)
+            self._send_json(200 if usage.get("ok") else 502, usage)
             return
 
         self._send_json(404, format_error("UNKNOWN_ROUTE", f"Unknown API endpoint: {path}", "Check the API route."))

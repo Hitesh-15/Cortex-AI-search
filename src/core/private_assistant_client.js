@@ -187,6 +187,25 @@
             });
             return res.ok ? data : { ok: false, answer: data.error || 'Could not query action log.' };
         }
+
+        async loadCostSummary() {
+            try {
+                const { res, data } = await this.apiFetch('/api/costs/summary');
+                const el = document.getElementById('openRouterBudgetSummaryText');
+                if (el && res.ok && data) {
+                    const mtd = Number(data.month_to_date_usd || 0).toFixed(2);
+                    const bud = Number(data.budget_usd || 10).toFixed(2);
+                    el.textContent = data.warning
+                        ? `⚠️ ${data.warning}`
+                        : (data.configured
+                            ? `OpenRouter MTD: $${mtd} / $${bud} budget (Public tasks only; Personal stays $0.00 local)`
+                            : `Local Ollama Mode ($0.00/mo) • OpenRouter budget cap: $${bud}`);
+                }
+                return data;
+            } catch (e) {
+                return null;
+            }
+        }
     }
 
     window.CortexPrivateAssistant = new CortexPrivateAssistantClient();
