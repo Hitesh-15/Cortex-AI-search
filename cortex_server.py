@@ -37,8 +37,9 @@ from private_assistant.gmail_service import (
     set_gmail_schedule,
     sync_user_gmail,
 )
-from private_assistant.guardrails import PerUserRateLimiter
+from private_assistant.guardrails import PerUserRateLimiter, format_error
 from private_assistant.items import build_item_url, create_item, get_item, render_item_page
+from private_assistant.network import is_client_ip_allowed, validate_bind_host
 from private_assistant.ollama_client import OllamaClient
 
 
@@ -76,6 +77,20 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
     @property
     def ctx(self) -> ServerContext:
         return self.server.ctx  # type: ignore[attr-defined]
+
+    def _reject_unless_tailscale_or_loopback(self) -> bool:
+        client_ip = (self.client_address[0] or "").strip()
+        if is_client_ip_allowed(client_ip, allow_lan=self.ctx.config.allow_lan):
+            return True
+        self._send_json(
+            403,
+            format_error(
+                "NETWORK_ORIGIN_BLOCKED",
+                f"Access denied from non-Tailscale IP `{client_ip}`.",
+                "Connect via Tailscale (`100.64.0.0/10`) or localhost (`127.0.0.1`). See docs/TAILSCALE.md.",
+            ),
+        )
+        return False
 
     def _send_json(self, status: int, payload: dict[str, Any], download_filename: str | None = None) -> None:
         body = json.dumps(payload, indent=2).encode("utf-8")
@@ -147,6 +162,8 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
         self.wfile.write(content)
 
     def do_GET(self) -> None:
+        if not self._reject_unless_tailscale_or_loopback():
+            return
         parsed = urlparse(self.path)
         path = parsed.path
 
@@ -287,6 +304,8 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
         self._send_json(404, {"ok": False, "error": f"Unknown API endpoint: {path}", "next_step": "Check the API route."})
 
     def do_POST(self) -> None:
+        if not self._reject_unless_tailscale_or_loopback():
+            return
         parsed = urlparse(self.path)
         path = parsed.path
         user = self._resolve_user()
@@ -384,6 +403,8 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
         self._send_json(404, {"ok": False, "error": f"Unknown API endpoint: {path}", "next_step": "Check the API route."})
 
     def do_PUT(self) -> None:
+        if not self._reject_unless_tailscale_or_loopback():
+            return
         parsed = urlparse(self.path)
         path = parsed.path
         user = self._resolve_user()
@@ -441,6 +462,8 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
         self._send_json(404, {"ok": False, "error": f"Unknown API endpoint: {path}", "next_step": "Check the API route."})
 
     def do_DELETE(self) -> None:
+        if not self._reject_unless_tailscale_or_loopback():
+            return
         parsed = urlparse(self.path)
         path = parsed.path
         qs = parse_qs(parsed.query)
@@ -516,7 +539,7 @@ class CortexHTTPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
 
 def start_server(host: str | None = None, port: int | None = None, config: AppConfig | None = None) -> tuple[CortexHTTPServer, ServerContext, threading.Thread]:
     cfg = config or AppConfig.from_env()
-    bind_host = host or cfg.host
+    bind_host = validate_bind_host(host or cfg.host, allow_unsafe_bind=cfg.allow_unsafe_bind)
     bind_port = cfg.port if port is None else port
     ctx = ServerContext(cfg)
     srv = CortexHTTPServer((bind_host, bind_port), ctx)
