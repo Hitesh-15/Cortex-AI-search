@@ -71,13 +71,13 @@
 
             <section class="legal-section">
                 <h2>1. Core Principles: Non-Commercial, Hardware-Local &amp; Zero Cloud Leakage</h2>
-                <p>Cortex is a personal, non-commercial, self-hosted private intelligence assistant built on the principle of strict data minimization and zero telemetry. We do not sell, rent, monetize, or broker personal data. All personal records—including chat threads, notes, email summaries, local Vault document indexes, holdings, action logs, and scorecard entries—are stored exclusively inside your own host laptop's local SQLite database and browser storage. Cloud AI services are hard-blocked in code from receiving any personal data.</p>
+                <p>Cortex is a personal, non-commercial, self-hosted private intelligence assistant built on the principle of strict data minimization and zero telemetry. We do not sell, rent, monetize, or broker personal data. All personal records—including chat threads, notes, email summaries, local Vault document indexes, holdings, action logs, and scorecard entries—are stored exclusively in local SQLite storage on your local server and browser storage. Cloud AI services are hard-blocked in code from receiving any personal data.</p>
             </section>
 
             <section class="legal-section">
                 <h2>2. Local Encryption, Local Ollama &amp; Firebase Auth-Only Sign-In</h2>
                 <ul>
-                    <li><strong>100% Local Personal AI (Ollama):</strong> Emails, notes, threads, Vault documents, and holdings run exclusively against local Ollama (<code>localhost:11434</code>) on your laptop. Any optional OpenRouter usage applies solely to public, non-personal web or market queries.</li>
+                    <li><strong>100% Local Personal AI (Ollama):</strong> Emails, notes, threads, Vault documents, and holdings run exclusively against local Ollama (<code>localhost:11434</code>) on your local server. Any optional OpenRouter usage applies solely to public, non-personal web or market queries.</li>
                     <li><strong>Firebase Auth-Only (Zero Firestore Storage):</strong> Google Firebase is used strictly for identity sign-in and ID token verification across your devices (e.g., over private Tailscale). No threads, notes, keys, or personal data are written to Firestore or any remote cloud database.</li>
                     <li><strong>Encrypted Local Credentials:</strong> Gmail OAuth tokens are encrypted locally at rest using symmetric authenticated encryption (<code>Fernet</code> via <code>TOKEN_ENCRYPTION_KEY</code> in <code>.env</code>), and optional client keys stay encrypted inside browser storage.</li>
                 </ul>
@@ -88,7 +88,7 @@
                 <p>When you explicitly authorize an inbox under Read-Only Gmail Tracking:</p>
                 <ul>
                     <li><strong>Read-Only Scope Only:</strong> Cortex requests solely the <code>https://www.googleapis.com/auth/gmail.readonly</code> scope. It never sends, deletes, archives, labels, or modifies email messages. Draft replies stay strictly local on your device.</li>
-                    <li><strong>Local-Only Processing:</strong> Fetched messages are summarized and tagged locally by Ollama on your laptop. Email bodies are never sent to external LLM providers, never stored in unredacted action logs, and never included in Discord webhook phone alerts (which contain only sender, subject, one-line summary, tag, and a local Tailscale <code>/items/&lt;id&gt;</code> link).</li>
+                    <li><strong>Local-Only Processing:</strong> Fetched messages are summarized and tagged locally by Ollama on your local server. Email bodies are never sent to external LLM providers, never stored in unredacted action logs, and never included in Discord webhook phone alerts (which contain only sender, subject, one-line summary, tag, and a local Tailscale <code>/items/&lt;id&gt;</code> link).</li>
                     <li><strong>Google Limited Use Compliance:</strong> Cortex's use and transfer of information received from Google APIs strictly adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener noreferrer" style="color: #38bdf8;">Google API Services User Data Policy</a>, including the Limited Use requirements.</li>
                 </ul>
             </section>
