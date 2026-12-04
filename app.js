@@ -2504,7 +2504,12 @@ async function runAsyncSearchPipeline(userQuery) {
 
         <!-- Main Answer Box (100% visible at the top!) -->
         <div class="ai-answer-box" id="${stepId}_answer">
-            <span class="text-muted"><i class="fa-solid fa-brain fa-pulse text-cyan"></i> ${window.CortexPrivateAssistant && window.CortexPrivateAssistant.backendAvailable ? "Synthesizing response with Local Ollama (gpt-oss:20b)..." : "Synthesizing response with Cortex Neural Engine..."}</span>
+            <span class="text-muted"><i class="fa-solid fa-brain fa-pulse text-cyan"></i> ${(() => {
+                const hasKey = Boolean(localStorage.getItem("ambu_key_openrouter") || appState.settings.apiKeys.openrouter || (window.CortexAuthVault?.getActiveKey && CortexAuthVault.getActiveKey()) || (window.CortexPrivateAssistant && window.CortexPrivateAssistant.openRouterConfiguredInEnv));
+                if (hasKey) return "Synthesizing response with OpenRouter...";
+                if (window.CortexLocalAI && window.CortexLocalAI.isEnabled()) return "Synthesizing response with Local Ollama (gpt-oss:20b on CPU)...";
+                return "Synthesizing response with Cortex Neural Engine...";
+            })()}</span>
         </div>
     `;
 
@@ -4007,7 +4012,16 @@ async function synthesizeAIResponse(query, sources, focusMode, effortLevel, effo
     const orKey = activeAuthKey || appState.settings.apiKeys.openrouter || localStorage.getItem("ambu_key_openrouter") || "";
     const localGateway = window.CortexLocalAI;
     const localRoute = (localGateway && typeof localGateway.tryDeskAnswer === "function")
-        ? await localGateway.tryDeskAnswer(query, sources, onStreamChunk)
+        ? await localGateway.tryDeskAnswer(query, sources, onStreamChunk, {
+            dataScope: "public",
+            hasBrowserCloudKey: Boolean(apiKey || orKey),
+            onStatus: (statusMsg) => {
+                if (typeof onStreamChunk === "function" && statusMsg) {
+                    const el = document.querySelector(".ai-answer-box .text-muted");
+                    if (el) el.innerHTML = `<i class="fa-solid fa-brain fa-pulse text-cyan"></i> ${escapeHTML(statusMsg)}`;
+                }
+            }
+        })
         : { active: false, allowCloud: true };
     const allowCloudFallback = localRoute.allowCloud !== false;
     const hasCustomKey = Boolean((allowCloudFallback && (apiKey || orKey)) || localRoute.active);

@@ -8,6 +8,17 @@
             this.backendAvailable = Boolean(
                 typeof document !== 'undefined' && document.querySelector('meta[name="cortex-backend"]')
             );
+            this.openRouterConfiguredInEnv = false;
+            if (this.backendAvailable && typeof fetch === 'function') {
+                fetch('/health?format=json', { cache: 'no-store' })
+                    .then((r) => (r.ok ? r.json() : null))
+                    .then((h) => {
+                        if (h && h.components && h.components.openrouter) {
+                            this.openRouterConfiguredInEnv = Boolean(h.components.openrouter.configured_in_env);
+                        }
+                    })
+                    .catch(() => {});
+            }
         }
 
         async headers(extra = {}) {
@@ -242,7 +253,7 @@
                 }
                 if ((data.status === 'queued' || data.status === 'running') && data.job_id) {
                     if (typeof onStatus === 'function' && data.message) onStatus(data.message);
-                    const deadline = Date.now() + 120000;
+                    const deadline = Date.now() + 90000;
                     while (Date.now() < deadline) {
                         await new Promise((r) => setTimeout(r, 900));
                         const { res: pRes, data: poll } = await this.apiFetch(`/api/assistant/queue-status/${encodeURIComponent(data.job_id)}`);
@@ -252,7 +263,12 @@
                         if (!pRes.ok && poll.status !== 'queued' && poll.status !== 'running') {
                             return { success: false, authRequired: false, error: poll.error || 'Local Ollama failed.' };
                         }
-                        if (typeof onStatus === 'function' && poll.message) onStatus(poll.message);
+                        if (typeof onStatus === 'function') {
+                            const statusText = poll.status === 'queued'
+                                ? (poll.message || 'Queued behind another local Ollama request...')
+                                : (poll.message || 'Synthesizing on local Ollama (gpt-oss:20b on CPU)...');
+                            onStatus(statusText);
+                        }
                         if (poll.status === 'completed' && poll.text) {
                             return { success: true, text: poll.text, modelUsed: poll.model_used || 'gpt-oss:20b' };
                         }
@@ -260,9 +276,44 @@
                             return { success: false, authRequired: false, error: poll.error || 'Local Ollama failed.' };
                         }
                     }
-                    return { success: false, authRequired: false, error: 'Local Ollama request timed out after 120s.' };
+                    return { success: false, authRequired: false, error: 'Local Ollama request timed out after 90s.' };
                 }
                 return { success: false, authRequired: false, error: data.error || 'Local Ollama did not respond.' };
+            } catch (e) {
+                return { success: false, authRequired: false, error: (e && e.message) || 'Backend request failed.' };
+            }
+        }
+
+        async askPublicOpenRouter(prompt, systemPrompt = '', model = '') {
+            if (!this.backendAvailable) {
+                return { success: false, authRequired: false, error: 'Backend unavailable.' };
+            }
+            try {
+                const { res, data } = await this.apiFetch('/api/public/chat', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        prompt,
+                        system_prompt: systemPrompt,
+                        data_scope: 'public',
+                        model
+                    })
+                });
+                if (res.status === 401 || res.status === 403) {
+                    return {
+                        success: false,
+                        authRequired: true,
+                        status: res.status,
+                        error: data.error || 'Sign-in required.'
+                    };
+                }
+                if (res.ok && data.ok && data.text) {
+                    return {
+                        success: true,
+                        text: data.text,
+                        modelUsed: data.model_used || 'openrouter/auto'
+                    };
+                }
+                return { success: false, authRequired: false, error: data.error || 'OpenRouter request failed.' };
             } catch (e) {
                 return { success: false, authRequired: false, error: (e && e.message) || 'Backend request failed.' };
             }
@@ -323,7 +374,8 @@
                 }
 
                 const apiStatus = document.getElementById('apiKeyStatusMessage');
-                if (comp.openrouter && comp.openrouter.configured_in_env && apiStatus) {
+                this.openRouterConfiguredInEnv = Boolean(comp.openrouter && comp.openrouter.configured_in_env);
+                if (this.openRouterConfiguredInEnv && apiStatus) {
                     apiStatus.style.color = '#34d399';
                     apiStatus.textContent = '✓ Public-only OpenRouter key configured via server .env (personal data stays 100% local).';
                 }

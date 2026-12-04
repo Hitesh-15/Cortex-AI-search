@@ -275,6 +275,26 @@ class TestReq6MultiUserQueue(unittest.TestCase):
         self.assertFalse(after_del.json()["configured"])
         self.assertIsNone(after_del.json()["config"])
 
+    def test_public_chat_blocks_personal_scope_and_reports_unconfigured_openrouter(self):
+        admin_h = {"Authorization": "Bearer tok-admin"}
+        blocked = requests.post(
+            f"{self.base_url}/api/public/chat",
+            headers=admin_h,
+            json={"prompt": "Read my personal emails", "data_scope": "personal"},
+            timeout=5,
+        )
+        self.assertEqual(blocked.status_code, 403)
+        self.assertEqual(blocked.json()["code"], "PERSONAL_DATA_CLOUD_BLOCKED")
+
+        missing_key = requests.post(
+            f"{self.base_url}/api/public/chat",
+            headers=admin_h,
+            json={"prompt": "Summarize Fed rate path", "data_scope": "public"},
+            timeout=5,
+        )
+        self.assertEqual(missing_key.status_code, 503)
+        self.assertEqual(missing_key.json()["code"], "OPENROUTER_NOT_CONFIGURED")
+
 
 if __name__ == "__main__":
     unittest.main()

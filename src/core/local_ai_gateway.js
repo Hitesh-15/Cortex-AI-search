@@ -543,20 +543,94 @@ class CortexLocalAIGatewayEngine {
     }
 
     /**
-     * Desk routing. Prefers backend Ollama when hosted by cortex_server.py; cloud fallback stays closed unless allowed.
+     * Desk routing:
+     * - Personal data ALWAYS stays on local Ollama (never cloud/OpenRouter).
+     * - Public web searches & live trends use OpenRouter (browser key or server .env) when configured,
+     *   local Ollama only if explicitly enabled without OpenRouter, or instant extractive synthesis otherwise.
      */
     async tryDeskAnswer(query, sources, onStreamChunk, options = {}) {
         const dataScope = (options && options.dataScope) || 'public';
-        const hasBackend = Boolean(
-            typeof window !== 'undefined' &&
-            window.CortexPrivateAssistant &&
-            window.CortexPrivateAssistant.backendAvailable &&
-            typeof window.CortexPrivateAssistant.askLocalOllama === 'function'
-        );
+        const isPersonalScope = this.classifyDataScope(dataScope) === 'personal';
+        const hasBrowserCloudKey = Boolean(options && options.hasBrowserCloudKey);
+        const onStatus = (options && typeof options.onStatus === 'function') ? options.onStatus : null;
+        const pa = (typeof window !== 'undefined' && window.CortexPrivateAssistant) ? window.CortexPrivateAssistant : null;
+        const hasBackend = Boolean(pa && pa.backendAvailable && typeof pa.askLocalOllama === 'function');
+
+        if (isPersonalScope) {
+            if (hasBackend) {
+                const { systemPrompt, userPrompt } = this.buildDeskPrompts(query, sources);
+                const backendRes = await pa.askLocalOllama(userPrompt, systemPrompt, 'personal', onStatus);
+                if (backendRes && backendRes.success && backendRes.text && backendRes.text.trim().length > 10) {
+                    if (typeof onStreamChunk === 'function') onStreamChunk(backendRes.text);
+                    const formatted = typeof formatAIResponseHTML === 'function' ? formatAIResponseHTML(backendRes.text) : backendRes.text;
+                    return {
+                        active: true,
+                        allowCloud: false,
+                        html: formatted,
+                        modelUsed: `Local Ollama • ${backendRes.modelUsed || 'gpt-oss:20b'} (Offline · $0.00)`,
+                        costUSD: 0
+                    };
+                }
+                return {
+                    active: true,
+                    allowCloud: false,
+                    html: '',
+                    modelUsed: 'Local Only (cloud fallback blocked for personal data)',
+                    costUSD: 0,
+                    error: (backendRes && backendRes.error) || 'Sign in or ensure Ollama is running for personal data.',
+                    useExtractive: true
+                };
+            }
+            const localOnlyRes = await this.generateCompletion(query, sources, onStreamChunk);
+            if (localOnlyRes && localOnlyRes.success && localOnlyRes.html) {
+                return {
+                    active: true,
+                    allowCloud: false,
+                    html: localOnlyRes.html,
+                    modelUsed: localOnlyRes.modelUsed,
+                    costUSD: 0
+                };
+            }
+            return {
+                active: true,
+                allowCloud: false,
+                html: '',
+                modelUsed: 'Local Only (cloud fallback blocked for personal data)',
+                costUSD: 0,
+                error: (localOnlyRes && localOnlyRes.error) || 'The local model did not respond.',
+                useExtractive: true
+            };
+        }
+
+        // Public web search & live trends path
+        if (hasBrowserCloudKey) {
+            return { active: false, allowCloud: true };
+        }
+
+        if (hasBackend && pa.openRouterConfiguredInEnv && typeof pa.askPublicOpenRouter === 'function') {
+            if (onStatus) onStatus('Synthesizing live web answer via OpenRouter...');
+            const { systemPrompt, userPrompt } = this.buildDeskPrompts(query, sources);
+            const orRes = await pa.askPublicOpenRouter(userPrompt, systemPrompt);
+            if (orRes && orRes.success && orRes.text && orRes.text.trim().length > 10) {
+                if (typeof onStreamChunk === 'function') onStreamChunk(orRes.text);
+                const formatted = typeof formatAIResponseHTML === 'function' ? formatAIResponseHTML(orRes.text) : orRes.text;
+                return {
+                    active: true,
+                    allowCloud: false,
+                    html: formatted,
+                    modelUsed: `OpenRouter • ${orRes.modelUsed || 'gemini-2.0-flash-lite'} (Public Web)`,
+                    costUSD: 0
+                };
+            }
+        }
+
+        if (!this.isEnabled()) {
+            return { active: false, allowCloud: true };
+        }
 
         if (hasBackend) {
             const { systemPrompt, userPrompt } = this.buildDeskPrompts(query, sources);
-            const backendRes = await window.CortexPrivateAssistant.askLocalOllama(userPrompt, systemPrompt, dataScope);
+            const backendRes = await pa.askLocalOllama(userPrompt, systemPrompt, 'public', onStatus);
             if (backendRes && backendRes.success && backendRes.text && backendRes.text.trim().length > 10) {
                 if (typeof onStreamChunk === 'function') onStreamChunk(backendRes.text);
                 const formatted = typeof formatAIResponseHTML === 'function' ? formatAIResponseHTML(backendRes.text) : backendRes.text;
@@ -591,30 +665,6 @@ class CortexLocalAIGatewayEngine {
             };
         }
 
-        if (this.classifyDataScope(dataScope) === 'personal') {
-            const localOnlyRes = await this.generateCompletion(query, sources, onStreamChunk);
-            if (localOnlyRes && localOnlyRes.success && localOnlyRes.html) {
-                return {
-                    active: true,
-                    allowCloud: false,
-                    html: localOnlyRes.html,
-                    modelUsed: localOnlyRes.modelUsed,
-                    costUSD: 0
-                };
-            }
-            return {
-                active: true,
-                allowCloud: false,
-                html: '',
-                modelUsed: 'Local Only (cloud fallback blocked for personal data)',
-                costUSD: 0,
-                error: (localOnlyRes && localOnlyRes.error) || 'The local model did not respond.',
-                useExtractive: true
-            };
-        }
-        if (!this.isEnabled()) {
-            return { active: false, allowCloud: true };
-        }
         const localRes = await this.generateCompletion(query, sources, onStreamChunk);
         if (localRes && localRes.success && localRes.html) {
             return {

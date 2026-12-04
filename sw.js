@@ -4,7 +4,7 @@
  * - Cache-first for static brand icons and manifest
  * - Strict bypass for all live search, market telemetry, and Firebase API requests
  */
-const CACHE_NAME = 'cortex-pwa-v7.3.4';
+const CACHE_NAME = 'cortex-pwa-v7.3.5';
 const APP_SHELL = [
     './',
     './index.html',

@@ -77,7 +77,7 @@ from private_assistant.health import collect_health, render_health_html
 from private_assistant.items import build_item_url, create_item, get_item, render_item_page
 from private_assistant.llm_queue import OllamaRequestQueue
 from private_assistant.network import is_client_ip_allowed, is_tailscale_ip, validate_bind_host
-from private_assistant.ollama_client import OllamaClient
+from private_assistant.ollama_client import OllamaClient, classify_data_scope
 from private_assistant.scorecard import (
     evaluate_due_calls,
     get_scorecard_dashboard,
@@ -828,6 +828,96 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             snap = self.ctx.llm_queue.submit(uid, prompt, system_prompt=system_prompt, data_scope=data_scope, model=model, wait_seconds=wait_sec)
             status = 200 if snap.get("status") == "completed" else (202 if snap.get("status") in ("queued", "running") else 503)
             self._send_json(status, snap)
+            return
+
+        if path == "/api/public/chat":
+            data_scope = str(body.get("data_scope") or "public")
+            if classify_data_scope(data_scope) != "public":
+                self._send_json(
+                    403,
+                    format_error(
+                        "PERSONAL_DATA_CLOUD_BLOCKED",
+                        "Blocked sending personal data to OpenRouter.",
+                        "Use /api/assistant/chat so personal data stays strictly on local Ollama.",
+                    ),
+                )
+                return
+            prompt = str(body.get("prompt") or "").strip()
+            if not prompt:
+                self._send_json(400, format_error("EMPTY_PROMPT", "Prompt cannot be empty.", "Enter a question or instruction."))
+                return
+            api_key = (self.ctx.config.openrouter_api_key or "").strip()
+            if not api_key:
+                self._send_json(
+                    503,
+                    format_error(
+                        "OPENROUTER_NOT_CONFIGURED",
+                        "OPENROUTER_API_KEY is not configured in .env.",
+                        "Set OPENROUTER_API_KEY in .env or enter a key in Cortex Settings.",
+                    ),
+                )
+                return
+            settings = get_user_settings(self.ctx.conn, uid)
+            explicit_model = str(body.get("model") or "").strip() or None
+            routed = route_model(
+                "public",
+                requested_tier="premium" if explicit_model else "default",
+                explicit_premium_model=explicit_model,
+                user_settings=settings,
+                local_default=self.ctx.ollama.default_model,
+            )
+            chosen_model = str(routed.get("model") or self.ctx.config.openrouter_default_model or "google/gemini-2.0-flash-lite-001").strip()
+            system_prompt = str(body.get("system_prompt") or "")
+            messages: list[dict[str, str]] = []
+            if system_prompt:
+                messages.append({"role": "system", "content": system_prompt})
+            messages.append({"role": "user", "content": prompt})
+            try:
+                or_url = OutboundGuard.validate_url(
+                    "https://openrouter.ai/api/v1/chat/completions",
+                    purpose="openrouter_public_chat",
+                    data_scope="public",
+                    method="POST",
+                )
+                resp = requests.post(
+                    or_url,
+                    headers={
+                        "Authorization": f"Bearer {api_key}",
+                        "Content-Type": "application/json",
+                        "HTTP-Referer": "https://ai.ambulkar.com",
+                        "X-Title": "Cortex Private Assistant",
+                    },
+                    json={"model": chosen_model, "messages": messages},
+                    timeout=30,
+                )
+                if resp.status_code != 200:
+                    self._send_json(
+                        502,
+                        format_error(
+                            "OPENROUTER_UPSTREAM_ERROR",
+                            f"OpenRouter returned HTTP {resp.status_code}.",
+                            "Verify your OpenRouter API key and model selection.",
+                        ),
+                    )
+                    return
+                payload = resp.json() if resp.content else {}
+                choices = payload.get("choices") or []
+                text = ""
+                if choices and isinstance(choices[0], dict):
+                    msg = choices[0].get("message") or {}
+                    text = str(msg.get("content") or "").strip()
+                if not text:
+                    self._send_json(
+                        502,
+                        format_error("OPENROUTER_EMPTY", "OpenRouter returned an empty completion.", "Retry your search query."),
+                    )
+                    return
+                self._send_json(200, {"ok": True, "text": text, "model_used": chosen_model, "via": "openrouter_public"})
+            except Exception as exc:
+                self._send_json(
+                    502,
+                    format_error("OPENROUTER_FAILED", f"OpenRouter request failed: {exc}", "Check network connectivity and OpenRouter API key."),
+                )
             return
 
         if path == "/api/items":
