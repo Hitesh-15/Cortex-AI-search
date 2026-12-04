@@ -6,13 +6,22 @@ import json
 import mimetypes
 import socketserver
 import threading
+import time
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
+from private_assistant.auth import (
+    AuthError,
+    authorize_claims,
+    invite_user,
+    list_invites_and_users,
+    remove_user_and_access,
+    revoke_invite,
+    verify_firebase_id_token,
+)
 from private_assistant.config import REPO_ROOT, AppConfig, save_install_settings
-from private_assistant.discord_alerts import send_discord_alert
 from private_assistant.db import (
     delete_note,
     delete_thread,
@@ -20,6 +29,7 @@ from private_assistant.db import (
     ensure_user,
     export_user_data,
     get_connection,
+    get_user_settings,
     init_db,
     list_emails,
     list_notes,
@@ -27,8 +37,8 @@ from private_assistant.db import (
     update_user_settings,
     upsert_note,
     upsert_thread,
-    get_user_settings,
 )
+from private_assistant.discord_alerts import send_discord_alert
 from private_assistant.gmail_service import (
     GmailScheduler,
     TokenCrypto,
@@ -39,6 +49,7 @@ from private_assistant.gmail_service import (
 )
 from private_assistant.guardrails import PerUserRateLimiter, format_error
 from private_assistant.items import build_item_url, create_item, get_item, render_item_page
+from private_assistant.llm_queue import OllamaRequestQueue
 from private_assistant.network import is_client_ip_allowed, validate_bind_host
 from private_assistant.ollama_client import OllamaClient
 
@@ -46,7 +57,7 @@ from private_assistant.ollama_client import OllamaClient
 class ServerContext:
     """Shared runtime dependencies attached to the HTTPServer instance."""
 
-    def __init__(self, config: AppConfig | None = None, repo_root: Path | None = None):
+    def __init__(self, config: AppConfig | None = None, repo_root: Path | None = None, token_verifier=None):
         self.config = config or AppConfig.from_env()
         self.repo_root = (repo_root or REPO_ROOT).resolve()
         self.conn = get_connection(self.config.db_path)
@@ -61,9 +72,13 @@ class ServerContext:
         )
         self.rate_limiter = PerUserRateLimiter(max_requests=120, window_seconds=60.0)
         self.gmail_scheduler = GmailScheduler(self.conn, self.crypto, self.config, self.ollama)
-        self.started_at_epoch = __import__("time").time()
+        self.llm_queue = OllamaRequestQueue(self.ollama)
+        self.token_verifier = token_verifier
+        self.started_at_epoch = time.time()
 
     def close(self) -> None:
+        self.llm_queue.stop()
+        self.gmail_scheduler.stop()
         self.conn.close()
 
 
@@ -71,7 +86,6 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def log_message(self, format: str, *args: Any) -> None:
-        # Never print raw tokens or request payloads to stdout logs.
         return
 
     @property
@@ -124,22 +138,57 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             return {}
 
     def _resolve_user(self) -> dict[str, Any] | None:
-        """
-        Resolve caller user identity strictly scoped per user.
-        Full Firebase ID token + invite-only enforcement is layered cleanly in Req 6.
-        """
         client_ip = (self.client_address[0] or "").strip()
         auth_header = (self.headers.get("Authorization") or "").strip()
         dev_user = (self.headers.get("X-Cortex-User") or "").strip()
+
         if auth_header.startswith("Bearer "):
             token_val = auth_header[7:].strip()
-            # Deterministic non-Firebase unit-test hook or UID header fallback until Req 6 Firebase verifier runs
+            if self.ctx.config.firebase_project_id or self.ctx.token_verifier is not None:
+                claims = verify_firebase_id_token(
+                    token_val,
+                    self.ctx.config.firebase_project_id,
+                    verifier_fn=self.ctx.token_verifier,
+                )
+                return authorize_claims(self.ctx.conn, self.ctx.config, claims)
             uid = dev_user or f"token_{abs(hash(token_val)) % 100000}"
             return ensure_user(self.ctx.conn, uid, f"{uid}@local")
-        if client_ip in ("127.0.0.1", "::1"):
+
+        if client_ip in ("127.0.0.1", "::1") and not (self.ctx.config.firebase_project_id or self.ctx.token_verifier is not None):
             uid = dev_user or "local-owner"
             return ensure_user(self.ctx.conn, uid, self.ctx.config.admin_email or f"{uid}@local", is_admin=(uid == "local-owner"))
         return None
+
+    def _require_user(self, bucket: str = "api") -> dict[str, Any] | None:
+        try:
+            user = self._resolve_user()
+        except AuthError as exc:
+            self._send_json(exc.status, format_error(exc.code, exc.error, exc.next_step))
+            return None
+        if not user:
+            self._send_json(401, format_error("AUTH_REQUIRED", "Sign-in required.", "Sign in with your invited Firebase account first."))
+            return None
+        allowed, rl_err = self.ctx.rate_limiter.check(user["user_id"], bucket=bucket)
+        if not allowed:
+            self._send_json(429, rl_err)
+            return None
+        return user
+
+    def _require_admin(self) -> dict[str, Any] | None:
+        user = self._require_user(bucket="admin")
+        if not user:
+            return None
+        if not user.get("is_admin"):
+            self._send_json(
+                403,
+                format_error(
+                    "ADMIN_REQUIRED",
+                    "Only the server admin can invite or remove users.",
+                    "Sign in as the ADMIN_EMAIL configured in .env.",
+                ),
+            )
+            return None
+        return user
 
     def _serve_static(self, rel_path: str) -> None:
         clean = (rel_path or "/").split("?", 1)[0].lstrip("/")
@@ -169,7 +218,11 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
 
         if path.startswith("/items/"):
             item_id = path.split("/items/", 1)[1].strip("/")
-            user = self._resolve_user()
+            user = None
+            try:
+                user = self._resolve_user()
+            except AuthError:
+                user = None
             if not user:
                 self._send_html(
                     401,
@@ -187,17 +240,18 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
 
         if path == "/api/models":
             models_info = self.ctx.ollama.list_models()
-            status = 200 if models_info.get("ok") else 503
-            self._send_json(status, models_info)
+            self._send_json(200 if models_info.get("ok") else 503, models_info)
             return
 
-        user = self._resolve_user()
-        if not user:
-            self._send_json(401, {"ok": False, "error": "Sign-in required", "next_step": "Sign in with Firebase Auth first."})
+        if path == "/api/admin/users":
+            admin = self._require_admin()
+            if not admin:
+                return
+            self._send_json(200, list_invites_and_users(self.ctx.conn))
             return
-        allowed, rl_err = self.ctx.rate_limiter.check(user["user_id"], bucket="api_get")
-        if not allowed:
-            self._send_json(429, rl_err)
+
+        user = self._require_user(bucket="api_get")
+        if not user:
             return
         uid = user["user_id"]
 
@@ -205,34 +259,18 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             item_id = path.split("/api/items/", 1)[1].strip("/")
             item = get_item(self.ctx.conn, item_id, uid)
             if item is None:
-                self._send_json(
-                    404,
-                    {
-                        "ok": False,
-                        "error": "Item Not Found",
-                        "next_step": "Verify the item link ID or check your Action Log to see if it was deleted.",
-                    },
-                )
+                self._send_json(404, format_error("ITEM_NOT_FOUND", "Item Not Found", "Verify the item link ID or check your Action Log."))
                 return
             self._send_json(200, {"ok": True, "item": item, "url": build_item_url(item_id, self.ctx.config.tailscale_base_url)})
             return
 
-        if path == "/api/items":
-            saved = create_item(
-                self.ctx.conn,
-                uid,
-                item_type=str(body.get("item_type") or "alert"),
-                title=str(body.get("title") or "Alert Item"),
-                summary=str(body.get("summary") or ""),
-                tag=str(body.get("tag") or ""),
-                source_url=str(body.get("source_url") or ""),
-                metadata=body.get("metadata") if isinstance(body.get("metadata"), dict) else {},
-                item_id=body.get("id"),
-            )
-            self._send_json(
-                200,
-                {"ok": True, "item": saved, "url": build_item_url(saved["id"], self.ctx.config.tailscale_base_url)},
-            )
+        if path.startswith("/api/assistant/queue-status/"):
+            job_id = path.split("/api/assistant/queue-status/", 1)[1].strip("/")
+            snap = self.ctx.llm_queue.get_status(job_id, user_id=uid)
+            if snap is None:
+                self._send_json(404, format_error("JOB_NOT_FOUND", "Queue job not found for your account.", "Submit a new request."))
+                return
+            self._send_json(200, snap)
             return
 
         if path == "/api/threads":
@@ -252,7 +290,7 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             qs = parse_qs(parsed.query)
             code = (qs.get("code") or [""])[0]
             if not code:
-                self._send_json(400, {"ok": False, "error": "Missing OAuth authorization code.", "next_step": "Complete Google consent screen."})
+                self._send_json(400, format_error("MISSING_CODE", "Missing OAuth authorization code.", "Complete Google consent screen."))
                 return
             res = exchange_gmail_code(self.ctx.conn, self.ctx.crypto, self.ctx.config, uid, code)
             self._send_json(200 if res.get("ok") else 400, res)
@@ -268,56 +306,44 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             self._send_json(200, bundle, download_filename=f"cortex-export-{uid}.json")
             return
 
-        if path == "/api/gmail/sync":
-            res = sync_user_gmail(self.ctx.conn, self.ctx.crypto, self.ctx.config, uid, self.ctx.ollama)
-            self._send_json(200 if res.get("ok") else 400, res)
-            return
-        if path == "/api/gmail/schedule":
-            interval = int(body.get("gmail_interval_min") or 15)
-            res = set_gmail_schedule(self.ctx.conn, uid, interval)
-            self._send_json(200, res)
-            return
-        if path == "/api/alerts/test":
-            settings = get_user_settings(self.ctx.conn, uid)
-            webhook = str(body.get("webhook_url") or settings.get("discord_webhook_url") or self.ctx.config.discord_webhook_url or "").strip()
-            test_item = create_item(
-                self.ctx.conn,
-                uid,
-                item_type="test_alert",
-                title="Cortex Discord Alert Test",
-                summary="Test notification verifying Tailscale deep links and tag filtering.",
-                tag="needs-reply",
-                source_url="",
-            )
-            res = send_discord_alert(
-                webhook_url=webhook,
-                item_id=test_item["id"],
-                title=test_item["title"],
-                summary=test_item["summary"],
-                tag=test_item["tag"],
-                base_url=self.ctx.config.tailscale_base_url,
-                sender="system@cortex.local",
-            )
-            self._send_json(200 if res.get("ok") else 400, res)
-            return
-
-        self._send_json(404, {"ok": False, "error": f"Unknown API endpoint: {path}", "next_step": "Check the API route."})
+        self._send_json(404, format_error("UNKNOWN_ROUTE", f"Unknown API endpoint: {path}", "Check the API route."))
 
     def do_POST(self) -> None:
         if not self._reject_unless_tailscale_or_loopback():
             return
         parsed = urlparse(self.path)
         path = parsed.path
-        user = self._resolve_user()
-        if not user:
-            self._send_json(401, {"ok": False, "error": "Sign-in required", "next_step": "Sign in with Firebase Auth first."})
+        body = self._read_json_body()
+
+        if path == "/api/admin/invites":
+            admin = self._require_admin()
+            if not admin:
+                return
+            try:
+                res = invite_user(self.ctx.conn, admin["user_id"], str(body.get("email") or ""))
+                self._send_json(200, res)
+            except ValueError as exc:
+                self._send_json(400, format_error("INVALID_EMAIL", str(exc), "Provide a valid user email address."))
             return
-        allowed, rl_err = self.ctx.rate_limiter.check(user["user_id"], bucket="api_post")
-        if not allowed:
-            self._send_json(429, rl_err)
+
+        user = self._require_user(bucket="api_post")
+        if not user:
             return
         uid = user["user_id"]
-        body = self._read_json_body()
+
+        if path == "/api/assistant/chat":
+            prompt = str(body.get("prompt") or "").strip()
+            if not prompt:
+                self._send_json(400, format_error("EMPTY_PROMPT", "Prompt cannot be empty.", "Enter a question or instruction."))
+                return
+            system_prompt = str(body.get("system_prompt") or "")
+            data_scope = str(body.get("data_scope") or "personal")
+            model = str(body.get("model") or get_user_settings(self.ctx.conn, uid).get("ollama_model") or self.ctx.config.ollama_default_model)
+            wait_sec = float(body.get("wait_seconds") if body.get("wait_seconds") is not None else 0.15)
+            snap = self.ctx.llm_queue.submit(uid, prompt, system_prompt=system_prompt, data_scope=data_scope, model=model, wait_seconds=wait_sec)
+            status = 200 if snap.get("status") == "completed" else (202 if snap.get("status") in ("queued", "running") else 503)
+            self._send_json(status, snap)
+            return
 
         if path == "/api/items":
             saved = create_item(
@@ -331,10 +357,7 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                 metadata=body.get("metadata") if isinstance(body.get("metadata"), dict) else {},
                 item_id=body.get("id"),
             )
-            self._send_json(
-                200,
-                {"ok": True, "item": saved, "url": build_item_url(saved["id"], self.ctx.config.tailscale_base_url)},
-            )
+            self._send_json(200, {"ok": True, "item": saved, "url": build_item_url(saved["id"], self.ctx.config.tailscale_base_url)})
             return
 
         if path == "/api/threads":
@@ -349,7 +372,7 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                 )
                 self._send_json(200, {"ok": True, "thread": saved})
             except PermissionError as exc:
-                self._send_json(403, {"ok": False, "error": str(exc), "next_step": "Create your own thread ID."})
+                self._send_json(403, format_error("FORBIDDEN_THREAD", str(exc), "Create your own thread ID."))
             return
 
         if path == "/api/notes":
@@ -364,18 +387,14 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                 )
                 self._send_json(200, {"ok": True, "note": saved})
             except PermissionError as exc:
-                self._send_json(403, {"ok": False, "error": str(exc), "next_step": "Create your own note ID."})
+                self._send_json(403, format_error("FORBIDDEN_NOTE", str(exc), "Create your own note ID."))
             return
 
         if path == "/api/gmail/sync":
             res = sync_user_gmail(self.ctx.conn, self.ctx.crypto, self.ctx.config, uid, self.ctx.ollama)
             self._send_json(200 if res.get("ok") else 400, res)
             return
-        if path == "/api/gmail/schedule":
-            interval = int(body.get("gmail_interval_min") or 15)
-            res = set_gmail_schedule(self.ctx.conn, uid, interval)
-            self._send_json(200, res)
-            return
+
         if path == "/api/alerts/test":
             settings = get_user_settings(self.ctx.conn, uid)
             webhook = str(body.get("webhook_url") or settings.get("discord_webhook_url") or self.ctx.config.discord_webhook_url or "").strip()
@@ -400,20 +419,15 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             self._send_json(200 if res.get("ok") else 400, res)
             return
 
-        self._send_json(404, {"ok": False, "error": f"Unknown API endpoint: {path}", "next_step": "Check the API route."})
+        self._send_json(404, format_error("UNKNOWN_ROUTE", f"Unknown API endpoint: {path}", "Check the API route."))
 
     def do_PUT(self) -> None:
         if not self._reject_unless_tailscale_or_loopback():
             return
         parsed = urlparse(self.path)
         path = parsed.path
-        user = self._resolve_user()
+        user = self._require_user(bucket="api_put")
         if not user:
-            self._send_json(401, {"ok": False, "error": "Sign-in required", "next_step": "Sign in with Firebase Auth first."})
-            return
-        allowed, rl_err = self.ctx.rate_limiter.check(user["user_id"], bucket="api_post")
-        if not allowed:
-            self._send_json(429, rl_err)
             return
         uid = user["user_id"]
         body = self._read_json_body()
@@ -426,54 +440,39 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             self._send_json(200, {"ok": True, "settings": updated})
             return
 
-        if path == "/api/gmail/sync":
-            res = sync_user_gmail(self.ctx.conn, self.ctx.crypto, self.ctx.config, uid, self.ctx.ollama)
-            self._send_json(200 if res.get("ok") else 400, res)
-            return
         if path == "/api/gmail/schedule":
             interval = int(body.get("gmail_interval_min") or 15)
-            res = set_gmail_schedule(self.ctx.conn, uid, interval)
-            self._send_json(200, res)
-            return
-        if path == "/api/alerts/test":
-            settings = get_user_settings(self.ctx.conn, uid)
-            webhook = str(body.get("webhook_url") or settings.get("discord_webhook_url") or self.ctx.config.discord_webhook_url or "").strip()
-            test_item = create_item(
-                self.ctx.conn,
-                uid,
-                item_type="test_alert",
-                title="Cortex Discord Alert Test",
-                summary="Test notification verifying Tailscale deep links and tag filtering.",
-                tag="needs-reply",
-                source_url="",
-            )
-            res = send_discord_alert(
-                webhook_url=webhook,
-                item_id=test_item["id"],
-                title=test_item["title"],
-                summary=test_item["summary"],
-                tag=test_item["tag"],
-                base_url=self.ctx.config.tailscale_base_url,
-                sender="system@cortex.local",
-            )
-            self._send_json(200 if res.get("ok") else 400, res)
+            self._send_json(200, set_gmail_schedule(self.ctx.conn, uid, interval))
             return
 
-        self._send_json(404, {"ok": False, "error": f"Unknown API endpoint: {path}", "next_step": "Check the API route."})
+        self._send_json(404, format_error("UNKNOWN_ROUTE", f"Unknown API endpoint: {path}", "Check the API route."))
 
     def do_DELETE(self) -> None:
         if not self._reject_unless_tailscale_or_loopback():
             return
         parsed = urlparse(self.path)
         path = parsed.path
-        qs = parse_qs(parsed.query)
-        user = self._resolve_user()
-        if not user:
-            self._send_json(401, {"ok": False, "error": "Sign-in required", "next_step": "Sign in with Firebase Auth first."})
+
+        if path.startswith("/api/admin/invites/"):
+            admin = self._require_admin()
+            if not admin:
+                return
+            email = unquote(path.split("/api/admin/invites/", 1)[1].strip("/"))
+            ok = revoke_invite(self.ctx.conn, email)
+            self._send_json(200 if ok else 404, {"ok": ok, "revoked": ok, "email": email})
             return
-        allowed, rl_err = self.ctx.rate_limiter.check(user["user_id"], bucket="api_post")
-        if not allowed:
-            self._send_json(429, rl_err)
+
+        if path.startswith("/api/admin/users/"):
+            admin = self._require_admin()
+            if not admin:
+                return
+            target_uid = unquote(path.split("/api/admin/users/", 1)[1].strip("/"))
+            res = remove_user_and_access(self.ctx.conn, target_uid)
+            self._send_json(200, res)
+            return
+
+        user = self._require_user(bucket="api_delete")
+        if not user:
             return
         uid = user["user_id"]
 
@@ -488,44 +487,10 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             self._send_json(200 if ok else 404, {"ok": ok, "deleted": ok})
             return
         if path == "/api/data/all":
-            res = delete_user_data(self.ctx.conn, uid)
-            self._send_json(200, res)
+            self._send_json(200, delete_user_data(self.ctx.conn, uid))
             return
 
-        if path == "/api/gmail/sync":
-            res = sync_user_gmail(self.ctx.conn, self.ctx.crypto, self.ctx.config, uid, self.ctx.ollama)
-            self._send_json(200 if res.get("ok") else 400, res)
-            return
-        if path == "/api/gmail/schedule":
-            interval = int(body.get("gmail_interval_min") or 15)
-            res = set_gmail_schedule(self.ctx.conn, uid, interval)
-            self._send_json(200, res)
-            return
-        if path == "/api/alerts/test":
-            settings = get_user_settings(self.ctx.conn, uid)
-            webhook = str(body.get("webhook_url") or settings.get("discord_webhook_url") or self.ctx.config.discord_webhook_url or "").strip()
-            test_item = create_item(
-                self.ctx.conn,
-                uid,
-                item_type="test_alert",
-                title="Cortex Discord Alert Test",
-                summary="Test notification verifying Tailscale deep links and tag filtering.",
-                tag="needs-reply",
-                source_url="",
-            )
-            res = send_discord_alert(
-                webhook_url=webhook,
-                item_id=test_item["id"],
-                title=test_item["title"],
-                summary=test_item["summary"],
-                tag=test_item["tag"],
-                base_url=self.ctx.config.tailscale_base_url,
-                sender="system@cortex.local",
-            )
-            self._send_json(200 if res.get("ok") else 400, res)
-            return
-
-        self._send_json(404, {"ok": False, "error": f"Unknown API endpoint: {path}", "next_step": "Check the API route."})
+        self._send_json(404, format_error("UNKNOWN_ROUTE", f"Unknown API endpoint: {path}", "Check the API route."))
 
 
 class CortexHTTPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):

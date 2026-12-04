@@ -2,9 +2,9 @@
 
 - **Branch**: `feature/private-assistant`
 - **Base Commit**: `ec58c63` (`main`)
-- **Last Commit**: `a087a10` (Req 4) -> committing `req 5`
+- **Last Commit**: `61e471f` (Req 5) -> committing `req 6`
 - **Draft PR URL**: `https://github.com/Hitesh-15/Cortex-AI-search/pull/new/feature/private-assistant` (open draft PR via browser since `gh` CLI is not installed)
-- **What's Next**: Req 6 — Multi-user isolation, invite allowlist & shared Ollama queue
+- **What's Next**: Req 9 — Per-user Action Log readable by user & assistant
 - **Environment Notes / Blockers**:
   - Python 3.14.6 (`sqlite3`, `cryptography`, `google-auth`, `requests`, `selenium` installed).
   - Ollama is running at `http://localhost:11434` with `gpt-oss:20b` available.
@@ -22,8 +22,8 @@
 | 5 | Req 14 | Discord alert deep links (`/items/<id>` + 404 fix) | DONE | `python -m unittest tests/test_req14_deep_links.py -v` (3/3 OK); `python scratch/check_js.py` (0 errors) | `37700aa` |
 | 6 | Req 3 | Read-only Gmail tracking (`gmail.readonly`, encrypted tokens, 15m sync) | DONE | `python -m unittest tests/test_req3_gmail_readonly.py -v` (3/3 OK) | `13cd1fb` |
 | 7 | Req 4 | Phone alerts via Discord webhook | DONE | `python -m unittest tests/test_req4_discord_alerts.py -v` (3/3 OK) | `a087a10` |
-| 8 | Req 5 | Phone access via Tailscale + `docs/TAILSCALE.md` | DONE | `python -m unittest tests/test_req5_tailscale_binding.py -v` (3/3 OK) | pending |
-| 9 | Req 6 | Multi-user isolation, invite allowlist & shared Ollama queue | NOT STARTED | - | - |
+| 8 | Req 5 | Phone access via Tailscale + `docs/TAILSCALE.md` | DONE | `python -m unittest tests/test_req5_tailscale_binding.py -v` (3/3 OK) | `61e471f` |
+| 9 | Req 6 | Multi-user isolation, invite allowlist & shared Ollama queue | DONE | `python -m unittest tests/test_req6_multiuser_queue.py -v` (2/2 OK; Req 2+6+14 8/8 OK) | pending |
 | 10 | Req 9 | Per-user Action Log readable by user & assistant | NOT STARTED | - | - |
 | 11 | Req 10 | First-run onboarding & Help page | NOT STARTED | - | - |
 | 12 | Req 11 | Private knowledge library (local Vault RAG) + `docs/BACKUP.md` | NOT STARTED | - | - |
