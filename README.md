@@ -71,28 +71,21 @@ flowchart TD
 
 ## ✨ Key Features
 
-- 🎯 **4-Part Structured Answering Framework**: Direct, authoritative executive lead answers with bold core facts, topical subheadings with scannable bullet points led by bold concept labels (`<strong>Concept:</strong> Explanation`), cohesive narrative context syntheses, and dedicated Key Takeaway cards (`.cortex-takeaway-card`).
-- 📁 **Pure Research Topic Desks**: Left sidebar navigation is strictly dedicated to subject-matter domains (**Market & Web**, **Financial Markets**, **Academic & Research**, **Engineering & Code**, **Executive Memos**) with zero artificial mode clutter.
-- ⚡ **Smart Intent-Based Deliverable Suite**: Automatically launches the 5-stage autonomous execution stepper, Executive Whitepaper (`.docx`), and Interactive 16:9 Presentation Deck (`.pptx`) when user queries ask for presentations, slide decks, slides, or whitepapers—no manual mode toggling required.
-- 🧠 **Autonomous Reasoning Effort Allocation**: Removed the manual "Effort: Auto / Low / Medium / High" dropdown menu. The system autonomously resolves and scales reasoning depth, test-time compute tokens, and web crawl width dynamically on every query without user friction.
-- 📊 **Interactive In-App Slide Viewer & 1-Click Deck Generator**: 16:9 widescreen presentation viewer with dark titanium theme, diamond glyph bullet hierarchy, takeaway callouts, slide counter, and 1-click native Microsoft PowerPoint export.
-- 🖥️ **Large Monitor & Ultrawide Alignment Engine**: Full layout alignment across 27-inch (`1240px`), 33"/34" ultrawide (`1420px`), and 4K displays with synchronized vertical bounding guidelines between header tickers, suggested prompts, memo answers, and search dock.
-- 📱 **Installable Android & iOS PWA (`sw.js` + `pwa_manager.js`)**: Full-screen standalone app support on Android (Chrome/Edge 1-tap Install) and iOS (Safari Share ➔ Add to Home Screen) with `viewport-fit=cover`, safe-area insets, and network-first offline shell caching.
-- ⏱️ **Live 1-Second Precision Clock & Recency Anchoring**: Continuous 1000ms temporal clock engine injecting live UTC ISO-8601 timestamps and local timezone into all LLM prompts, with 15-minute cache TTL eviction and 1-click header clock sync.
-- 🔑 **Universal WebCrypto Auth Vault (AES-256-GCM + PBKDF2)**: Bank-grade client-side key encryption. Unlock your frontier models using a memorable PIN on any device without copying raw API keys.
-- 🔐 **Auth-Only Firebase Sign-In & Local SQLite Storage**: Local-first by default (zero cloud storage for guests). Google/Email Firebase sign-in handles authentication and `HttpOnly` session cookies (`cortex_session`) across Tailscale & localhost while all threads, notes, settings, holdings, and logs stay strictly in local SQLite (`data/cortex_private.db`) — with 1-click **Disconnect** (clears local & server Firebase web config), **Export My Data**, and **Delete All My Data**.
-- 🎨 **2026 Modern Design & UI/UX Revamp**:
-  - **OLED Void Backdrop (`#030712`)**: Atmospheric radial glow meshes and sleek dark mode aesthetics.
-  - **Glassmorphism 2.0**: High-clarity frosted glass blurs (`backdrop-filter: blur(28px) saturate(190%)`), specular inner highlights, and translucent borders.
-  - **Floating Spotlight Command Dock**: Multi-line elastic search bar with quick model chips, file attachments, and comparison triggers.
-  - **Bento-Box Research Viewport**: Scannable briefing cards, interactive citation badges `[1]`, `[2]`, horizontal sources ribbon with real domain favicons, and unified telemetry.
-- ⚡ **Zero-Boilerplate Dynamic Factual Synthesis**: Automatically extracts and synthesizes authentic news quotes, statistics, and domain facts from live crawled web sources in free/offline mode.
-- 🌐 **Deep Web Crawler (20+ Sources per Query)**: Simultaneously crawls and cross-references DuckDuckGo, Wikipedia, HackerNews, Reuters, Bloomberg, ArXiv, MIT Technology Review, Nature, SEC EDGAR, GitHub, StackOverflow, and PubMed.
-- ⚖️ **Head-to-Head Comparison Mode**: Compare two technologies, companies, or frameworks side-by-side with structured trade-off matrices (`React vs Vue`, `NVDA vs AMD`).
-- 🌅 **Executive Daily Digest**: Generates instant multi-domain briefings spanning AI Frontier Models, Distributed Cloud Infrastructure, and Capital Markets with concrete metrics.
-- 📥 **Executive Memo Export Suite**: Instant Markdown (`.md`) download, multi-page clean print/PDF generation, and 1-click rich text clipboard copy.
-- 🔔 **Autonomous Topic Tracker**: Continuous background monitoring with instant Discord alerts on breaking news.
-- 📱 **Responsive Dark Glassmorphic Design**: Built purely with high-performance Vanilla HTML5, CSS3, and ES6+ JavaScript optimized across desktop, ultrawide, tablet, and mobile viewports.
+### Research & Live Intelligence
+- 🎯 **4-Part Structured Answering Framework**: Direct executive lead answer with inline citations `[1][2]`, topical subheadings with bold concept bullets, cohesive context synthesis, and distinct Key Takeaway cards (omitted on direct factual and math lookups).
+- 🧠 **Strict Public vs. Personal AI Routing**: Public web searches and live trends route automatically to **OpenRouter** (`POST /api/public/chat` or Settings key), direct cloud models (`@opus`, `@sonnet`, `@gemini`, `@parallel`, `@compare`), or fast on-device synthesis (`<1s`); personal data (`email`, `vault`, `notes`, `holdings`, `logs`) is hard-blocked from cloud (`403 PERSONAL_DATA_CLOUD_BLOCKED`) and runs strictly on **local Ollama (`gpt-oss:20b`)**.
+- 📡 **Unified Live Online Trends & Zero Hardcoded Data**: One identical client-side trend pipeline across `ai.ambulkar.com` and local/Tailscale hosts (Yahoo Finance benchmark RSS via `api.rss2json.com` with entity diversity + 7-day HN Algolia `points > 15` feeds) paired with 8 live market tickers (`/api/market/tickers` / CoinGecko; `—` when offline — never fabricated).
+- 📁 **5 Pure Topic Desks & Parallel Web Retrieval**: Dedicated **Market & Web**, **Financial Markets**, **Academic & Research**, **Engineering & Code**, and **Executive Memos** desks backed by parallel DuckDuckGo, Wikipedia, Hacker News, OpenAlex, and domain sources.
+- ⚡ **Smart Intent-Based Deliverable Suite & Exports**: Automatically generates Executive Whitepapers (`.docx`) and interactive 16:9 Presentation Slide Decks (`.pptx`) when deliverable intent is detected, plus 1-click Markdown (`.md`), Print/PDF, and clipboard export.
+- ⚖️ **Head-to-Head Comparison, Live Watchdog Bot & 50-Site Curated Directory**: Side-by-side model/topic comparison (`@compare`), stateful page-diff & topic monitoring with live-source-only briefs (zero synthetic metrics), and a 50-site institutional link & SEC EDGAR CIK directory.
+
+### Private Personal Assistant & Security (`cortex_server.py`)
+- 🔐 **Auth-Only Firebase Sign-In, `HttpOnly` Sessions & Local SQLite WAL**: Zero Firestore content writes. Firebase handles sign-in and issues 7-day Fernet-encrypted `HttpOnly` `cortex_session` cookies (with live SQLite invite-revocation checks), cross-origin public config sync, and 1-click **Disconnect**, **Export My Data**, and **Delete All My Data**.
+- 📧 **Read-Only Gmail Triage & Local Drafts**: Fernet-encrypted `gmail.readonly` OAuth (via companion `127.0.0.1` loopback callback + signed state), 15-minute scheduled sync, local Ollama summarization into 5 tags (`job/career`, `bills`, `deliveries`, `promos`, `needs-reply`), and local-only reply drafts.
+- 🔔 **Tag-Filtered Discord Phone Alerts & `/items/<id>` Deep Links**: Concise alerts (never full email bodies) linking directly to `http://<tailscale-ip>:8080/items/<id>` with explicit 404 handling for missing items.
+- 📂 **Private Local Vault RAG**: Offline chunking and Q&A across local `TXT`, `MD`, `CSV`, `DOCX`, and `PDF` files with exact `[file — page/section]` citations.
+- 📈 **Stage 2 Private Advisor & Immutable Prove-It Scorecard (`/scorecard`)**: Local holdings matching, Buffett Way 8-test checklist, strict public anonymizer, and SQLite trigger-enforced append-only ledger evaluated at 30/90/180 days vs. `SPY` and vs. no action.
+- 🛡️ **Tailscale Isolation, Multi-User Queue, Action Log, `/health` & PWA**: Tailscale CGNAT/loopback binding, invite-only per-user isolation, FIFO `OllamaRequestQueue`, redacted Action Log Q&A, live `/health` & `/help` dashboards, Settings `.env` hydration, and an installable zero-build Vanilla HTML5/CSS3/ES6+ PWA (`sw.js` bypassing `/api/`).
 
 ---
 
