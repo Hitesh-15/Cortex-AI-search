@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
+from private_assistant.action_log import answer_log_question, get_user_logs, log_action
 from private_assistant.auth import (
     AuthError,
     authorize_claims,
@@ -302,8 +303,16 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             self._send_json(200, {"ok": True, "settings": settings})
             return
         if path == "/api/data/export":
+            log_action(self.ctx.conn, uid, uid, "data_export", "success", "Exported all local user data JSON.")
             bundle = export_user_data(self.ctx.conn, uid)
             self._send_json(200, bundle, download_filename=f"cortex-export-{uid}.json")
+            return
+        if path == "/api/logs":
+            qs = parse_qs(parsed.query)
+            limit = int((qs.get("limit") or ["50"])[0] or 50)
+            action_filter = (qs.get("action") or [None])[0]
+            logs = get_user_logs(self.ctx.conn, uid, limit=limit, action_filter=action_filter)
+            self._send_json(200, {"ok": True, "user_id": uid, "logs": logs})
             return
 
         self._send_json(404, format_error("UNKNOWN_ROUTE", f"Unknown API endpoint: {path}", "Check the API route."))
@@ -416,7 +425,20 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                 base_url=self.ctx.config.tailscale_base_url,
                 sender="system@cortex.local",
             )
+            log_action(
+                self.ctx.conn,
+                uid,
+                uid,
+                "discord_alert",
+                "sent" if res.get("sent") else "failed",
+                res.get("error") or f"Sent test alert -> /items/{test_item['id']}",
+            )
             self._send_json(200 if res.get("ok") else 400, res)
+            return
+
+        if path == "/api/logs/ask":
+            q = str(body.get("question") or "")
+            self._send_json(200, answer_log_question(self.ctx.conn, uid, q))
             return
 
         self._send_json(404, format_error("UNKNOWN_ROUTE", f"Unknown API endpoint: {path}", "Check the API route."))
@@ -437,6 +459,7 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             if body.get("ollama_model"):
                 save_install_settings(self.ctx.config.install_settings_path, {"ollama_model": str(body["ollama_model"]).strip()})
                 self.ctx.ollama.default_model = str(body["ollama_model"]).strip()
+            log_action(self.ctx.conn, uid, uid, "settings_update", "success", "Updated local assistant settings.", details=body)
             self._send_json(200, {"ok": True, "settings": updated})
             return
 

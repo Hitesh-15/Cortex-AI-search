@@ -2,9 +2,9 @@
 
 - **Branch**: `feature/private-assistant`
 - **Base Commit**: `ec58c63` (`main`)
-- **Last Commit**: `61e471f` (Req 5) -> committing `req 6`
+- **Last Commit**: `5ec125f` (Req 6) -> committing `req 9`
 - **Draft PR URL**: `https://github.com/Hitesh-15/Cortex-AI-search/pull/new/feature/private-assistant` (open draft PR via browser since `gh` CLI is not installed)
-- **What's Next**: Req 9 — Per-user Action Log readable by user & assistant
+- **What's Next**: Req 10 — First-run onboarding & Help page
 - **Environment Notes / Blockers**:
   - Python 3.14.6 (`sqlite3`, `cryptography`, `google-auth`, `requests`, `selenium` installed).
   - Ollama is running at `http://localhost:11434` with `gpt-oss:20b` available.
@@ -23,8 +23,8 @@
 | 6 | Req 3 | Read-only Gmail tracking (`gmail.readonly`, encrypted tokens, 15m sync) | DONE | `python -m unittest tests/test_req3_gmail_readonly.py -v` (3/3 OK) | `13cd1fb` |
 | 7 | Req 4 | Phone alerts via Discord webhook | DONE | `python -m unittest tests/test_req4_discord_alerts.py -v` (3/3 OK) | `a087a10` |
 | 8 | Req 5 | Phone access via Tailscale + `docs/TAILSCALE.md` | DONE | `python -m unittest tests/test_req5_tailscale_binding.py -v` (3/3 OK) | `61e471f` |
-| 9 | Req 6 | Multi-user isolation, invite allowlist & shared Ollama queue | DONE | `python -m unittest tests/test_req6_multiuser_queue.py -v` (2/2 OK; Req 2+6+14 8/8 OK) | pending |
-| 10 | Req 9 | Per-user Action Log readable by user & assistant | NOT STARTED | - | - |
+| 9 | Req 6 | Multi-user isolation, invite allowlist & shared Ollama queue | DONE | `python -m unittest tests/test_req6_multiuser_queue.py -v` (2/2 OK; Req 2+6+14 8/8 OK) | `5ec125f` |
+| 10 | Req 9 | Per-user Action Log readable by user & assistant | DONE | `python -m unittest tests/test_req9_action_log.py -v` (1/1 OK; Req 3+9 4/4 OK); `python scratch/check_js.py` (0 errors) | pending |
 | 11 | Req 10 | First-run onboarding & Help page | NOT STARTED | - | - |
 | 12 | Req 11 | Private knowledge library (local Vault RAG) + `docs/BACKUP.md` | NOT STARTED | - | - |
 | 13 | Req 12 | Always-on host docs & `/health` dashboard | NOT STARTED | - | - |

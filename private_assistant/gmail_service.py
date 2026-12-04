@@ -15,6 +15,7 @@ from urllib.parse import urlencode
 import requests
 from cryptography.fernet import Fernet, InvalidToken
 
+from private_assistant.action_log import log_action
 from private_assistant.config import AppConfig
 from private_assistant.db import _DB_LOCK, get_user_settings, update_user_settings, utc_now_iso
 from private_assistant.discord_alerts import dispatch_email_alert_if_important
@@ -303,25 +304,31 @@ def sync_user_gmail(
     assert_capability_allowed("read")
     row = conn.execute("SELECT * FROM gmail_tokens WHERE user_id = ?", (user_id,)).fetchone()
     if row is None:
-        return format_error(
+        err = format_error(
             "GMAIL_NOT_CONNECTED",
             "Gmail is not connected for your account.",
             "Click Connect Gmail (read-only) in Settings or Onboarding to authorize your secondary Gmail account.",
         )
+        log_action(conn, user_id, "gmail_scheduler", "gmail_sync", "blocked", err["error"])
+        return err
 
     try:
         validate_readonly_scopes(row["scopes"])
         token_dict = crypto.decrypt_dict(row["encrypted_token"])
     except (GmailScopeViolationError, ValueError) as exc:
-        return format_error("GMAIL_TOKEN_INVALID", str(exc), "Reconnect your secondary Gmail account using read-only OAuth.")
+        err = format_error("GMAIL_TOKEN_INVALID", str(exc), "Reconnect your secondary Gmail account using read-only OAuth.")
+        log_action(conn, user_id, "gmail_scheduler", "gmail_sync", "failed", err["error"])
+        return err
 
     access_token = str(token_dict.get("access_token") or "")
     if not access_token:
-        return format_error(
+        err = format_error(
             "GMAIL_TOKEN_EXPIRED",
             "Stored Gmail access token is missing or expired.",
             "Re-authorize your secondary Gmail account (gmail.readonly).",
         )
+        log_action(conn, user_id, "gmail_scheduler", "gmail_sync", "failed", err["error"])
+        return err
 
     try:
         raw_messages = _fetch_unread_messages_readonly(access_token, max_results=15, http_get=http_get)
@@ -402,6 +409,25 @@ def sync_user_gmail(
         )
         if alert_res.get("sent"):
             alerts_sent += 1
+            log_action(
+                conn,
+                user_id,
+                "discord_alerts",
+                "discord_alert",
+                "sent",
+                f"Sent alert for `{fields['subject']}` [{analyzed['tag']}] -> /items/{item['id']}",
+                details={"item_id": item["id"], "tag": analyzed["tag"]},
+            )
+        else:
+            log_action(
+                conn,
+                user_id,
+                "discord_alerts",
+                "discord_alert_skipped",
+                "skipped" if alert_res.get("skipped_reason") else "failed",
+                str(alert_res.get("skipped_reason") or alert_res.get("error") or "Alert not sent"),
+                details={"item_id": item["id"], "tag": analyzed["tag"]},
+            )
 
     summary_text = format_sync_summary(synced_count, now_display, alerts_sent)
     with _DB_LOCK:
@@ -410,6 +436,7 @@ def sync_user_gmail(
             (utc_now_iso(), summary_text, utc_now_iso(), user_id),
         )
         conn.commit()
+    log_action(conn, user_id, "gmail_scheduler", "gmail_sync", "success", summary_text, details={"synced_count": synced_count, "alerts_sent": alerts_sent})
     return {
         "ok": True,
         "synced_count": synced_count,

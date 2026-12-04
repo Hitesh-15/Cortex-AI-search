@@ -126,6 +126,19 @@
             await this.loadInstalledModels();
             return user;
         }
+
+        async getActionLogs(limit = 50) {
+            const { res, data } = await this.apiFetch(`/api/logs?limit=${encodeURIComponent(limit)}`);
+            return res.ok ? (data.logs || []) : [];
+        }
+
+        async askActionLog(question) {
+            const { res, data } = await this.apiFetch('/api/logs/ask', {
+                method: 'POST',
+                body: JSON.stringify({ question })
+            });
+            return res.ok ? data : { ok: false, answer: data.error || 'Could not query action log.' };
+        }
     }
 
     window.CortexPrivateAssistant = new CortexPrivateAssistantClient();
