@@ -8,7 +8,8 @@ import sqlite3
 import threading
 import time
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlencode
@@ -30,7 +31,43 @@ GMAIL_READONLY_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
 GOOGLE_AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token"
 GMAIL_LIST_URL = "https://gmail.googleapis.com/gmail/v1/users/me/messages"
-VALID_EMAIL_TAGS = ("job/career", "bills", "deliveries", "promos", "needs-reply")
+VALID_EMAIL_TAGS = ("job/career", "bills", "security", "needs-reply", "deliveries", "promos", "fyi")
+
+_AUTOMATED_SENDER_MARKERS = (
+    "no-reply@",
+    "noreply@",
+    "do-not-reply@",
+    "donotreply@",
+    "notifications@",
+    "notification@",
+    "mailer-daemon@",
+    "automated@",
+    "newsletter@",
+    "updates@",
+)
+
+_SECURITY_ALERT_MARKERS = (
+    "security alert",
+    "password was changed",
+    "password changed",
+    "new passkey",
+    "passkey was added",
+    "new sign-in",
+    "suspicious sign-in",
+    "unauthorized access",
+    "two-step verification",
+)
+
+_HUMAN_REPLY_CUES = (
+    "?",
+    "please reply",
+    "let me know",
+    "rsvp",
+    "schedule",
+    "can you",
+    "could you",
+    "confirm",
+)
 
 
 class GmailScopeViolationError(PermissionError):
@@ -249,7 +286,41 @@ def _extract_email_fields(msg_json: dict[str, Any]) -> dict[str, str]:
     }
 
 
-def _heuristic_tag(subject: str, body_text: str) -> str:
+def _is_automated_sender(sender: str) -> bool:
+    low = (sender or "").lower()
+    return any(marker in low for marker in _AUTOMATED_SENDER_MARKERS)
+
+
+def _is_security_alert(subject: str, body_text: str) -> bool:
+    txt = f"{subject} {body_text}".lower()
+    return any(marker in txt for marker in _SECURITY_ALERT_MARKERS)
+
+
+def _is_older_than_hours(received_at: str, max_age_hours: float = 24.0) -> bool:
+    raw = (received_at or "").strip()
+    if not raw:
+        return False
+    dt: datetime | None = None
+    try:
+        dt = parsedate_to_datetime(raw)
+    except Exception:
+        dt = None
+    if dt is None:
+        try:
+            iso = raw[:-1] + "+00:00" if raw.endswith("Z") else raw
+            dt = datetime.fromisoformat(iso)
+        except Exception:
+            return False
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    else:
+        dt = dt.astimezone(timezone.utc)
+    return (datetime.now(timezone.utc) - dt) > timedelta(hours=max_age_hours)
+
+
+def _heuristic_tag(subject: str, body_text: str, sender: str = "") -> str:
+    if _is_security_alert(subject, body_text):
+        return "security"
     txt = f"{subject} {body_text}".lower()
     if any(k in txt for k in ("interview", "recruiter", "offer", "application", "job", "role", "career")):
         return "job/career"
@@ -259,14 +330,20 @@ def _heuristic_tag(subject: str, body_text: str) -> str:
         return "deliveries"
     if any(k in txt for k in ("sale", "discount", "promo", "unsubscribe", "% off", "deal")):
         return "promos"
-    return "needs-reply"
+    if _is_automated_sender(sender):
+        return "fyi"
+    if any(cue in txt for cue in _HUMAN_REPLY_CUES):
+        return "needs-reply"
+    return "fyi"
 
 
 def _summarize_with_local_ollama(ollama: OllamaClient, email_fields: dict[str, str]) -> dict[str, str]:
     assert_capability_allowed("summarize")
     system = (
         "Summarize this private email in one clear sentence, assign ONE tag from "
-        "[job/career, bills, deliveries, promos, needs-reply], and write an optional short local-only draft reply "
+        "[job/career, bills, security, needs-reply, deliveries, promos, fyi] "
+        "(use fyi for automated/no-reply notices & confirmations; security for login/password/passkey alerts; "
+        "needs-reply ONLY when a real person expects a reply), and write an optional short local-only draft reply "
         "if needed (otherwise empty string). Reply strictly as JSON: "
         '{"summary":"...","tag":"...","draft_reply":"..."}.'
     )
@@ -292,7 +369,10 @@ def _summarize_with_local_ollama(ollama: OllamaClient, email_fields: dict[str, s
     if not summary:
         summary = " ".join(raw.splitlines()[:2]).strip()[:240]
     if tag not in VALID_EMAIL_TAGS:
-        tag = _heuristic_tag(email_fields["subject"], email_fields["body_text"])
+        tag = _heuristic_tag(email_fields["subject"], email_fields["body_text"], sender=email_fields["sender"])
+    if _is_automated_sender(email_fields["sender"]) and tag == "needs-reply":
+        tag = "security" if _is_security_alert(email_fields["subject"], email_fields["body_text"]) else "fyi"
+        draft = ""
     if tag == "needs-reply":
         assert_capability_allowed("draft")
     return {"summary": summary, "tag": tag, "draft_reply": draft}
@@ -397,7 +477,7 @@ def sync_user_gmail(
             summary=analyzed["summary"],
             tag=analyzed["tag"],
             source_url="",
-            metadata={"sender": fields["sender"], "draft_reply": analyzed["draft_reply"]},
+            metadata={"sender": fields["sender"], "received_at": fields["received_at"], "draft_reply": analyzed["draft_reply"]},
         )
         email_id = f"eml_{uuid.uuid4().hex[:14]}"
         with _DB_LOCK:
@@ -423,20 +503,27 @@ def sync_user_gmail(
             conn.commit()
         synced_count += 1
 
-        alert_res = dispatch_email_alert_if_important(
-            conn=conn,
-            user_id=user_id,
-            default_webhook_url=config.discord_webhook_url,
-            base_url=config.tailscale_base_url,
-            email_record={
-                "sender": fields["sender"],
-                "subject": fields["subject"],
-                "summary": analyzed["summary"],
-                "tag": analyzed["tag"],
-                "item_id": item["id"],
-            },
-            http_post=http_post,
-        )
+        if _is_older_than_hours(fields["received_at"], max_age_hours=24.0):
+            alert_res = {
+                "ok": True,
+                "sent": False,
+                "skipped_reason": "Email older than 24h (indexed silently without backfill alert)",
+            }
+        else:
+            alert_res = dispatch_email_alert_if_important(
+                conn=conn,
+                user_id=user_id,
+                default_webhook_url=config.discord_webhook_url,
+                base_url=config.tailscale_base_url,
+                email_record={
+                    "sender": fields["sender"],
+                    "subject": fields["subject"],
+                    "summary": analyzed["summary"],
+                    "tag": analyzed["tag"],
+                    "item_id": item["id"],
+                },
+                http_post=http_post,
+            )
         if alert_res.get("sent"):
             alerts_sent += 1
             log_action(

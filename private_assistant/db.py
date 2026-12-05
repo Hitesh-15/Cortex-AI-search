@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS user_settings (
     user_id TEXT PRIMARY KEY,
     ollama_model TEXT DEFAULT '',
     gmail_interval_min INTEGER NOT NULL DEFAULT 15,
-    alert_tags_json TEXT NOT NULL DEFAULT '["job/career","bills","needs-reply"]',
+    alert_tags_json TEXT NOT NULL DEFAULT '["job/career","bills","security","needs-reply"]',
     discord_webhook_url TEXT DEFAULT '',
     openrouter_model TEXT DEFAULT 'auto',
     openrouter_budget_usd REAL NOT NULL DEFAULT 10.0,
@@ -278,7 +278,7 @@ def ensure_user(
                     user_id, ollama_model, gmail_interval_min, alert_tags_json,
                     discord_webhook_url, openrouter_model, openrouter_budget_usd,
                     advisor_interval_min, vault_dir, updated_at
-                ) VALUES (?, '', 15, '["job/career","bills","needs-reply"]', '', 'auto', 10.0, 60, '', ?)
+                ) VALUES (?, '', 15, '["job/career","bills","security","needs-reply"]', '', 'auto', 10.0, 60, '', ?)
                 """,
                 (user_id, now),
             )
@@ -299,7 +299,7 @@ def get_user_settings(conn: sqlite3.Connection, user_id: str) -> dict[str, Any]:
             "user_id": user_id,
             "ollama_model": "",
             "gmail_interval_min": 15,
-            "alert_tags": ["job/career", "bills", "needs-reply"],
+            "alert_tags": ["job/career", "bills", "security", "needs-reply"],
             "discord_webhook_url": "",
             "openrouter_model": "auto",
             "openrouter_budget_usd": 10.0,
@@ -311,16 +311,16 @@ def get_user_settings(conn: sqlite3.Connection, user_id: str) -> dict[str, Any]:
     try:
         data["alert_tags"] = json.loads(data.pop("alert_tags_json") or "[]")
     except Exception:
-        data["alert_tags"] = ["job/career", "bills", "needs-reply"]
+        data["alert_tags"] = ["job/career", "bills", "security", "needs-reply"]
     return data
 
 
 def update_user_settings(conn: sqlite3.Connection, user_id: str, updates: dict[str, Any]) -> dict[str, Any]:
     ensure_user(conn, user_id, f"{user_id}@local")
     current = get_user_settings(conn, user_id)
-    alert_tags = updates.get("alert_tags", current.get("alert_tags", ["job/career", "bills", "needs-reply"]))
+    alert_tags = updates.get("alert_tags", current.get("alert_tags", ["job/career", "bills", "security", "needs-reply"]))
     if not isinstance(alert_tags, list):
-        alert_tags = ["job/career", "bills", "needs-reply"]
+        alert_tags = ["job/career", "bills", "security", "needs-reply"]
     merged = {
         "ollama_model": str(updates.get("ollama_model", current.get("ollama_model", "")) or "").strip(),
         "gmail_interval_min": max(1, int(updates.get("gmail_interval_min", current.get("gmail_interval_min", 15)) or 15)),

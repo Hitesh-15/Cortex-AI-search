@@ -10,6 +10,8 @@ import tempfile
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler
+from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
 from pathlib import Path
 from unittest.mock import patch
 
@@ -209,6 +211,115 @@ class TestReq3GmailReadonly(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
             ctx.close()
+
+    def test_high_signal_filtering_suppresses_automated_fyi_and_stale_backfill(self):
+        cfg = AppConfig(
+            host="127.0.0.1",
+            port=8080,
+            tailscale_base_url="http://100.10.20.30:8080",
+            db_path=self.cfg.db_path,
+            discord_webhook_url="https://discord.com/api/webhooks/111/mock_hook",
+        )
+        save_encrypted_gmail_token(
+            self.conn,
+            self.crypto,
+            "u_mail",
+            {"access_token": "mock_tok", "refresh_token": "mock_ref", "scope": GMAIL_READONLY_SCOPE},
+            email_address="secondary@example.com",
+        )
+        now_utc = datetime.now(timezone.utc)
+        fresh_date = format_datetime(now_utc - timedelta(minutes=30))
+        stale_date = format_datetime(now_utc - timedelta(hours=72))
+
+        class TriageOllamaHandler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                return
+
+            def do_POST(self):
+                raw = self.rfile.read(int(self.headers.get("Content-Length", "0") or "0")).decode("utf-8", errors="replace")
+                if "Weekly digest" in raw:
+                    reply = json.dumps({
+                        "summary": "Routine weekly digest.",
+                        "tag": "needs-reply",
+                        "draft_reply": "Thanks!",
+                    })
+                else:
+                    reply = json.dumps({
+                        "summary": "New passkey added to your account.",
+                        "tag": "security",
+                        "draft_reply": "",
+                    })
+                body = json.dumps({"message": {"role": "assistant", "content": reply}}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        srv = socketserver.TCPServer(("127.0.0.1", 0), TriageOllamaHandler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        posted = []
+        try:
+            ollama = OllamaClient(base_url=f"http://127.0.0.1:{srv.server_address[1]}", default_model="gpt-oss:20b")
+            messages = {
+                "gm_fyi": {
+                    "id": "gm_fyi",
+                    "payload": {
+                        "headers": [
+                            {"name": "From", "value": "Service <no-reply@service.example>"},
+                            {"name": "Subject", "value": "Weekly digest available"},
+                            {"name": "Date", "value": fresh_date},
+                        ],
+                        "body": {"data": _b64("Here is your automated weekly digest.")},
+                    },
+                },
+                "gm_sec_fresh": {
+                    "id": "gm_sec_fresh",
+                    "payload": {
+                        "headers": [
+                            {"name": "From", "value": "Google <no-reply@accounts.google.com>"},
+                            {"name": "Subject", "value": "Security alert"},
+                            {"name": "Date", "value": fresh_date},
+                        ],
+                        "body": {"data": _b64("A new passkey was added to your account.")},
+                    },
+                },
+                "gm_sec_stale": {
+                    "id": "gm_sec_stale",
+                    "payload": {
+                        "headers": [
+                            {"name": "From", "value": "Google <no-reply@accounts.google.com>"},
+                            {"name": "Subject", "value": "Security alert"},
+                            {"name": "Date", "value": stale_date},
+                        ],
+                        "body": {"data": _b64("Your password was changed 3 days ago.")},
+                    },
+                },
+            }
+
+            def mock_get(url, headers=None, params=None, timeout=15):
+                if url.endswith("/messages"):
+                    return _DummyResponse(200, {"messages": [{"id": "gm_fyi"}, {"id": "gm_sec_fresh"}, {"id": "gm_sec_stale"}]})
+                mid = url.rsplit("/", 1)[-1]
+                return _DummyResponse(200, messages[mid])
+
+            def mock_post(url, json=None, timeout=10):
+                posted.append(json)
+                return _DummyResponse(204, {})
+
+            res = sync_user_gmail(self.conn, self.crypto, cfg, "u_mail", ollama, http_get=mock_get, http_post=mock_post)
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["synced_count"], 3)
+            self.assertEqual(res["alerts_sent"], 1)
+            self.assertEqual(len(posted), 1)
+            emails = {e["gmail_message_id"]: e for e in list_emails(self.conn, "u_mail")}
+            self.assertEqual(emails["gm_fyi"]["tag"], "fyi")
+            self.assertEqual(emails["gm_fyi"]["draft_reply"], "")
+            self.assertEqual(emails["gm_sec_fresh"]["tag"], "security")
+            self.assertEqual(emails["gm_sec_stale"]["tag"], "security")
+        finally:
+            srv.shutdown()
+            srv.server_close()
 
 
 if __name__ == "__main__":

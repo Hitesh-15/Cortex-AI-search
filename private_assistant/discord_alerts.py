@@ -13,7 +13,7 @@ from private_assistant.items import build_item_url
 from private_assistant.safety import assert_capability_allowed
 
 
-DEFAULT_IMPORTANT_TAGS = ["job/career", "bills", "needs-reply"]
+DEFAULT_IMPORTANT_TAGS = ["job/career", "bills", "security", "needs-reply"]
 
 
 def _one_line(text: str, max_len: int = 220) -> str:
