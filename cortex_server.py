@@ -90,6 +90,7 @@ from private_assistant.items import build_item_url, create_item, get_item, rende
 from private_assistant.llm_queue import OllamaRequestQueue
 from private_assistant.markets.attribution import evaluate_attribution_outcomes, record_human_feedback
 from private_assistant.markets.backtest import backtest_rule
+from private_assistant.markets.indicators import load_watchlist, remove_watchlist_ticker, upsert_watchlist_ticker
 from private_assistant.markets.worker import MarketsWorker, check_missed_run_and_alert, get_latest_digest, get_latest_heartbeat
 from private_assistant.network import is_client_ip_allowed, is_tailscale_ip, validate_bind_host
 from private_assistant.ollama_client import OllamaClient, classify_data_scope
@@ -810,6 +811,10 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
         if path == "/api/markets/attribution":
             self._send_json(200, evaluate_attribution_outcomes(self.ctx.conn, uid))
             return
+        if path == "/api/markets/watchlist":
+            wl = load_watchlist(self.ctx.config.markets_watchlist_path)
+            self._send_json(200, {"ok": True, "watchlist": wl})
+            return
 
         self._send_json(404, format_error("UNKNOWN_ROUTE", f"Unknown API endpoint: {path}", "Check the API route."))
 
@@ -1234,6 +1239,20 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             res = backtest_rule(sym, bars, spy_bars, rule_name=rule, horizon_days=horizon)
             self._send_json(200 if res.get("ok") else 400, res)
             return
+        if path == "/api/markets/watchlist":
+            try:
+                saved = upsert_watchlist_ticker(
+                    self.ctx.config.markets_watchlist_path,
+                    symbol=str(body.get("symbol") or ""),
+                    peers=body.get("peers"),
+                    cik=str(body.get("cik") or ""),
+                    earnings_date=str(body.get("earnings_date") or ""),
+                    notes=str(body.get("notes") or ""),
+                )
+                self._send_json(200, {"ok": True, **saved})
+            except ValueError as exc:
+                self._send_json(400, format_error("MARKETS_WATCHLIST_INVALID", str(exc), "Provide a valid ticker symbol."))
+            return
 
         if path == "/api/alerts/test":
             settings = get_user_settings(self.ctx.conn, uid)
@@ -1388,6 +1407,11 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             hid = path.split("/api/holdings/", 1)[1]
             ok = delete_holding(self.ctx.conn, uid, hid)
             self._send_json(200 if ok else 404, {"ok": ok, "deleted": ok})
+            return
+        if path.startswith("/api/markets/watchlist/"):
+            sym = unquote(path.split("/api/markets/watchlist/", 1)[1])
+            removed, wl = remove_watchlist_ticker(self.ctx.config.markets_watchlist_path, sym)
+            self._send_json(200 if removed else 404, {"ok": removed, "deleted": removed, "watchlist": wl})
             return
         if path == "/api/data/all":
             self._send_json(200, delete_user_data(self.ctx.conn, uid))

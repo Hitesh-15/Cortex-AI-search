@@ -1500,6 +1500,10 @@
                         onclick="window.CortexStage2UI && CortexStage2UI.switchTab('advisor')">
                         <i class="fa-solid fa-scale-balanced"></i> Holdings &amp; Buffett Advisor
                     </button>
+                    <button type="button" class="btn-secondary stage2-tab-btn" data-stage2-tab="watchlist"
+                        onclick="window.CortexStage2UI && CortexStage2UI.switchTab('watchlist')">
+                        <i class="fa-solid fa-binoculars"></i> Markets Watchlist
+                    </button>
                     <button type="button" class="btn-secondary stage2-tab-btn" data-stage2-tab="scorecard"
                         onclick="window.CortexStage2UI && CortexStage2UI.switchTab('scorecard')">
                         <i class="fa-solid fa-chart-line"></i> Prove-It Scorecard
@@ -1565,7 +1569,34 @@
                     <div id="stage2AdvisorSuggestions"></div>
                 </div>
 
-                <!-- PANE 3: PROVE-IT SCORECARD -->
+                <!-- PANE 3: AD-HOC MARKETS WATCHLIST -->
+                <div class="stage2-tab-pane" data-stage2-pane="watchlist" style="display: none;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;">
+                        <div id="stage2MarketsStatus" style="font-size: 0.82rem; color: #cbd5e1;">Loading Markets worker status...</div>
+                        <button type="button" class="btn-secondary" id="btnStage2RunMarketsScan"
+                            onclick="window.CortexStage2UI && CortexStage2UI.runMarketsScanNow()">
+                            <i class="fa-solid fa-bolt text-cyan"></i> Run Scan Now ($0.00)
+                        </button>
+                    </div>
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin-bottom: 8px;">
+                        <input type="text" id="stage2WlSymbol" placeholder="Ticker (e.g. NVDA)"
+                            style="padding: 8px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.14); background: rgba(15,23,42,0.85); color: #f8fafc; font-size: 0.82rem;">
+                        <input type="text" id="stage2WlPeers" placeholder="Peers (e.g. AMD, AVGO)"
+                            style="padding: 8px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.14); background: rgba(15,23,42,0.85); color: #f8fafc; font-size: 0.82rem;">
+                        <input type="date" id="stage2WlEarnings" title="Optional next earnings date"
+                            style="padding: 8px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.14); background: rgba(15,23,42,0.85); color: #f8fafc; font-size: 0.82rem;">
+                        <input type="text" id="stage2WlNotes" placeholder="Notes (optional)"
+                            style="padding: 8px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.14); background: rgba(15,23,42,0.85); color: #f8fafc; font-size: 0.82rem;">
+                    </div>
+                    <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px;">
+                        <button type="button" class="btn-primary" onclick="window.CortexStage2UI && CortexStage2UI.addWatchlistTicker()">+ Add / Update Watchlist</button>
+                        <span id="stage2WatchlistFeedback" style="font-size: 0.82rem; color: #cbd5e1;"></span>
+                    </div>
+                    <div style="font-size: 0.8rem; font-weight: 600; color: #94a3b8; margin-bottom: 6px;">ACTIVE WATCHLIST &amp; COMPETITOR PEERS</div>
+                    <div id="stage2WatchlistItems"></div>
+                </div>
+
+                <!-- PANE 4: PROVE-IT SCORECARD -->
                 <div class="stage2-tab-pane" data-stage2-pane="scorecard" style="display: none;">
                     <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;">
                         <div id="stage2ScorecardStats" style="font-size: 0.84rem; color: #cbd5e1;">Loading scorecard stats...</div>
@@ -1650,7 +1681,7 @@
     <script src="src/core/firebase_config.js?v=2026.11.18.04"></script>
     <script src="src/core/firebase_sync.js?v=7.3.2"></script>
     <script src="src/core/private_assistant_client.js?v=7.3.5"></script>
-    <script src="src/core/private_stage2_ui.js?v=7.3.8"></script>
+    <script src="src/core/private_stage2_ui.js?v=7.3.9"></script>
     <!-- Application Script -->
     <script src="app.js?v=7.3.6"></script>
 </body>
