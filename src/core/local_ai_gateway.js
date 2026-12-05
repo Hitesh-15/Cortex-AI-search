@@ -624,7 +624,7 @@ class CortexLocalAIGatewayEngine {
 
         if (hasBackend && pa.openRouterConfiguredInEnv && typeof pa.askPublicOpenRouter === 'function') {
             const explicitModel = (options && options.explicitModel) ? String(options.explicitModel).trim() : '';
-            if (onStatus) onStatus(`Searching live web & synthesizing via OpenRouter (${explicitModel || 'auto'})...`);
+            if (onStatus) onStatus(`Searching live web & synthesizing (${explicitModel || 'auto'})...`);
             const { systemPrompt, userPrompt } = this.buildDeskPrompts(query, sources, { liveWebSearch: true });
             const orRes = await pa.askPublicOpenRouter(userPrompt, systemPrompt, explicitModel);
             if (orRes && orRes.success && orRes.text && orRes.text.trim().length > 10) {
@@ -658,12 +658,11 @@ class CortexLocalAIGatewayEngine {
                 }
                 if (typeof onStreamChunk === 'function') onStreamChunk(orRes.text);
                 const formatted = typeof formatAIResponseHTML === 'function' ? formatAIResponseHTML(orRes.text, sources) : orRes.text;
-                const badgeTag = orRes.webSearchUsed ? 'Live Web' : 'Public Web';
                 return {
                     active: true,
                     allowCloud: false,
                     html: formatted,
-                    modelUsed: `OpenRouter • ${orRes.modelUsed || explicitModel || 'auto'} (${badgeTag})`,
+                    modelUsed: `${orRes.modelUsed || explicitModel || 'auto'}`,
                     costUSD: Number(orRes.estimatedCostUsd || 0)
                 };
             }
@@ -673,9 +672,9 @@ class CortexLocalAIGatewayEngine {
                     allowCloud: false,
                     useExtractive: true,
                     isOpenRouterNotice: true,
-                    modelUsed: 'Extractive Fallback (Sign in to use .env OpenRouter)',
+                    modelUsed: 'Extractive Fallback (Sign in required)',
                     costUSD: 0,
-                    error: 'Sign in on this origin to use your server .env OpenRouter key (Live Web Search).'
+                    error: 'Sign in on this origin to use live web AI synthesis.'
                 };
             }
             if (orRes && orRes.error) {
@@ -684,7 +683,7 @@ class CortexLocalAIGatewayEngine {
                     allowCloud: false,
                     useExtractive: true,
                     isOpenRouterNotice: true,
-                    modelUsed: 'Extractive Fallback (OpenRouter Notice)',
+                    modelUsed: 'Extractive Fallback (AI Notice)',
                     costUSD: 0,
                     error: orRes.error
                 };
