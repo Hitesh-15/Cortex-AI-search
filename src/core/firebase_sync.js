@@ -473,6 +473,10 @@
                 if (signedOutBox) signedOutBox.style.display = 'block';
                 if (signedInBox) signedInBox.style.display = 'none';
             }
+
+            if (window.CortexAuthVault && typeof window.CortexAuthVault.updateAuthUI === 'function') {
+                window.CortexAuthVault.updateAuthUI();
+            }
         }
     }
 

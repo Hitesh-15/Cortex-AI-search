@@ -9981,24 +9981,37 @@ var CortexAuthVault = {
     // Refresh UI elements across the interface
     updateAuthUI() {
         const loggedIn = this.isLoggedIn();
-        
+        const fbSync = window.CortexFirebaseSync;
+        const fbSignedIn = Boolean(fbSync && typeof fbSync.isSignedIn === "function" && fbSync.isSignedIn());
+        const fbUser = fbSignedIn ? fbSync.user : null;
+        const fbEmail = String(fbUser?.email || "");
+        const rawLabel = String(fbUser?.displayName || fbEmail.split("@")[0] || "Account").trim() || "Account";
+        const shortUserLabel = rawLabel.length > 16 ? rawLabel.slice(0, 15) + "…" : rawLabel;
+
         // 1. Header Badge & Button
         const headerBadge = document.getElementById("headerAuthBadge");
         const headerBtn = document.getElementById("btnHeaderAuth");
 
         if (headerBadge) {
-            headerBadge.innerHTML = loggedIn
-                ? `<span class="auth-tier-pro"><i class="fa-solid fa-crown text-amber"></i> Pro Unlocked</span>`
-                : `<span class="auth-tier-free"><i class="fa-solid fa-gift text-cyan"></i> Free Tier</span>`;
+            if (fbSignedIn) {
+                headerBadge.innerHTML = `<span class="auth-tier-pro" style="color:#34d399;"><i class="fa-solid fa-circle-check"></i> ${escapeHTML(shortUserLabel)}</span>`;
+            } else if (loggedIn) {
+                headerBadge.innerHTML = `<span class="auth-tier-pro"><i class="fa-solid fa-crown text-amber"></i> Pro Unlocked</span>`;
+            } else {
+                headerBadge.innerHTML = `<span class="auth-tier-free"><i class="fa-solid fa-right-to-bracket text-cyan"></i> Sign In</span>`;
+            }
         }
 
         if (headerBtn) {
-            if (loggedIn) {
+            if (fbSignedIn) {
+                headerBtn.classList.add("logged-in");
+                headerBtn.title = `Signed in as ${fbEmail || shortUserLabel} • Click to manage account`;
+            } else if (loggedIn) {
                 headerBtn.classList.add("logged-in");
                 headerBtn.title = "Frontier AI Pro Unlocked • Click to manage key vault, QR sync, or lock";
             } else {
                 headerBtn.classList.remove("logged-in");
-                headerBtn.title = "Free Tier Active • Click to unlock Pro Frontier AI with Master Password";
+                headerBtn.title = "Sign in to Cortex Account";
             }
         }
 
