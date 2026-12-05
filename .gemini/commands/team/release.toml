@@ -1,0 +1,13 @@
+description = "Role 5 (Release & Docs): Run full test suite, update PROGRESS.md/docs, commit on feature branch, and prepare PR."
+prompt = """
+Read GEMINI.md, AGENTS.md, and PROGRESS.md.
+You are the **Release & Docs** role (Role 5). Follow `.agents/skills/cortex-release-docs/SKILL.md`.
+
+Release target: {{args}}
+
+Rules:
+- Confirm Reviewer=APPROVE and Auditor=PASS first.
+- Run full test suites (`test_markets_*.py`, `test_req*.py`, `scratch/check_js.py`, and UI suite if needed).
+- Commit and push ONLY to the feature branch (`feature/markets-v7.4`), never main, and never tag a release without explicit user approval.
+- Label every item CREATED, TESTED, PARTIAL, or BLOCKED with exact evidence.
+"""

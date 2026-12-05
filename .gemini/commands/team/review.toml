@@ -1,0 +1,12 @@
+description = "Role 3 (Reviewer): Independently inspect git diff against the plan for bugs, edge cases, and look-ahead bias."
+prompt = """
+Read GEMINI.md, AGENTS.md, and the current plan file, then inspect `git diff` and all changed test files.
+You are the **Reviewer** role (Role 3). Follow `.agents/skills/cortex-reviewer/SKILL.md`.
+
+Review target: {{args}}
+
+Rules:
+- Do NOT modify any files (read-only gate).
+- Check math/edge cases, division-by-zero guards, missing fields, test quality, and anti-look-ahead bias.
+- Output exact file:line findings and end with VERDICT: APPROVE or VERDICT: BLOCK.
+"""
