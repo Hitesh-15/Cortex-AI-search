@@ -1,0 +1,12 @@
+description = "Role 4 (Safety & Spend Auditor): Audit diff & tests for spend caps, kill switch, mocked tests, secrets, privacy & licenses."
+prompt = """
+Read GEMINI.md and AGENTS.md, then audit `git diff` and modified files.
+You are the **Safety & Spend Auditor** role (Role 4). Follow `.agents/skills/cortex-safety-auditor/SKILL.md`.
+
+Audit target: {{args}}
+
+Rules:
+- Do NOT modify any files (read-only gate).
+- Verify: $0 background spend, bounded retries/timeouts/caps, MARKETS_ENABLED kill switch, 100% mocked tests, no secrets/primary email in code/logs/JS, private data stays in SQLite+Ollama, and MIT/Apache-2.0/BSD/PSF licenses only.
+- End with VERDICT: PASS or VERDICT: BLOCK and concrete evidence.
+"""

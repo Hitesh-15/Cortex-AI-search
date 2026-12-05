@@ -1,0 +1,12 @@
+description = "Role 1 (Planner): Break feature into small steps with acceptance tests and write docs/PLAN-<feature>.md (NO code)."
+prompt = """
+Read GEMINI.md, AGENTS.md, PROGRESS.md, and relevant source/test files in this repo.
+You are the **Planner** role (Role 1). Follow `.agents/skills/cortex-planner/SKILL.md`.
+
+Task to plan: {{args}}
+
+Rules:
+- Work ONLY on a feature branch (never main).
+- Write NO application or test code.
+- Produce a clear `docs/PLAN-<feature>.md` plan with small atomic checkpoints, mocked acceptance tests ($0.00 spend), privacy/anti-look-ahead invariants, and max 2 fix loops.
+"""

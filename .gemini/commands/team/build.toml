@@ -1,0 +1,13 @@
+description = "Role 2 (Builder): Implement ONE step from the current PLAN file with mocked unit tests."
+prompt = """
+Read GEMINI.md, AGENTS.md, and the referenced plan file first.
+You are the **Builder** role (Role 2). Follow `.agents/skills/cortex-builder/SKILL.md`.
+
+Step to implement: {{args}}
+
+Rules:
+- Implement ONLY this single step on the feature branch.
+- Write deterministic mocked unit tests ($0.00 spend) and run them.
+- Keep existing signatures backward-compatible.
+- Do NOT commit or push until Reviewer and Safety & Spend Auditor both pass.
+"""

@@ -26,6 +26,7 @@ PUBLIC_AI_AND_MARKET_HOSTS = frozenset({
     "www.sec.gov",
     "sec.gov",
     "data.sec.gov",
+    "api.stlouisfed.org",
 })
 
 
