@@ -509,7 +509,7 @@ class CortexLocalAIGatewayEngine {
             '1. Direct bottom-line answer in the first 1-2 sentences with inline citations like <span class="citation-ref">[1]</span>.',
             '2. Structured subheading (### ...) with bullet points starting with bold concepts (* **Concept:** Explanation [1]).',
             '3. Context & Implications narrative paragraph.',
-            '4. Distinct architectural or strategic takeaway in <div class="cortex-takeaway-card"><div class="cortex-takeaway-label"><i class="fa-solid fa-lightbulb text-amber"></i> Key Takeaway</div><p class="cortex-takeaway-text">...</p></div> (omit for simple factual/math lookups).',
+            '4. Distinct architectural or strategic takeaway on its own line formatted as "Key Takeaway: ..." (omit for simple factual/math lookups). Do not output raw HTML <div> tags.',
             groundingLine
         ].filter(Boolean).join('\n');
 

@@ -8150,6 +8150,20 @@ function formatAIResponseHTML(text, sources = null) {
         });
     }
 
+    // Strip or repair truncated trailing takeaway card fragments so they never swallow the answer footer
+    clean = clean.replace(/<div class="cortex-takeaway-card">(?:(?!<\/div>)[\s\S])*$/gi, (frag) => {
+        const plain = frag.replace(/<[^>]+>/g, '').replace(/key takeaway/gi, '').trim();
+        if (!plain) return '';
+        return `<div class="cortex-takeaway-card"><div class="cortex-takeaway-label"><i class="fa-solid fa-lightbulb text-amber"></i> Key Takeaway</div><p class="cortex-takeaway-text">${plain}</p></div>`;
+    });
+
+    // Deterministically close any remaining unclosed <div> tags so model output can never wrap the telemetry footer
+    const openDivCount = (clean.match(/<div\b[^>]*>/gi) || []).length;
+    const closeDivCount = (clean.match(/<\/div>/gi) || []).length;
+    if (openDivCount > closeDivCount) {
+        clean += '</div>'.repeat(openDivCount - closeDivCount);
+    }
+
     return clean;
 }
 
