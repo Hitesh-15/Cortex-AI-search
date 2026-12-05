@@ -60,6 +60,66 @@ def _default_memo(ticker: str, rule_name: str, rule_reason: str, evidence_snapsh
     }
 
 
+def _build_compact_memo_evidence(evidence_snapshot: dict[str, Any], max_chars: int = 1800) -> tuple[dict[str, Any], str]:
+    """Distill a full evidence snapshot into high-signal scalar metrics within a bounded prompt budget."""
+    pm = evidence_snapshot.get("price_metrics") or {}
+    pmeta = evidence_snapshot.get("price_meta") or {}
+    fund = evidence_snapshot.get("fundamentals") or {}
+    ins = evidence_snapshot.get("insider_summary") or {}
+    macro = evidence_snapshot.get("macro") or {}
+    series = macro.get("series") or {}
+
+    compact: dict[str, Any] = {
+        "symbol": evidence_snapshot.get("symbol"),
+        "is_peer_only": bool(evidence_snapshot.get("is_peer_only")),
+        "data_quality": evidence_snapshot.get("data_quality") or "partial",
+        "missing_flags": list(evidence_snapshot.get("missing_flags") or [])[:6],
+        "price": {
+            "close": pm.get("latest_close") if pm.get("latest_close") is not None else pmeta.get("latest_close"),
+            "date": pm.get("latest_date") or pmeta.get("price_timestamp"),
+            "source": pmeta.get("price_source"),
+            "stale": bool(pmeta.get("is_stale")),
+            "ret_1d_pct": pm.get("return_1d_pct"),
+            "ret_5d_pct": pm.get("return_5d_pct"),
+            "ret_20d_pct": pm.get("return_20d_pct"),
+            "drawdown_52w_pct": pm.get("drawdown_52w_pct"),
+            "rsi14": pm.get("rsi14"),
+            "sma50": pm.get("sma50"),
+            "sma200": pm.get("sma200"),
+            "vol_ratio": pm.get("volume_ratio"),
+            "atr14_pct": pm.get("atr14_pct"),
+        },
+        "fundamentals": {
+            "filed": fund.get("latest_filed_at"),
+            "roe_pct": fund.get("roe_pct"),
+            "fcf_ttm": fund.get("fcf_ttm"),
+            "op_margin_pct": fund.get("operating_margin_pct"),
+            "debt_to_equity": fund.get("debt_to_equity"),
+        } if fund else {},
+        "insiders": {
+            "open_market_buy_usd": ins.get("open_market_buy_usd"),
+            "distinct_buyers_14d": ins.get("distinct_buyers_14d"),
+        } if ins else {},
+        "macro": {
+            "as_of": macro.get("as_of_date"),
+            "t10y2y_flipped": macro.get("t10y2y_flipped"),
+            "y10_jump_bps": macro.get("yield_10y_weekly_jump_bps"),
+            "vix": macro.get("vix"),
+            **{
+                k: (series[k] or {}).get("latest_value")
+                for k in ("DGS10", "T10Y2Y", "FEDFUNDS", "UNRATE")
+                if isinstance(series.get(k), dict) and (series[k] or {}).get("latest_value") is not None
+            },
+        } if (macro or series) else {},
+    }
+    compact = {k: v for k, v in compact.items() if v not in (None, {}, []) or k in ("symbol", "data_quality")}
+    encoded = json.dumps(compact, default=str, separators=(",", ":"))
+    if len(encoded) > max_chars:
+        compact.pop("missing_flags", None)
+        encoded = json.dumps(compact, default=str, separators=(",", ":"))[:max_chars]
+    return compact, encoded
+
+
 def synthesize_local_decision_memo(
     ollama: OllamaClient | None,
     ticker: str,
@@ -73,9 +133,9 @@ def synthesize_local_decision_memo(
     """
     fallback = _default_memo(ticker, rule_name, rule_reason, evidence_snapshot)
     if ollama is None:
-        return {"ok": True, "model_used": "deterministic_fallback", "memo": fallback}
+        return {"ok": True, "model_used": "deterministic_fallback", "memo": fallback, "compact_evidence_chars": 0, "fallback_reason": "no_ollama_client"}
 
-    compact_json = json.dumps(evidence_snapshot, default=str)[:5000]
+    _, compact_json = _build_compact_memo_evidence(evidence_snapshot, max_chars=1800)
     system = (
         "You are Cortex Markets Local Analyst running offline on Ollama. "
         "NEVER recommend automatic orders. Based ONLY on the frozen numerical snapshot below, "
@@ -85,17 +145,26 @@ def synthesize_local_decision_memo(
         "invalidation, plain_language_context (1 plain-English sentence), next_action (ignore|monitor|research|paper_test|human_review), confidence_basis."
     )
     prompt = f"Ticker: {ticker}\nTrigger Rule: {rule_name}\nObservation: {rule_reason}\n\nFrozen Evidence Snapshot:\n{compact_json}"
-    res = ollama.generate(prompt=prompt, system_prompt=system, data_scope="holdings", allow_cloud_fallback=False)
+    res = ollama.generate(prompt=prompt, system_prompt=system, data_scope="holdings", allow_cloud_fallback=False, timeout=180.0)
     if not res.ok:
-        return {"ok": True, "model_used": "deterministic_fallback", "memo": fallback, "ollama_error": res.error}
+        return {
+            "ok": True,
+            "model_used": "deterministic_fallback",
+            "memo": fallback,
+            "ollama_error": res.error,
+            "compact_evidence_chars": len(compact_json),
+            "fallback_reason": res.error or "ollama_unavailable",
+        }
 
     raw = res.text.strip()
     start, end = raw.find("{"), raw.rfind("}")
     memo = dict(fallback)
+    parsed_ok = False
     if 0 <= start < end:
         try:
             parsed = json.loads(raw[start : end + 1])
             if isinstance(parsed, dict):
+                parsed_ok = True
                 v = str(parsed.get("verdict") or "").strip().lower()
                 if v in VALID_OLLAMA_VERDICTS:
                     memo["verdict"] = v
@@ -123,7 +192,10 @@ def synthesize_local_decision_memo(
             pass
     if evidence_snapshot.get("data_quality") == "insufficient_data":
         memo["verdict"] = "insufficient_data"
-    return {"ok": True, "model_used": res.model_used, "memo": memo}
+    out = {"ok": True, "model_used": res.model_used, "memo": memo, "compact_evidence_chars": len(compact_json)}
+    if not parsed_ok:
+        out["fallback_reason"] = "non_json_response"
+    return out
 
 
 def record_signal_event(
