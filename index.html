@@ -131,6 +131,11 @@
 
             <!-- CLEAN MINIMAL SIDEBAR FOOTER -->
             <div class="sidebar-footer">
+                <button id="btnOpenPrivateStage2" class="btn-sidebar-digest"
+                    onclick="window.openPrivateStage2Modal && openPrivateStage2Modal()"
+                    title="Local Private Vault RAG, Holdings, Buffett Way Advisor & Prove-It Scorecard">
+                    <span><i class="fa-solid fa-vault text-emerald"></i> Private Vault &amp; Advisor</span>
+                </button>
                 <button id="btnOpenAutonomousBot" class="btn-sidebar-digest btn-sidebar-bot"
                     onclick="openAutonomousBotModal()" title="Autonomous Research & Intelligence Monitoring Bot">
                     <span><i class="fa-solid fa-robot text-cyan"></i> Autonomous Bot</span>
@@ -1469,6 +1474,135 @@
         </div>
     </div>
 
+    <!-- MODAL: STAGE 2 PRIVATE VAULT, HOLDINGS ADVISOR & PROVE-IT SCORECARD -->
+    <div id="privateStage2Modal" class="modal-backdrop"
+        onclick="if(event.target===this && window.closePrivateStage2Modal) closePrivateStage2Modal()">
+        <div class="modal-box" style="max-width: 760px; width: 94%; max-height: 88vh; overflow-y: auto;">
+            <div class="modal-header">
+                <h3><i class="fa-solid fa-vault text-emerald"></i> Private Vault, Advisor &amp; Scorecard</h3>
+                <button type="button" class="modal-close"
+                    onclick="window.closePrivateStage2Modal && closePrivateStage2Modal()">&times;</button>
+            </div>
+            <div class="modal-body" style="padding: 12px 4px;">
+                <div id="stage2AuthNotice"
+                    style="display: none; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; margin-bottom: 12px; border-radius: 8px; background: rgba(245,158,11,0.12); border: 1px solid rgba(245,158,11,0.35); color: #fbbf24; font-size: 0.84rem;">
+                    <span id="stage2AuthNoticeText">Sign in to access your local Private Vault, Holdings, and Scorecard.</span>
+                    <button type="button" class="btn-secondary"
+                        onclick="window.closePrivateStage2Modal && closePrivateStage2Modal(); window.openAuthModal && openAuthModal();">Sign In</button>
+                </div>
+
+                <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px;">
+                    <button type="button" class="btn-secondary stage2-tab-btn active" data-stage2-tab="vault"
+                        onclick="window.CortexStage2UI && CortexStage2UI.switchTab('vault')">
+                        <i class="fa-solid fa-folder-open"></i> Private Vault RAG ($0.00)
+                    </button>
+                    <button type="button" class="btn-secondary stage2-tab-btn" data-stage2-tab="advisor"
+                        onclick="window.CortexStage2UI && CortexStage2UI.switchTab('advisor')">
+                        <i class="fa-solid fa-scale-balanced"></i> Holdings &amp; Buffett Advisor
+                    </button>
+                    <button type="button" class="btn-secondary stage2-tab-btn" data-stage2-tab="scorecard"
+                        onclick="window.CortexStage2UI && CortexStage2UI.switchTab('scorecard')">
+                        <i class="fa-solid fa-chart-line"></i> Prove-It Scorecard
+                    </button>
+                </div>
+
+                <!-- PANE 1: LOCAL PRIVATE VAULT RAG -->
+                <div class="stage2-tab-pane" data-stage2-pane="vault" style="display: block;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;">
+                        <div id="stage2VaultDir" style="font-size: 0.83rem; color: #cbd5e1;">Loading local vault status...</div>
+                        <button type="button" class="btn-secondary" id="btnStage2ReindexVault"
+                            onclick="window.CortexStage2UI && CortexStage2UI.reindexVault()">
+                            <i class="fa-solid fa-rotate"></i> Re-index Vault
+                        </button>
+                    </div>
+                    <div id="stage2VaultFilesList" style="margin-bottom: 12px;"></div>
+                    <div style="display: flex; gap: 8px; margin-bottom: 10px;">
+                        <input type="text" id="stage2VaultQuestion"
+                            placeholder="Ask your local Vault docs (strictly $0.00 local Ollama, never cloud)..."
+                            style="flex: 1; padding: 9px 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.14); background: rgba(15,23,42,0.85); color: #f8fafc; font-size: 0.86rem;"
+                            onkeydown="if(event.key==='Enter' && window.CortexStage2UI) CortexStage2UI.queryVault()">
+                        <button type="button" class="btn-primary" id="btnStage2QueryVault"
+                            onclick="window.CortexStage2UI && CortexStage2UI.queryVault()">Ask Local Vault</button>
+                    </div>
+                    <div id="stage2VaultAnswer"
+                        style="display: none; padding: 12px; border-radius: 8px; background: rgba(15,23,42,0.75); border: 1px solid rgba(56,189,248,0.25); font-size: 0.86rem;"></div>
+                </div>
+
+                <!-- PANE 2: HOLDINGS & BUFFETT WAY ADVISOR -->
+                <div class="stage2-tab-pane" data-stage2-pane="advisor" style="display: none;">
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin-bottom: 10px;">
+                        <select id="stage2HoldingType"
+                            style="padding: 8px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.14); background: rgba(15,23,42,0.85); color: #f8fafc; font-size: 0.82rem;">
+                            <option value="stocks">stocks</option>
+                            <option value="funds">funds</option>
+                            <option value="money_market">money_market</option>
+                            <option value="crypto">crypto</option>
+                            <option value="real_estate">real_estate</option>
+                            <option value="planned_buys">planned_buys</option>
+                        </select>
+                        <input type="text" id="stage2HoldingSymbol" placeholder="Symbol / Asset (e.g. BRK-B)"
+                            style="padding: 8px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.14); background: rgba(15,23,42,0.85); color: #f8fafc; font-size: 0.82rem;">
+                        <input type="number" step="any" id="stage2HoldingQty" placeholder="Quantity"
+                            style="padding: 8px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.14); background: rgba(15,23,42,0.85); color: #f8fafc; font-size: 0.82rem;">
+                        <input type="number" step="any" id="stage2HoldingCost" placeholder="Cost Basis"
+                            style="padding: 8px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.14); background: rgba(15,23,42,0.85); color: #f8fafc; font-size: 0.82rem;">
+                        <input type="text" id="stage2HoldingAccount" placeholder="Account label (optional)"
+                            style="padding: 8px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.14); background: rgba(15,23,42,0.85); color: #f8fafc; font-size: 0.82rem;">
+                        <input type="text" id="stage2HoldingNotes" placeholder="Notes (optional)"
+                            style="padding: 8px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.14); background: rgba(15,23,42,0.85); color: #f8fafc; font-size: 0.82rem;">
+                    </div>
+                    <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px;">
+                        <button type="button" class="btn-primary" onclick="window.CortexStage2UI && CortexStage2UI.addHolding()">Add Holding</button>
+                        <button type="button" class="btn-secondary" onclick="window.CortexStage2UI && CortexStage2UI.fetchMarketNews()">Fetch Market News</button>
+                        <button type="button" class="btn-secondary" onclick="window.CortexStage2UI && CortexStage2UI.runAdvisor()">Run Buffett Way Advisor (Local Ollama)</button>
+                        <span id="stage2AdvisorStatus" style="font-size: 0.82rem; color: #cbd5e1;"></span>
+                    </div>
+                    <div style="font-size: 0.8rem; font-weight: 600; color: #94a3b8; margin-bottom: 6px;">LOCAL HOLDINGS</div>
+                    <div id="stage2HoldingsList" style="margin-bottom: 12px;"></div>
+                    <div style="font-size: 0.8rem; font-weight: 600; color: #94a3b8; margin-bottom: 6px;">ADVISOR IDEAS (READ-ONLY)</div>
+                    <div id="stage2AdvisorSuggestions"></div>
+                </div>
+
+                <!-- PANE 3: PROVE-IT SCORECARD -->
+                <div class="stage2-tab-pane" data-stage2-pane="scorecard" style="display: none;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;">
+                        <div id="stage2ScorecardStats" style="font-size: 0.84rem; color: #cbd5e1;">Loading scorecard stats...</div>
+                        <a href="/scorecard" target="_blank" rel="noopener" class="btn-secondary"
+                            style="text-decoration: none; display: inline-flex; align-items: center; gap: 6px; color: #38bdf8;">
+                            Open Full /scorecard &#8599;
+                        </a>
+                    </div>
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin-bottom: 8px;">
+                        <input type="text" id="stage2ScAsset" placeholder="Ticker (e.g. AAPL)"
+                            style="padding: 8px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.14); background: rgba(15,23,42,0.85); color: #f8fafc; font-size: 0.82rem;">
+                        <select id="stage2ScAction"
+                            style="padding: 8px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.14); background: rgba(15,23,42,0.85); color: #f8fafc; font-size: 0.82rem;">
+                            <option value="buy">buy</option>
+                            <option value="trim">trim</option>
+                            <option value="rotate">rotate</option>
+                            <option value="wait">wait</option>
+                        </select>
+                        <input type="number" step="any" id="stage2ScPrice" placeholder="Price at call"
+                            style="padding: 8px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.14); background: rgba(15,23,42,0.85); color: #f8fafc; font-size: 0.82rem;">
+                        <input type="text" id="stage2ScPriceSource" value="Yahoo Finance" placeholder="Price source"
+                            style="padding: 8px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.14); background: rgba(15,23,42,0.85); color: #f8fafc; font-size: 0.82rem;">
+                        <input type="url" id="stage2ScSourceLink" placeholder="Source URL (https://...)"
+                            style="padding: 8px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.14); background: rgba(15,23,42,0.85); color: #f8fafc; font-size: 0.82rem;">
+                        <input type="number" step="any" id="stage2ScSizeUsd" placeholder="Position $ (optional)"
+                            style="padding: 8px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.14); background: rgba(15,23,42,0.85); color: #f8fafc; font-size: 0.82rem;">
+                    </div>
+                    <div style="display: flex; gap: 8px; align-items: center; margin-bottom: 10px;">
+                        <input type="text" id="stage2ScReasoning" placeholder="Reasoning / Buffett thesis..."
+                            style="flex: 1; padding: 8px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.14); background: rgba(15,23,42,0.85); color: #f8fafc; font-size: 0.82rem;">
+                        <button type="button" class="btn-primary" onclick="window.CortexStage2UI && CortexStage2UI.recordScorecardCall()">Record Call</button>
+                    </div>
+                    <div id="stage2ScorecardStatus" style="font-size: 0.82rem; margin-bottom: 8px;"></div>
+                    <div id="stage2ScorecardList"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- STICKY MOBILE RESEARCH CTA -->
     <button type="button" class="sticky-mobile-cta" id="btnStickyMobileCta" onclick="focusSearchInput()"
         aria-label="Start Research">
@@ -1514,6 +1648,7 @@
     <script src="src/core/firebase_config.js?v=2026.11.18.04"></script>
     <script src="src/core/firebase_sync.js?v=7.3.1"></script>
     <script src="src/core/private_assistant_client.js?v=7.3.5"></script>
+    <script src="src/core/private_stage2_ui.js?v=7.3.7"></script>
     <!-- Application Script -->
     <script src="app.js?v=7.3.5"></script>
 </body>

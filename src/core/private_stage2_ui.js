@@ -1,0 +1,384 @@
+/**
+ * Cortex Stage 2 Private Workspace UI (v7.3.7)
+ * Standalone modal controller for Local Vault RAG, Private Holdings & Buffett Way Advisor,
+ * and Prove-It Scorecard. Communicates exclusively with cortex_server.py via CortexPrivateAssistant.
+ */
+(function () {
+    function escapeHtml(val) {
+        return String(val == null ? '' : val)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function safeUrl(raw) {
+        const s = String(raw || '').trim();
+        if (!s) return '';
+        if (s.startsWith('/')) return s;
+        try {
+            const u = new URL(s, window.location.origin);
+            if (u.protocol === 'http:' || u.protocol === 'https:') {
+                return u.href;
+            }
+        } catch (e) {}
+        return '';
+    }
+
+    function getClient() {
+        return window.CortexPrivateAssistant || null;
+    }
+
+    function setAuthNotice(show, customMsg) {
+        const el = document.getElementById('stage2AuthNotice');
+        if (!el) return;
+        if (show) {
+            el.style.display = 'flex';
+            const msgEl = document.getElementById('stage2AuthNoticeText');
+            if (msgEl && customMsg) msgEl.textContent = customMsg;
+        } else {
+            el.style.display = 'none';
+        }
+    }
+
+    async function callApi(path, options = {}) {
+        const pa = getClient();
+        if (!pa || !pa.backendAvailable) {
+            return { ok: false, status: 503, data: { error: 'Local Cortex backend is unavailable.' } };
+        }
+        const { res, data } = await pa.apiFetch(path, options);
+        if (res.status === 401 || res.status === 403) {
+            setAuthNotice(true, (data && data.error) || 'Sign in to access your local Private Vault, Holdings, and Scorecard.');
+        } else if (res.ok) {
+            setAuthNotice(false);
+        }
+        return { ok: res.ok, status: res.status, data: data || {} };
+    }
+
+    function switchTab(tabName) {
+        const valid = ['vault', 'advisor', 'scorecard'].includes(tabName) ? tabName : 'vault';
+        document.querySelectorAll('#privateStage2Modal .stage2-tab-btn').forEach((btn) => {
+            const active = btn.getAttribute('data-stage2-tab') === valid;
+            btn.classList.toggle('active', active);
+            btn.style.background = active ? 'rgba(56,189,248,0.18)' : 'rgba(255,255,255,0.04)';
+            btn.style.color = active ? '#38bdf8' : '#cbd5e1';
+            btn.style.borderColor = active ? 'rgba(56,189,248,0.45)' : 'rgba(255,255,255,0.12)';
+        });
+        document.querySelectorAll('#privateStage2Modal .stage2-tab-pane').forEach((pane) => {
+            pane.style.display = pane.getAttribute('data-stage2-pane') === valid ? 'block' : 'none';
+        });
+        if (valid === 'vault') refreshVaultStatus();
+        if (valid === 'advisor') refreshAdvisorPanel();
+        if (valid === 'scorecard') refreshScorecardPanel();
+    }
+
+    async function refreshVaultStatus() {
+        const dirEl = document.getElementById('stage2VaultDir');
+        const listEl = document.getElementById('stage2VaultFilesList');
+        if (dirEl) dirEl.textContent = 'Loading local vault status...';
+        const { ok, status, data } = await callApi('/api/vault/status');
+        if (!ok) {
+            if (dirEl) dirEl.textContent = status === 401 ? 'Sign in required.' : (data.error || 'Could not load Vault status.');
+            if (listEl) listEl.innerHTML = '';
+            return;
+        }
+        const files = Array.isArray(data.files) ? data.files : [];
+        if (dirEl) {
+            dirEl.innerHTML = `<strong>Folder:</strong> <code>${escapeHtml(data.vault_dir || '~/Documents/Cortex-Vault')}</code> &bull; <strong>Files:</strong> ${Number(data.file_count || 0)} &bull; <strong>Chunks:</strong> ${Number(data.total_chunks || 0)}`;
+        }
+        if (listEl) {
+            if (!files.length) {
+                listEl.innerHTML = '<div style="color:#94a3b8;font-size:0.84rem;">No files indexed yet. Drop .pdf, .docx, .txt, .md, .csv, or image files into your Vault folder and click Re-index.</div>';
+            } else {
+                listEl.innerHTML = files.map((f) => (
+                    `<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 10px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);border-radius:6px;font-size:0.82rem;margin-bottom:6px;">
+                        <span><i class="fa-regular fa-file-lines text-cyan"></i> <code>${escapeHtml(f.file_path)}</code></span>
+                        <span style="color:#94a3b8;">${Number(f.chunk_count || 0)} chunks</span>
+                    </div>`
+                )).join('');
+            }
+        }
+    }
+
+    async function reindexVault() {
+        const statusEl = document.getElementById('stage2VaultAnswer');
+        if (statusEl) {
+            statusEl.style.display = 'block';
+            statusEl.innerHTML = '<span style="color:#38bdf8;">Indexing local Vault folder on this laptop...</span>';
+        }
+        const { ok, data } = await callApi('/api/vault/reindex', { method: 'POST', body: '{}' });
+        if (!ok) {
+            if (statusEl) statusEl.innerHTML = `<span style="color:#f87171;">${escapeHtml(data.error || 'Re-index failed.')}</span>`;
+            return;
+        }
+        if (statusEl) {
+            statusEl.innerHTML = `<span style="color:#34d399;">Indexed ${Number(data.indexed_files || 0)} file(s) (${Number(data.updated_files || 0)} updated, ${Number(data.removed_files || 0)} removed) via ${escapeHtml(data.embed_backend || 'local')}.</span>`;
+        }
+        await refreshVaultStatus();
+    }
+
+    async function queryVault() {
+        const input = document.getElementById('stage2VaultQuestion');
+        const outEl = document.getElementById('stage2VaultAnswer');
+        const question = (input && input.value ? input.value : '').trim();
+        if (!question) {
+            if (outEl) {
+                outEl.style.display = 'block';
+                outEl.innerHTML = '<span style="color:#fbbf24;">Enter a question to search your local Vault documents.</span>';
+            }
+            return;
+        }
+        if (outEl) {
+            outEl.style.display = 'block';
+            outEl.innerHTML = '<span style="color:#38bdf8;"><i class="fa-solid fa-spinner fa-spin"></i> Searching local Vault &amp; answering on Ollama ($0.00)...</span>';
+        }
+        const { ok, data } = await callApi('/api/vault/query', {
+            method: 'POST',
+            body: JSON.stringify({ question })
+        });
+        if (!ok) {
+            if (outEl) outEl.innerHTML = `<span style="color:#f87171;">${escapeHtml(data.error || 'Vault query failed.')}</span>`;
+            return;
+        }
+        const citations = Array.isArray(data.citations) ? data.citations : [];
+        const badges = citations.map((c) => (
+            `<span style="display:inline-block;padding:3px 8px;margin:4px 6px 0 0;border-radius:999px;background:rgba(16,185,129,0.14);border:1px solid rgba(16,185,129,0.35);color:#34d399;font-size:0.78rem;">` +
+            `[${escapeHtml(c.file)} &bull; ${escapeHtml(c.location)}]` +
+            `</span>`
+        )).join('');
+        const modelLabel = data.model_used ? `<div style="margin-top:8px;font-size:0.76rem;color:#94a3b8;">Local model: ${escapeHtml(data.model_used)} &bull; $0.00 (Cloud Blocked)</div>` : '';
+        if (outEl) {
+            outEl.innerHTML =
+                `<div style="color:#f8fafc;line-height:1.55;white-space:pre-wrap;">${escapeHtml(data.answer || 'No answer returned.')}</div>` +
+                (badges ? `<div style="margin-top:8px;">${badges}</div>` : '') +
+                modelLabel;
+        }
+    }
+
+    async function refreshAdvisorPanel() {
+        const holdEl = document.getElementById('stage2HoldingsList');
+        const sugEl = document.getElementById('stage2AdvisorSuggestions');
+        const [hRes, sRes] = await Promise.all([
+            callApi('/api/holdings'),
+            callApi('/api/advisor/suggestions')
+        ]);
+        if (holdEl) {
+            if (!hRes.ok) {
+                holdEl.innerHTML = `<div style="color:#f87171;font-size:0.84rem;">${escapeHtml(hRes.data.error || 'Sign in to view holdings.')}</div>`;
+            } else {
+                const items = Array.isArray(hRes.data.holdings) ? hRes.data.holdings : [];
+                if (!items.length) {
+                    holdEl.innerHTML = '<div style="color:#94a3b8;font-size:0.84rem;">No local holdings added yet.</div>';
+                } else {
+                    holdEl.innerHTML = items.map((h) => (
+                        `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);border-radius:6px;margin-bottom:6px;font-size:0.82rem;">
+                            <div>
+                                <strong>${escapeHtml(h.symbol_or_name)}</strong>
+                                <span style="color:#38bdf8;margin-left:6px;">(${escapeHtml(h.asset_type)})</span>
+                                <span style="color:#cbd5e1;margin-left:8px;">Qty: ${Number(h.quantity || 0)} @ ${Number(h.cost_basis || 0)} ${escapeHtml(h.currency || 'USD')}</span>
+                                ${h.account_label ? `<span style="color:#94a3b8;margin-left:6px;">[${escapeHtml(h.account_label)}]</span>` : ''}
+                            </div>
+                            <button type="button" class="btn-secondary" style="padding:3px 8px;font-size:0.76rem;color:#f87171;" onclick="window.CortexStage2UI.deleteHolding('${escapeHtml(h.id)}')">Delete</button>
+                        </div>`
+                    )).join('');
+                }
+            }
+        }
+        if (sugEl) {
+            if (!sRes.ok) {
+                sugEl.innerHTML = `<div style="color:#94a3b8;font-size:0.84rem;">${escapeHtml(sRes.data.error || 'Advisor suggestions unavailable.')}</div>`;
+            } else {
+                const sugs = Array.isArray(sRes.data.suggestions) ? sRes.data.suggestions : [];
+                if (!sugs.length) {
+                    sugEl.innerHTML = '<div style="color:#94a3b8;font-size:0.84rem;">No advisor ideas generated yet. Add a holding, fetch news, and run the Buffett Way Advisor.</div>';
+                } else {
+                    sugEl.innerHTML = sugs.slice(0, 8).map((s) => (
+                        `<div style="padding:10px;background:rgba(56,189,248,0.06);border:1px solid rgba(56,189,248,0.22);border-radius:8px;margin-bottom:8px;font-size:0.83rem;">
+                            <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+                                <strong style="color:#38bdf8;">${escapeHtml(s.asset)}</strong>
+                                <span style="color:#94a3b8;font-size:0.76rem;">${escapeHtml(String(s.created_at || '').slice(0, 16).replace('T', ' '))}</span>
+                            </div>
+                            <div style="color:#e2e8f0;line-height:1.45;">${escapeHtml(s.summary || '')}</div>
+                        </div>`
+                    )).join('');
+                }
+            }
+        }
+    }
+
+    async function addHolding() {
+        const payload = {
+            asset_type: (document.getElementById('stage2HoldingType') || {}).value || 'stocks',
+            symbol_or_name: ((document.getElementById('stage2HoldingSymbol') || {}).value || '').trim(),
+            quantity: parseFloat((document.getElementById('stage2HoldingQty') || {}).value || '0') || 0,
+            cost_basis: parseFloat((document.getElementById('stage2HoldingCost') || {}).value || '0') || 0,
+            account_label: ((document.getElementById('stage2HoldingAccount') || {}).value || '').trim(),
+            notes: ((document.getElementById('stage2HoldingNotes') || {}).value || '').trim(),
+            price_source: 'user_entered'
+        };
+        const statusEl = document.getElementById('stage2AdvisorStatus');
+        if (!payload.symbol_or_name) {
+            if (statusEl) statusEl.textContent = 'Enter a ticker or asset name.';
+            return;
+        }
+        const { ok, data } = await callApi('/api/holdings', {
+            method: 'POST',
+            body: JSON.stringify(payload)
+        });
+        if (!ok) {
+            if (statusEl) statusEl.innerHTML = `<span style="color:#f87171;">${escapeHtml(data.error || 'Could not save holding.')}</span>`;
+            return;
+        }
+        if (statusEl) statusEl.innerHTML = `<span style="color:#34d399;">Saved ${escapeHtml(payload.symbol_or_name)} locally.</span>`;
+        ['stage2HoldingSymbol', 'stage2HoldingQty', 'stage2HoldingCost', 'stage2HoldingAccount', 'stage2HoldingNotes'].forEach((id) => {
+            const el = document.getElementById(id);
+            if (el) el.value = '';
+        });
+        await refreshAdvisorPanel();
+    }
+
+    async function deleteHolding(holdingId) {
+        if (!holdingId) return;
+        await callApi(`/api/holdings/${encodeURIComponent(holdingId)}`, { method: 'DELETE' });
+        await refreshAdvisorPanel();
+    }
+
+    async function fetchMarketNews() {
+        const statusEl = document.getElementById('stage2AdvisorStatus');
+        if (statusEl) statusEl.innerHTML = '<span style="color:#38bdf8;">Fetching public market &amp; macro RSS feeds...</span>';
+        const { ok, data } = await callApi('/api/advisor/news', { method: 'POST', body: '{}' });
+        if (!ok) {
+            if (statusEl) statusEl.innerHTML = `<span style="color:#f87171;">${escapeHtml(data.error || 'News fetch failed.')}</span>`;
+            return;
+        }
+        if (statusEl) {
+            statusEl.innerHTML = `<span style="color:#34d399;">Fetched ${Number(data.fetched_count || 0)} public market headlines cleanly.</span>`;
+        }
+    }
+
+    async function runAdvisor() {
+        const statusEl = document.getElementById('stage2AdvisorStatus');
+        if (statusEl) statusEl.innerHTML = '<span style="color:#38bdf8;"><i class="fa-solid fa-spinner fa-spin"></i> Running 8-test Buffett Way checklist locally on Ollama...</span>';
+        const { ok, data } = await callApi('/api/advisor/run', { method: 'POST', body: '{}' });
+        if (!ok) {
+            if (statusEl) statusEl.innerHTML = `<span style="color:#f87171;">${escapeHtml(data.error || 'Advisor run failed.')}</span>`;
+            return;
+        }
+        if (statusEl) {
+            statusEl.innerHTML = `<span style="color:#34d399;">Generated ${Number(data.generated_count || 0)} idea(s), sent ${Number(data.alerts_sent || 0)} Discord alert(s).</span>`;
+        }
+        await refreshAdvisorPanel();
+    }
+
+    async function refreshScorecardPanel() {
+        const statsEl = document.getElementById('stage2ScorecardStats');
+        const listEl = document.getElementById('stage2ScorecardList');
+        const { ok, data } = await callApi('/api/scorecard');
+        if (!ok) {
+            if (statsEl) statsEl.textContent = data.error || 'Sign in to view Prove-It Scorecard.';
+            if (listEl) listEl.innerHTML = '';
+            return;
+        }
+        if (statsEl) {
+            statsEl.innerHTML =
+                `<strong>Calls:</strong> ${Number(data.total_calls || 0)} &bull; ` +
+                `<strong>Evaluations:</strong> ${Number(data.total_evaluations || 0)} &bull; ` +
+                `<strong>Hit Rate:</strong> ${Number(data.hit_rate_pct || 0)}% &bull; ` +
+                `<strong>Avg Alpha vs SPY:</strong> ${Number(data.avg_alpha_vs_spy_pct || 0).toFixed(2)}%`;
+        }
+        const entries = Array.isArray(data.entries) ? data.entries : [];
+        if (listEl) {
+            if (!entries.length) {
+                listEl.innerHTML = '<div style="color:#94a3b8;font-size:0.84rem;">No immutable calls recorded yet.</div>';
+            } else {
+                listEl.innerHTML = entries.slice(0, 10).map((e) => {
+                    const link = safeUrl(Array.isArray(e.source_links) ? e.source_links[0] : '');
+                    const linkHtml = link ? ` <a href="${escapeHtml(link)}" target="_blank" rel="noopener" style="color:#38bdf8;">[source]</a>` : '';
+                    return (
+                        `<div style="padding:8px 10px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);border-radius:6px;margin-bottom:6px;font-size:0.82rem;">
+                            <div><strong>${escapeHtml(e.asset)}</strong> &bull; <span style="color:#34d399;">${escapeHtml(String(e.action || '').toUpperCase())}</span> @ ${escapeHtml(e.price_at_call)} (${escapeHtml(e.price_source)})${linkHtml}</div>
+                            <div style="color:#cbd5e1;margin-top:3px;">${escapeHtml(e.reasoning || '')}</div>
+                        </div>`
+                    );
+                }).join('');
+            }
+        }
+    }
+
+    async function recordScorecardCall() {
+        const statusEl = document.getElementById('stage2ScorecardStatus');
+        const asset = ((document.getElementById('stage2ScAsset') || {}).value || '').trim().toUpperCase();
+        const action = (document.getElementById('stage2ScAction') || {}).value || 'buy';
+        const priceAtCall = parseFloat((document.getElementById('stage2ScPrice') || {}).value || '0');
+        const priceSource = ((document.getElementById('stage2ScPriceSource') || {}).value || 'Yahoo Finance').trim();
+        const sourceLink = ((document.getElementById('stage2ScSourceLink') || {}).value || '').trim();
+        const sizeRaw = ((document.getElementById('stage2ScSizeUsd') || {}).value || '').trim();
+        const reasoning = ((document.getElementById('stage2ScReasoning') || {}).value || '').trim();
+        const payload = {
+            asset,
+            action,
+            price_at_call: priceAtCall,
+            price_source: priceSource,
+            price_timestamp: new Date().toISOString(),
+            source_links: sourceLink ? [sourceLink] : [],
+            reasoning
+        };
+        if (sizeRaw !== '' && !Number.isNaN(Number(sizeRaw))) {
+            payload.position_size_usd = Number(sizeRaw);
+        }
+        const { ok, data } = await callApi('/api/scorecard', {
+            method: 'POST',
+            body: JSON.stringify(payload)
+        });
+        if (!ok) {
+            if (statusEl) statusEl.innerHTML = `<span style="color:#f87171;">${escapeHtml(data.error || 'Could not record call.')}</span>`;
+            return;
+        }
+        if (statusEl) statusEl.innerHTML = `<span style="color:#34d399;">Recorded immutable ${escapeHtml(action.toUpperCase())} call for ${escapeHtml(asset)}.</span>`;
+        ['stage2ScAsset', 'stage2ScPrice', 'stage2ScSourceLink', 'stage2ScSizeUsd', 'stage2ScReasoning'].forEach((id) => {
+            const el = document.getElementById(id);
+            if (el) el.value = '';
+        });
+        await refreshScorecardPanel();
+    }
+
+    function openPrivateStage2Modal(initialTab = 'vault') {
+        const modal = document.getElementById('privateStage2Modal');
+        if (!modal) return;
+        modal.classList.add('active');
+        switchTab(initialTab);
+    }
+
+    function closePrivateStage2Modal() {
+        const modal = document.getElementById('privateStage2Modal');
+        if (modal) modal.classList.remove('active');
+    }
+
+    document.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Escape') {
+            const modal = document.getElementById('privateStage2Modal');
+            if (modal && modal.classList.contains('active')) {
+                closePrivateStage2Modal();
+            }
+        }
+    });
+
+    window.CortexStage2UI = {
+        switchTab,
+        refreshVaultStatus,
+        reindexVault,
+        queryVault,
+        refreshAdvisorPanel,
+        addHolding,
+        deleteHolding,
+        fetchMarketNews,
+        runAdvisor,
+        refreshScorecardPanel,
+        recordScorecardCall,
+        open: openPrivateStage2Modal,
+        close: closePrivateStage2Modal
+    };
+    window.openPrivateStage2Modal = openPrivateStage2Modal;
+    window.closePrivateStage2Modal = closePrivateStage2Modal;
+})();
