@@ -104,6 +104,139 @@ def compute_annualized_vol(closes: list[float], period: int = 20) -> float | Non
     return round(statistics.pstdev(rets) * math.sqrt(252.0) * 100.0, 2)
 
 
+def _to_finite_float(val: Any) -> float | None:
+    if val is None or isinstance(val, bool):
+        return None
+    try:
+        f = float(val)
+    except (TypeError, ValueError):
+        return None
+    return f if math.isfinite(f) else None
+
+
+def compute_atr14(bars: list[dict[str, Any]], period: int = 14) -> float | None:
+    """Compute Wilder-smoothed Average True Range over `period` bars."""
+    if not bars or period <= 0:
+        return None
+    clean: list[tuple[float, float, float]] = []
+    for b in bars:
+        if not isinstance(b, dict):
+            continue
+        c = _to_finite_float(b.get("close"))
+        if c is None:
+            continue
+        h = _to_finite_float(b.get("high"))
+        lo_raw = _to_finite_float(b.get("low"))
+        high = h if h is not None else c
+        low = lo_raw if lo_raw is not None else c
+        clean.append((max(high, low), min(high, low), c))
+
+    if len(clean) < period + 1:
+        return None
+
+    trs: list[float] = []
+    for i in range(1, len(clean)):
+        hi_i, lo_i, _ = clean[i]
+        prev_close = clean[i - 1][2]
+        tr_i = max(hi_i - lo_i, abs(hi_i - prev_close), abs(lo_i - prev_close))
+        trs.append(tr_i)
+
+    atr = sum(trs[:period]) / float(period)
+    for tr in trs[period:]:
+        atr = ((atr * (period - 1)) + tr) / float(period)
+    return round(atr, 4)
+
+
+def compute_bollinger_bands(
+    closes: list[float],
+    period: int = 20,
+    num_std: float = 2.0,
+) -> dict[str, float] | None:
+    """Compute Bollinger Bands (middle SMA, population std bands, bandwidth %, and %B)."""
+    std_mult = _to_finite_float(num_std)
+    if not closes or period <= 0 or std_mult is None or std_mult < 0.0:
+        return None
+    if len(closes) < period:
+        return None
+
+    window: list[float] = []
+    for x in closes[-period:]:
+        fx = _to_finite_float(x)
+        if fx is None:
+            return None
+        window.append(fx)
+
+    middle = sum(window) / float(period)
+    std = statistics.pstdev(window)
+    upper = middle + (std_mult * std)
+    lower = middle - (std_mult * std)
+    band_width = upper - lower
+
+    bandwidth_pct = ((band_width / middle) * 100.0) if middle > 0.0 else 0.0
+    percent_b = ((window[-1] - lower) / band_width) if band_width > 0.0 else 0.5
+    return {
+        "upper": round(upper, 4),
+        "middle": round(middle, 4),
+        "lower": round(lower, 4),
+        "bandwidth_pct": round(bandwidth_pct, 2),
+        "percent_b": round(percent_b, 4),
+    }
+
+
+def _bars_to_positive_closes_by_date(bars: list[dict[str, Any]]) -> dict[str, float]:
+    out: dict[str, float] = {}
+    for b in bars:
+        if not isinstance(b, dict):
+            continue
+        d = str(b.get("date") or "").strip()[:10]
+        if not d:
+            continue
+        c = _to_finite_float(b.get("close"))
+        if c is None or c <= 0.0:
+            continue
+        out[d] = c
+    return out
+
+
+def compute_relative_strength(
+    asset_bars: list[dict[str, Any]],
+    benchmark_bars: list[dict[str, Any]],
+    period: int = 20,
+) -> dict[str, float | int | str] | None:
+    """Compute date-aligned return comparison and relative strength ratio vs benchmark."""
+    if period <= 0 or not asset_bars or not benchmark_bars:
+        return None
+
+    asset_by_date = _bars_to_positive_closes_by_date(asset_bars)
+    bench_by_date = _bars_to_positive_closes_by_date(benchmark_bars)
+    common_dates = sorted(set(asset_by_date) & set(bench_by_date))
+    if len(common_dates) < period + 1:
+        return None
+
+    start_date = common_dates[-(period + 1)]
+    end_date = common_dates[-1]
+    a_start = asset_by_date[start_date]
+    a_end = asset_by_date[end_date]
+    b_start = bench_by_date[start_date]
+    b_end = bench_by_date[end_date]
+    if a_start <= 0.0 or b_start <= 0.0 or b_end <= 0.0:
+        return None
+
+    asset_return_pct = ((a_end - a_start) / a_start) * 100.0
+    benchmark_return_pct = ((b_end - b_start) / b_start) * 100.0
+    excess_return_pct = asset_return_pct - benchmark_return_pct
+    rs_ratio = (a_end / a_start) / (b_end / b_start)
+    return {
+        "asset_return_pct": round(asset_return_pct, 2),
+        "benchmark_return_pct": round(benchmark_return_pct, 2),
+        "excess_return_pct": round(excess_return_pct, 2),
+        "rs_ratio": round(rs_ratio, 4),
+        "start_date": start_date,
+        "end_date": end_date,
+        "aligned_bars": len(common_dates),
+    }
+
+
 def compute_snapshot_metrics(bars: list[dict[str, Any]]) -> dict[str, Any]:
     closes = [float(b["close"]) for b in bars if b.get("close") is not None]
     volumes = [float(b.get("volume") or 0.0) for b in bars]
@@ -127,6 +260,10 @@ def compute_snapshot_metrics(bars: list[dict[str, Any]]) -> dict[str, Any]:
             elif prev50 >= prev200 and sma50 < sma200:
                 sma_cross = "death_cross"
 
+    atr14 = compute_atr14(bars, period=14)
+    atr14_pct = round((atr14 / cur) * 100.0, 2) if (atr14 is not None and cur > 0.0) else None
+    bollinger_20 = compute_bollinger_bands(closes, period=20, num_std=2.0)
+
     return {
         "bar_count": len(closes),
         "latest_close": round(cur, 4),
@@ -141,6 +278,9 @@ def compute_snapshot_metrics(bars: list[dict[str, Any]]) -> dict[str, Any]:
         "drawdown_52w_pct": compute_drawdown_52w(closes),
         "volume_ratio": compute_volume_ratio(volumes),
         "annualized_vol_pct": compute_annualized_vol(closes),
+        "atr14": atr14,
+        "atr14_pct": atr14_pct,
+        "bollinger_20": bollinger_20,
     }
 
 

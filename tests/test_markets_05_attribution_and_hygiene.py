@@ -51,6 +51,7 @@ class TestMarkets05AttributionAndHygiene(unittest.TestCase):
         class MemoHandler(BaseHTTPRequestHandler):
             def log_message(self, *args): return
             def do_POST(self):
+                _ = self.rfile.read(int(self.headers.get("Content-Length", "0") or "0"))
                 payload = {
                     "verdict": "veto",
                     "observation": "MU dropped 14% while RSI=29",
