@@ -414,12 +414,113 @@
         }
     });
 
+    function fmtAlpha(val) {
+        if (val === null || val === undefined || Number.isNaN(Number(val))) return 'pending 30/90d';
+        const n = Number(val);
+        return `${n >= 0 ? '+' : ''}${n.toFixed(2)}%`;
+    }
+
+    function renderMarketsSignalsAndAttribution(sigRes) {
+        const barEl = document.getElementById('stage2MarketsAttributionBar');
+        const listEl = document.getElementById('stage2MarketsSignalsList');
+        if (!sigRes || !sigRes.ok) {
+            if (barEl) barEl.textContent = (sigRes && sigRes.data && sigRes.data.error) || 'Sign in to view signal attribution.';
+            if (listEl) listEl.innerHTML = '';
+            return;
+        }
+        const attr = sigRes.data.attribution || {};
+        if (barEl) {
+            barEl.innerHTML =
+                `<strong>Signals:</strong> ${Number(attr.total_events || 0)} &bull; ` +
+                `<strong>Rule Alpha:</strong> ${escapeHtml(fmtAlpha(attr.rule_only_avg_alpha_pct))} &bull; ` +
+                `<strong>Ollama Confirm Alpha:</strong> ${escapeHtml(fmtAlpha(attr.ollama_confirm_avg_alpha_pct))} &bull; ` +
+                `<strong>Useful Rate:</strong> ${attr.useful_rate_pct !== null && attr.useful_rate_pct !== undefined ? `${Number(attr.useful_rate_pct)}%` : 'unrated'} &bull; ` +
+                `<span style="color:#34d399;">Cloud Spend: $${Number(attr.total_cloud_cost_usd || 0).toFixed(2)}</span>`;
+        }
+        if (!listEl) return;
+        const signals = Array.isArray(sigRes.data.signals) ? sigRes.data.signals : [];
+        if (!signals.length) {
+            listEl.innerHTML = '<div style="color:#94a3b8;font-size:0.82rem;">No market trigger events recorded yet.</div>';
+            return;
+        }
+        listEl.innerHTML = signals.map((s) => {
+            const sym = String(s.ticker || '').toUpperCase();
+            const eid = String(s.id || '');
+            const memo = (s.memo && typeof s.memo === 'object') ? s.memo : {};
+            const bwScore = (memo.buffett_way_8_tests && memo.buffett_way_8_tests.score) ? String(memo.buffett_way_8_tests.score) : 'N/A';
+            const verdict = String(s.ollama_verdict || 'wait').toUpperCase();
+            const verdictColor = verdict === 'CONFIRM' ? '#34d399' : (verdict === 'VETO' ? '#f87171' : '#fbbf24');
+            const pxTxt = s.price_at_event !== null && s.price_at_event !== undefined ? `$${Number(s.price_at_event).toFixed(2)}` : 'N/A';
+            const scenarios = (memo.scenarios && typeof memo.scenarios === 'object') ? memo.scenarios : {};
+            const ctxLine = memo.plain_language_context ? `<div style="color:#94a3b8;font-size:0.78rem;margin-top:4px;">${escapeHtml(memo.plain_language_context)}</div>` : '';
+            const detailsHtml = (scenarios.bull || memo.invalidation)
+                ? `<details style="margin-top:6px;"><summary style="cursor:pointer;color:#38bdf8;font-size:0.76rem;">Decision Memo &amp; Scenarios (${escapeHtml(s.ollama_model || 'local')})</summary>` +
+                  `<div style="margin-top:4px;font-size:0.76rem;color:#cbd5e1;line-height:1.45;">` +
+                  (scenarios.bull ? `<div><strong>Bull:</strong> ${escapeHtml(scenarios.bull)}</div>` : '') +
+                  (scenarios.base ? `<div><strong>Base:</strong> ${escapeHtml(scenarios.base)}</div>` : '') +
+                  (scenarios.bear ? `<div><strong>Bear:</strong> ${escapeHtml(scenarios.bear)}</div>` : '') +
+                  (memo.invalidation ? `<div style="color:#fbbf24;"><strong>Invalidation:</strong> ${escapeHtml(memo.invalidation)}</div>` : '') +
+                  `</div></details>`
+                : '';
+            const act = String(s.human_action || '');
+            const btnStyle = (active, color) =>
+                `padding:3px 8px;font-size:0.74rem;border-radius:5px;cursor:pointer;` +
+                (active
+                    ? `background:${color};color:#0f172a;font-weight:700;border:1px solid ${color};`
+                    : `background:rgba(255,255,255,0.05);color:#cbd5e1;border:1px solid rgba(255,255,255,0.14);`);
+            const evalTxt = Array.isArray(s.evaluations) && s.evaluations.length
+                ? s.evaluations.map((ev) => `${ev.horizon_days}d: ${fmtAlpha(ev.alpha_vs_spy_pct)}`).join(' | ')
+                : '';
+            return (
+                `<div data-signal-id="${escapeHtml(eid)}" style="padding:10px 12px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);border-radius:8px;margin-bottom:8px;font-size:0.82rem;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+                        <div>
+                            <strong style="color:#38bdf8;">${escapeHtml(sym)}</strong>
+                            <span style="margin-left:6px;padding:1px 6px;border-radius:4px;background:rgba(56,189,248,0.12);color:#7dd3fc;font-size:0.74rem;">${escapeHtml(s.rule_name || '')}</span>
+                            <span style="margin-left:6px;color:${verdictColor};font-weight:600;font-size:0.76rem;">${escapeHtml(verdict)}</span>
+                            <span style="margin-left:6px;color:#cbd5e1;font-size:0.76rem;">Buffett: ${escapeHtml(bwScore)}</span>
+                        </div>
+                        <span style="color:#94a3b8;font-size:0.74rem;">${escapeHtml(pxTxt)} &bull; ${escapeHtml(s.price_source || '')} (${escapeHtml(s.price_timestamp || '')})</span>
+                    </div>
+                    <div style="color:#e2e8f0;line-height:1.4;">${escapeHtml(memo.observation || s.rule_verdict || '')}</div>
+                    ${ctxLine}
+                    ${evalTxt ? `<div style="color:#34d399;font-size:0.74rem;margin-top:4px;">Evaluated Alpha vs SPY: ${escapeHtml(evalTxt)}</div>` : ''}
+                    ${detailsHtml}
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px;">
+                        <button type="button" style="${btnStyle(act === 'monitoring' && s.useful_flag === true, '#38bdf8')}" onclick="window.CortexStage2UI && CortexStage2UI.submitSignalFeedback('${escapeHtml(eid)}', 'monitoring', true)">Useful</button>
+                        <button type="button" style="${btnStyle(act === 'acted', '#34d399')}" onclick="window.CortexStage2UI && CortexStage2UI.submitSignalFeedback('${escapeHtml(eid)}', 'acted', true)">Acted</button>
+                        <button type="button" style="${btnStyle(act === 'rejected_noise', '#f87171')}" onclick="window.CortexStage2UI && CortexStage2UI.submitSignalFeedback('${escapeHtml(eid)}', 'rejected_noise', false)">Noise</button>
+                    </div>
+                </div>`
+            );
+        }).join('');
+    }
+
+    async function submitSignalFeedback(eventId, humanAction, usefulFlag) {
+        const fbEl = document.getElementById('stage2WatchlistFeedback');
+        const { ok, data } = await callApi('/api/markets/feedback', {
+            method: 'POST',
+            body: JSON.stringify({
+                event_id: eventId,
+                human_action: humanAction,
+                useful_flag: Boolean(usefulFlag)
+            })
+        });
+        if (!ok) {
+            if (fbEl) fbEl.innerHTML = `<span style="color:#f87171;">${escapeHtml(data.error || 'Could not save signal feedback.')}</span>`;
+            return;
+        }
+        if (fbEl) fbEl.innerHTML = `<span style="color:#34d399;">Saved feedback (${escapeHtml(humanAction)}) locally.</span>`;
+        await refreshWatchlistPanel();
+    }
+
     async function refreshWatchlistPanel() {
         const statusEl = document.getElementById('stage2MarketsStatus');
         const listEl = document.getElementById('stage2WatchlistItems');
-        const [wRes, sRes] = await Promise.all([
+        const [wRes, sRes, sigRes] = await Promise.all([
             callApi('/api/markets/watchlist'),
-            callApi('/api/markets/status')
+            callApi('/api/markets/status'),
+            callApi('/api/markets/signals?limit=15')
         ]);
         if (statusEl) {
             if (!sRes.ok) {
@@ -436,30 +537,31 @@
         if (listEl) {
             if (!wRes.ok) {
                 listEl.innerHTML = `<div style="color:#f87171;font-size:0.84rem;">${escapeHtml(wRes.data.error || 'Could not load watchlist.')}</div>`;
-                return;
+            } else {
+                const tickers = Array.isArray(wRes.data.watchlist && wRes.data.watchlist.tickers) ? wRes.data.watchlist.tickers : [];
+                if (!tickers.length) {
+                    listEl.innerHTML = '<div style="color:#94a3b8;font-size:0.84rem;">No tickers in watchlist yet. Add one above anytime.</div>';
+                } else {
+                    listEl.innerHTML = tickers.map((t) => {
+                        const sym = String(t.symbol || '').toUpperCase();
+                        const peers = Array.isArray(t.peers) && t.peers.length ? `Peers: ${t.peers.map((p) => escapeHtml(p)).join(', ')}` : 'No peers';
+                        const earn = t.earnings_date ? ` &bull; Earnings: ${escapeHtml(t.earnings_date)}` : '';
+                        const note = t.notes ? `<div style="color:#94a3b8;font-size:0.78rem;margin-top:2px;">${escapeHtml(t.notes)}</div>` : '';
+                        return (
+                            `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);border-radius:6px;margin-bottom:6px;font-size:0.82rem;">
+                                <div>
+                                    <strong style="color:#38bdf8;">${escapeHtml(sym)}</strong>
+                                    <span style="color:#cbd5e1;margin-left:8px;">${peers}${earn}</span>
+                                    ${note}
+                                </div>
+                                <button type="button" class="btn-secondary" style="padding:3px 8px;font-size:0.76rem;color:#f87171;" onclick="window.CortexStage2UI.removeWatchlistTicker('${escapeHtml(sym)}')">Remove</button>
+                            </div>`
+                        );
+                    }).join('');
+                }
             }
-            const tickers = Array.isArray(wRes.data.watchlist && wRes.data.watchlist.tickers) ? wRes.data.watchlist.tickers : [];
-            if (!tickers.length) {
-                listEl.innerHTML = '<div style="color:#94a3b8;font-size:0.84rem;">No tickers in watchlist yet. Add one above anytime.</div>';
-                return;
-            }
-            listEl.innerHTML = tickers.map((t) => {
-                const sym = String(t.symbol || '').toUpperCase();
-                const peers = Array.isArray(t.peers) && t.peers.length ? `Peers: ${t.peers.map((p) => escapeHtml(p)).join(', ')}` : 'No peers';
-                const earn = t.earnings_date ? ` &bull; Earnings: ${escapeHtml(t.earnings_date)}` : '';
-                const note = t.notes ? `<div style="color:#94a3b8;font-size:0.78rem;margin-top:2px;">${escapeHtml(t.notes)}</div>` : '';
-                return (
-                    `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);border-radius:6px;margin-bottom:6px;font-size:0.82rem;">
-                        <div>
-                            <strong style="color:#38bdf8;">${escapeHtml(sym)}</strong>
-                            <span style="color:#cbd5e1;margin-left:8px;">${peers}${earn}</span>
-                            ${note}
-                        </div>
-                        <button type="button" class="btn-secondary" style="padding:3px 8px;font-size:0.76rem;color:#f87171;" onclick="window.CortexStage2UI.removeWatchlistTicker('${escapeHtml(sym)}')">Remove</button>
-                    </div>`
-                );
-            }).join('');
         }
+        renderMarketsSignalsAndAttribution(sigRes);
     }
 
     async function addWatchlistTicker() {
@@ -531,6 +633,7 @@
         addWatchlistTicker,
         removeWatchlistTicker,
         runMarketsScanNow,
+        submitSignalFeedback,
         refreshScorecardPanel,
         recordScorecardCall,
         open: openPrivateStage2Modal,

@@ -88,7 +88,7 @@ from private_assistant.guardrails import OutboundGuard, PerUserRateLimiter, form
 from private_assistant.health import collect_health, render_health_html
 from private_assistant.items import build_item_url, create_item, get_item, render_item_page
 from private_assistant.llm_queue import OllamaRequestQueue
-from private_assistant.markets.attribution import evaluate_attribution_outcomes, record_human_feedback
+from private_assistant.markets.attribution import evaluate_attribution_outcomes, list_signal_events, record_human_feedback
 from private_assistant.markets.backtest import backtest_rule
 from private_assistant.markets.indicators import load_watchlist, remove_watchlist_ticker, upsert_watchlist_ticker
 from private_assistant.markets.worker import MarketsWorker, check_missed_run_and_alert, get_latest_digest, get_latest_heartbeat
@@ -810,6 +810,17 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/markets/attribution":
             self._send_json(200, evaluate_attribution_outcomes(self.ctx.conn, uid))
+            return
+        if path == "/api/markets/signals":
+            qs = parse_qs(parsed.query)
+            try:
+                limit = int((qs.get("limit") or ["25"])[0] or 25)
+            except (TypeError, ValueError):
+                limit = 25
+            ticker = (qs.get("ticker") or [""])[0]
+            signals = list_signal_events(self.ctx.conn, uid, limit=limit, ticker=ticker)
+            summary = evaluate_attribution_outcomes(self.ctx.conn, uid)
+            self._send_json(200, {"ok": True, "signals": signals, "attribution": summary})
             return
         if path == "/api/markets/watchlist":
             wl = load_watchlist(self.ctx.config.markets_watchlist_path)

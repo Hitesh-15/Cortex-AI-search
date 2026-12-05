@@ -272,9 +272,18 @@ def record_human_feedback(
     changed_my_mind: bool = False,
     scorecard_id: str = "",
 ) -> dict[str, Any]:
+    eid = (event_id or "").strip()
+    if not eid:
+        raise ValueError("event_id is required.")
     act = (human_action or "").strip().lower()
     if act not in VALID_HUMAN_ACTIONS:
         raise ValueError(f"human_action must be one of {VALID_HUMAN_ACTIONS}, got `{human_action}`.")
+    owner_row = conn.execute(
+        "SELECT 1 FROM signal_attribution_ledger WHERE id = ? AND user_id = ?",
+        (eid, user_id),
+    ).fetchone()
+    if not owner_row:
+        raise ValueError(f"Signal event `{eid}` not found for user.")
     now = utc_now_iso()
     with _DB_LOCK:
         conn.execute(
@@ -288,10 +297,89 @@ def record_human_feedback(
                 changed_my_mind = excluded.changed_my_mind,
                 scorecard_id = excluded.scorecard_id
             """,
-            (event_id, user_id, now, act, 1 if useful_flag else 0, 1 if changed_my_mind else 0, scorecard_id.strip()),
+            (eid, user_id, now, act, 1 if useful_flag else 0, 1 if changed_my_mind else 0, scorecard_id.strip()),
         )
         conn.commit()
-    return dict(conn.execute("SELECT * FROM signal_human_feedback WHERE event_id = ?", (event_id,)).fetchone())
+    return dict(conn.execute("SELECT * FROM signal_human_feedback WHERE event_id = ?", (eid,)).fetchone())
+
+
+def list_signal_events(
+    conn: sqlite3.Connection,
+    user_id: str,
+    limit: int = 25,
+    ticker: str | None = None,
+) -> list[dict[str, Any]]:
+    """List frozen signal ledger events for user_id joined with human feedback & 30/90/180d evaluations."""
+    safe_limit = max(1, min(100, int(limit or 25)))
+    sym_filter = (ticker or "").strip().upper()
+    params: list[Any] = [user_id]
+    sql = """
+        SELECT l.id, l.created_at, l.ticker, l.rule_name, l.rule_version, l.prompt_version,
+               l.price_at_event, l.price_source, l.price_timestamp, l.spy_price_at_event,
+               l.data_quality, l.rule_verdict, l.ollama_verdict, l.ollama_model, l.ollama_memo_json,
+               l.cloud_verdict, l.cloud_model, l.cloud_cost_usd,
+               f.human_action, f.useful_flag, f.changed_my_mind, f.reviewed_at
+        FROM signal_attribution_ledger l
+        LEFT JOIN signal_human_feedback f ON f.event_id = l.id AND f.user_id = l.user_id
+        WHERE l.user_id = ?
+    """
+    if sym_filter:
+        sql += " AND l.ticker = ?"
+        params.append(sym_filter)
+    sql += " ORDER BY l.created_at DESC LIMIT ?"
+    params.append(safe_limit)
+
+    rows = conn.execute(sql, tuple(params)).fetchall()
+    event_ids = [str(r["id"]) for r in rows]
+    evals_by_id: dict[str, list[dict[str, Any]]] = {}
+    if event_ids:
+        placeholders = ",".join("?" for _ in event_ids)
+        eval_rows = conn.execute(
+            f"""
+            SELECT event_id, horizon_days, evaluated_at, asset_price, spy_price,
+                   asset_return_pct, spy_return_pct, alpha_vs_spy_pct
+            FROM signal_attribution_evaluations
+            WHERE event_id IN ({placeholders})
+            ORDER BY horizon_days ASC
+            """,
+            tuple(event_ids),
+        ).fetchall()
+        for er in eval_rows:
+            evals_by_id.setdefault(str(er["event_id"]), []).append(dict(er))
+
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        try:
+            memo = json.loads(r["ollama_memo_json"] or "{}")
+            if not isinstance(memo, dict):
+                memo = {}
+        except Exception:
+            memo = {}
+        out.append({
+            "id": r["id"],
+            "created_at": r["created_at"],
+            "ticker": r["ticker"],
+            "rule_name": r["rule_name"],
+            "rule_version": r["rule_version"],
+            "prompt_version": r["prompt_version"],
+            "price_at_event": r["price_at_event"],
+            "price_source": r["price_source"],
+            "price_timestamp": r["price_timestamp"],
+            "spy_price_at_event": r["spy_price_at_event"],
+            "data_quality": r["data_quality"],
+            "rule_verdict": r["rule_verdict"],
+            "ollama_verdict": r["ollama_verdict"],
+            "ollama_model": r["ollama_model"],
+            "cloud_verdict": r["cloud_verdict"],
+            "cloud_cost_usd": r["cloud_cost_usd"],
+            "memo": memo,
+            "human_action": r["human_action"],
+            "useful_flag": (bool(r["useful_flag"]) if r["useful_flag"] is not None else None),
+            "changed_my_mind": (bool(r["changed_my_mind"]) if r["changed_my_mind"] is not None else None),
+            "reviewed_at": r["reviewed_at"],
+            "evaluations": evals_by_id.get(str(r["id"]), []),
+        })
+    return out
 
 
 def dispatch_market_alert_with_hygiene(
