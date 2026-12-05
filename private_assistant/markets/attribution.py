@@ -60,6 +60,66 @@ def _default_memo(ticker: str, rule_name: str, rule_reason: str, evidence_snapsh
     }
 
 
+def _build_compact_memo_evidence(evidence_snapshot: dict[str, Any], max_chars: int = 1800) -> tuple[dict[str, Any], str]:
+    """Distill a full evidence snapshot into high-signal scalar metrics within a bounded prompt budget."""
+    pm = evidence_snapshot.get("price_metrics") or {}
+    pmeta = evidence_snapshot.get("price_meta") or {}
+    fund = evidence_snapshot.get("fundamentals") or {}
+    ins = evidence_snapshot.get("insider_summary") or {}
+    macro = evidence_snapshot.get("macro") or {}
+    series = macro.get("series") or {}
+
+    compact: dict[str, Any] = {
+        "symbol": evidence_snapshot.get("symbol"),
+        "is_peer_only": bool(evidence_snapshot.get("is_peer_only")),
+        "data_quality": evidence_snapshot.get("data_quality") or "partial",
+        "missing_flags": list(evidence_snapshot.get("missing_flags") or [])[:6],
+        "price": {
+            "close": pm.get("latest_close") if pm.get("latest_close") is not None else pmeta.get("latest_close"),
+            "date": pm.get("latest_date") or pmeta.get("price_timestamp"),
+            "source": pmeta.get("price_source"),
+            "stale": bool(pmeta.get("is_stale")),
+            "ret_1d_pct": pm.get("return_1d_pct"),
+            "ret_5d_pct": pm.get("return_5d_pct"),
+            "ret_20d_pct": pm.get("return_20d_pct"),
+            "drawdown_52w_pct": pm.get("drawdown_52w_pct"),
+            "rsi14": pm.get("rsi14"),
+            "sma50": pm.get("sma50"),
+            "sma200": pm.get("sma200"),
+            "vol_ratio": pm.get("volume_ratio"),
+            "atr14_pct": pm.get("atr14_pct"),
+        },
+        "fundamentals": {
+            "filed": fund.get("latest_filed_at"),
+            "roe_pct": fund.get("roe_pct"),
+            "fcf_ttm": fund.get("fcf_ttm"),
+            "op_margin_pct": fund.get("operating_margin_pct"),
+            "debt_to_equity": fund.get("debt_to_equity"),
+        } if fund else {},
+        "insiders": {
+            "open_market_buy_usd": ins.get("open_market_buy_usd"),
+            "distinct_buyers_14d": ins.get("distinct_buyers_14d"),
+        } if ins else {},
+        "macro": {
+            "as_of": macro.get("as_of_date"),
+            "t10y2y_flipped": macro.get("t10y2y_flipped"),
+            "y10_jump_bps": macro.get("yield_10y_weekly_jump_bps"),
+            "vix": macro.get("vix"),
+            **{
+                k: (series[k] or {}).get("latest_value")
+                for k in ("DGS10", "T10Y2Y", "FEDFUNDS", "UNRATE")
+                if isinstance(series.get(k), dict) and (series[k] or {}).get("latest_value") is not None
+            },
+        } if (macro or series) else {},
+    }
+    compact = {k: v for k, v in compact.items() if v not in (None, {}, []) or k in ("symbol", "data_quality")}
+    encoded = json.dumps(compact, default=str, separators=(",", ":"))
+    if len(encoded) > max_chars:
+        compact.pop("missing_flags", None)
+        encoded = json.dumps(compact, default=str, separators=(",", ":"))[:max_chars]
+    return compact, encoded
+
+
 def synthesize_local_decision_memo(
     ollama: OllamaClient | None,
     ticker: str,
@@ -73,9 +133,9 @@ def synthesize_local_decision_memo(
     """
     fallback = _default_memo(ticker, rule_name, rule_reason, evidence_snapshot)
     if ollama is None:
-        return {"ok": True, "model_used": "deterministic_fallback", "memo": fallback}
+        return {"ok": True, "model_used": "deterministic_fallback", "memo": fallback, "compact_evidence_chars": 0, "fallback_reason": "no_ollama_client"}
 
-    compact_json = json.dumps(evidence_snapshot, default=str)[:5000]
+    _, compact_json = _build_compact_memo_evidence(evidence_snapshot, max_chars=1800)
     system = (
         "You are Cortex Markets Local Analyst running offline on Ollama. "
         "NEVER recommend automatic orders. Based ONLY on the frozen numerical snapshot below, "
@@ -85,17 +145,26 @@ def synthesize_local_decision_memo(
         "invalidation, plain_language_context (1 plain-English sentence), next_action (ignore|monitor|research|paper_test|human_review), confidence_basis."
     )
     prompt = f"Ticker: {ticker}\nTrigger Rule: {rule_name}\nObservation: {rule_reason}\n\nFrozen Evidence Snapshot:\n{compact_json}"
-    res = ollama.generate(prompt=prompt, system_prompt=system, data_scope="holdings", allow_cloud_fallback=False)
+    res = ollama.generate(prompt=prompt, system_prompt=system, data_scope="holdings", allow_cloud_fallback=False, timeout=180.0)
     if not res.ok:
-        return {"ok": True, "model_used": "deterministic_fallback", "memo": fallback, "ollama_error": res.error}
+        return {
+            "ok": True,
+            "model_used": "deterministic_fallback",
+            "memo": fallback,
+            "ollama_error": res.error,
+            "compact_evidence_chars": len(compact_json),
+            "fallback_reason": res.error or "ollama_unavailable",
+        }
 
     raw = res.text.strip()
     start, end = raw.find("{"), raw.rfind("}")
     memo = dict(fallback)
+    parsed_ok = False
     if 0 <= start < end:
         try:
             parsed = json.loads(raw[start : end + 1])
             if isinstance(parsed, dict):
+                parsed_ok = True
                 v = str(parsed.get("verdict") or "").strip().lower()
                 if v in VALID_OLLAMA_VERDICTS:
                     memo["verdict"] = v
@@ -123,7 +192,10 @@ def synthesize_local_decision_memo(
             pass
     if evidence_snapshot.get("data_quality") == "insufficient_data":
         memo["verdict"] = "insufficient_data"
-    return {"ok": True, "model_used": res.model_used, "memo": memo}
+    out = {"ok": True, "model_used": res.model_used, "memo": memo, "compact_evidence_chars": len(compact_json)}
+    if not parsed_ok:
+        out["fallback_reason"] = "non_json_response"
+    return out
 
 
 def record_signal_event(
@@ -200,9 +272,18 @@ def record_human_feedback(
     changed_my_mind: bool = False,
     scorecard_id: str = "",
 ) -> dict[str, Any]:
+    eid = (event_id or "").strip()
+    if not eid:
+        raise ValueError("event_id is required.")
     act = (human_action or "").strip().lower()
     if act not in VALID_HUMAN_ACTIONS:
         raise ValueError(f"human_action must be one of {VALID_HUMAN_ACTIONS}, got `{human_action}`.")
+    owner_row = conn.execute(
+        "SELECT 1 FROM signal_attribution_ledger WHERE id = ? AND user_id = ?",
+        (eid, user_id),
+    ).fetchone()
+    if not owner_row:
+        raise ValueError(f"Signal event `{eid}` not found for user.")
     now = utc_now_iso()
     with _DB_LOCK:
         conn.execute(
@@ -216,10 +297,89 @@ def record_human_feedback(
                 changed_my_mind = excluded.changed_my_mind,
                 scorecard_id = excluded.scorecard_id
             """,
-            (event_id, user_id, now, act, 1 if useful_flag else 0, 1 if changed_my_mind else 0, scorecard_id.strip()),
+            (eid, user_id, now, act, 1 if useful_flag else 0, 1 if changed_my_mind else 0, scorecard_id.strip()),
         )
         conn.commit()
-    return dict(conn.execute("SELECT * FROM signal_human_feedback WHERE event_id = ?", (event_id,)).fetchone())
+    return dict(conn.execute("SELECT * FROM signal_human_feedback WHERE event_id = ?", (eid,)).fetchone())
+
+
+def list_signal_events(
+    conn: sqlite3.Connection,
+    user_id: str,
+    limit: int = 25,
+    ticker: str | None = None,
+) -> list[dict[str, Any]]:
+    """List frozen signal ledger events for user_id joined with human feedback & 30/90/180d evaluations."""
+    safe_limit = max(1, min(100, int(limit or 25)))
+    sym_filter = (ticker or "").strip().upper()
+    params: list[Any] = [user_id]
+    sql = """
+        SELECT l.id, l.created_at, l.ticker, l.rule_name, l.rule_version, l.prompt_version,
+               l.price_at_event, l.price_source, l.price_timestamp, l.spy_price_at_event,
+               l.data_quality, l.rule_verdict, l.ollama_verdict, l.ollama_model, l.ollama_memo_json,
+               l.cloud_verdict, l.cloud_model, l.cloud_cost_usd,
+               f.human_action, f.useful_flag, f.changed_my_mind, f.reviewed_at
+        FROM signal_attribution_ledger l
+        LEFT JOIN signal_human_feedback f ON f.event_id = l.id AND f.user_id = l.user_id
+        WHERE l.user_id = ?
+    """
+    if sym_filter:
+        sql += " AND l.ticker = ?"
+        params.append(sym_filter)
+    sql += " ORDER BY l.created_at DESC LIMIT ?"
+    params.append(safe_limit)
+
+    rows = conn.execute(sql, tuple(params)).fetchall()
+    event_ids = [str(r["id"]) for r in rows]
+    evals_by_id: dict[str, list[dict[str, Any]]] = {}
+    if event_ids:
+        placeholders = ",".join("?" for _ in event_ids)
+        eval_rows = conn.execute(
+            f"""
+            SELECT event_id, horizon_days, evaluated_at, asset_price, spy_price,
+                   asset_return_pct, spy_return_pct, alpha_vs_spy_pct
+            FROM signal_attribution_evaluations
+            WHERE event_id IN ({placeholders})
+            ORDER BY horizon_days ASC
+            """,
+            tuple(event_ids),
+        ).fetchall()
+        for er in eval_rows:
+            evals_by_id.setdefault(str(er["event_id"]), []).append(dict(er))
+
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        try:
+            memo = json.loads(r["ollama_memo_json"] or "{}")
+            if not isinstance(memo, dict):
+                memo = {}
+        except Exception:
+            memo = {}
+        out.append({
+            "id": r["id"],
+            "created_at": r["created_at"],
+            "ticker": r["ticker"],
+            "rule_name": r["rule_name"],
+            "rule_version": r["rule_version"],
+            "prompt_version": r["prompt_version"],
+            "price_at_event": r["price_at_event"],
+            "price_source": r["price_source"],
+            "price_timestamp": r["price_timestamp"],
+            "spy_price_at_event": r["spy_price_at_event"],
+            "data_quality": r["data_quality"],
+            "rule_verdict": r["rule_verdict"],
+            "ollama_verdict": r["ollama_verdict"],
+            "ollama_model": r["ollama_model"],
+            "cloud_verdict": r["cloud_verdict"],
+            "cloud_cost_usd": r["cloud_cost_usd"],
+            "memo": memo,
+            "human_action": r["human_action"],
+            "useful_flag": (bool(r["useful_flag"]) if r["useful_flag"] is not None else None),
+            "changed_my_mind": (bool(r["changed_my_mind"]) if r["changed_my_mind"] is not None else None),
+            "reviewed_at": r["reviewed_at"],
+            "evaluations": evals_by_id.get(str(r["id"]), []),
+        })
+    return out
 
 
 def dispatch_market_alert_with_hygiene(

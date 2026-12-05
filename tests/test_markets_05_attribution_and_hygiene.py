@@ -157,6 +157,37 @@ class TestMarkets05AttributionAndHygiene(unittest.TestCase):
         out = evaluate_attribution_outcomes(self.conn, "u1")
         self.assertEqual(out["useful_rate_pct"], 50.0)
 
+    def test_compact_memo_evidence_distills_large_snapshot_and_records_fallback_reason(self):
+        from private_assistant.markets.attribution import _build_compact_memo_evidence
+
+        huge_snapshot = {
+            "symbol": "MU",
+            "is_peer_only": False,
+            "data_quality": "complete",
+            "missing_flags": [],
+            "price_metrics": {
+                "latest_close": 100.5,
+                "latest_date": "2026-12-04",
+                "drawdown_52w_pct": 14.2,
+                "rsi14": 29.4,
+                "extra_verbose_series": [i for i in range(1000)],
+            },
+            "price_meta": {"price_source": "Yahoo Finance Chart API (fallback)", "is_stale": False},
+            "fundamentals": {"latest_filed_at": "2026-11-15", "roe_pct": 18.5, "fcf_ttm": 2500000000.0, "huge_blob": "x" * 5000},
+            "insider_summary": {"open_market_buy_usd": 350000.0, "distinct_buyers_14d": 2, "buys": [{"raw": "y" * 2000}]},
+            "macro": {"as_of_date": "2026-12-04", "t10y2y_flipped": False, "series": {"DGS10": {"latest_value": 5.08}, "UNRATE": {"latest_value": 4.0}}},
+        }
+        compact, encoded = _build_compact_memo_evidence(huge_snapshot, max_chars=1800)
+        self.assertLessEqual(len(encoded), 1800)
+        self.assertEqual(compact["symbol"], "MU")
+        self.assertEqual(compact["fundamentals"]["roe_pct"], 18.5)
+        self.assertEqual(compact["macro"]["DGS10"], 5.08)
+
+        res_offline = synthesize_local_decision_memo(None, "MU", "value_drawdown_watch", "MU drawdown", huge_snapshot)
+        self.assertEqual(res_offline["model_used"], "deterministic_fallback")
+        self.assertEqual(res_offline["fallback_reason"], "no_ollama_client")
+        self.assertEqual(res_offline["compact_evidence_chars"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

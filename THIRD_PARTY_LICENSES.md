@@ -16,6 +16,6 @@ Cortex Markets (`v7.4.0`) uses only permissive open-source libraries, official U
 - **FRED® API (`api.stlouisfed.org`)**: Free official API key used exclusively for U.S. Government public-domain economic series (`DGS10`, `DGS2`, `T10Y2Y`, `FEDFUNDS`, `CPIAUCSL`, `UNRATE`). Series with third-party copyrights are not redistributed.
 - **Stooq CSV (`stooq.com`) & Yahoo Finance Chart/RSS Feeds**: Used strictly for personal, non-commercial research within Cortex (`is_delayed=True`, non-redistributable fallback).
 
-## 4. Planned Phase 3 Charting Library
+## 4. Phase 3 On-Demand Charting Library
 - **TradingView Lightweight Charts™ (`tradingview/lightweight-charts`)** — Apache License 2.0.
   > Copyright © TradingView, Inc. Licensed under the Apache License, Version 2.0. Attribution link (`https://www.tradingview.com/`) is preserved wherever rendered.

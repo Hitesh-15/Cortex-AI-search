@@ -414,12 +414,114 @@
         }
     });
 
+    function fmtAlpha(val) {
+        if (val === null || val === undefined || Number.isNaN(Number(val))) return 'pending 30/90d';
+        const n = Number(val);
+        return `${n >= 0 ? '+' : ''}${n.toFixed(2)}%`;
+    }
+
+    function renderMarketsSignalsAndAttribution(sigRes) {
+        const barEl = document.getElementById('stage2MarketsAttributionBar');
+        const listEl = document.getElementById('stage2MarketsSignalsList');
+        if (!sigRes || !sigRes.ok) {
+            if (barEl) barEl.textContent = (sigRes && sigRes.data && sigRes.data.error) || 'Sign in to view signal attribution.';
+            if (listEl) listEl.innerHTML = '';
+            return;
+        }
+        const attr = sigRes.data.attribution || {};
+        if (barEl) {
+            barEl.innerHTML =
+                `<strong>Signals:</strong> ${Number(attr.total_events || 0)} &bull; ` +
+                `<strong>Rule Alpha:</strong> ${escapeHtml(fmtAlpha(attr.rule_only_avg_alpha_pct))} &bull; ` +
+                `<strong>Ollama Confirm Alpha:</strong> ${escapeHtml(fmtAlpha(attr.ollama_confirm_avg_alpha_pct))} &bull; ` +
+                `<strong>Useful Rate:</strong> ${attr.useful_rate_pct !== null && attr.useful_rate_pct !== undefined ? `${Number(attr.useful_rate_pct)}%` : 'unrated'} &bull; ` +
+                `<span style="color:#34d399;">Cloud Spend: $${Number(attr.total_cloud_cost_usd || 0).toFixed(2)}</span>`;
+        }
+        if (!listEl) return;
+        const signals = Array.isArray(sigRes.data.signals) ? sigRes.data.signals : [];
+        if (!signals.length) {
+            listEl.innerHTML = '<div style="color:#94a3b8;font-size:0.82rem;">No market trigger events recorded yet.</div>';
+            return;
+        }
+        listEl.innerHTML = signals.map((s) => {
+            const sym = String(s.ticker || '').toUpperCase();
+            const eid = String(s.id || '');
+            const memo = (s.memo && typeof s.memo === 'object') ? s.memo : {};
+            const bwScore = (memo.buffett_way_8_tests && memo.buffett_way_8_tests.score) ? String(memo.buffett_way_8_tests.score) : 'N/A';
+            const verdict = String(s.ollama_verdict || 'wait').toUpperCase();
+            const verdictColor = verdict === 'CONFIRM' ? '#34d399' : (verdict === 'VETO' ? '#f87171' : '#fbbf24');
+            const pxTxt = s.price_at_event !== null && s.price_at_event !== undefined ? `$${Number(s.price_at_event).toFixed(2)}` : 'N/A';
+            const scenarios = (memo.scenarios && typeof memo.scenarios === 'object') ? memo.scenarios : {};
+            const ctxLine = memo.plain_language_context ? `<div style="color:#94a3b8;font-size:0.78rem;margin-top:4px;">${escapeHtml(memo.plain_language_context)}</div>` : '';
+            const detailsHtml = (scenarios.bull || memo.invalidation)
+                ? `<details style="margin-top:6px;"><summary style="cursor:pointer;color:#38bdf8;font-size:0.76rem;">Decision Memo &amp; Scenarios (${escapeHtml(s.ollama_model || 'local')})</summary>` +
+                  `<div style="margin-top:4px;font-size:0.76rem;color:#cbd5e1;line-height:1.45;">` +
+                  (scenarios.bull ? `<div><strong>Bull:</strong> ${escapeHtml(scenarios.bull)}</div>` : '') +
+                  (scenarios.base ? `<div><strong>Base:</strong> ${escapeHtml(scenarios.base)}</div>` : '') +
+                  (scenarios.bear ? `<div><strong>Bear:</strong> ${escapeHtml(scenarios.bear)}</div>` : '') +
+                  (memo.invalidation ? `<div style="color:#fbbf24;"><strong>Invalidation:</strong> ${escapeHtml(memo.invalidation)}</div>` : '') +
+                  `</div></details>`
+                : '';
+            const act = String(s.human_action || '');
+            const btnStyle = (active, color) =>
+                `padding:3px 8px;font-size:0.74rem;border-radius:5px;cursor:pointer;` +
+                (active
+                    ? `background:${color};color:#0f172a;font-weight:700;border:1px solid ${color};`
+                    : `background:rgba(255,255,255,0.05);color:#cbd5e1;border:1px solid rgba(255,255,255,0.14);`);
+            const evalTxt = Array.isArray(s.evaluations) && s.evaluations.length
+                ? s.evaluations.map((ev) => `${ev.horizon_days}d: ${fmtAlpha(ev.alpha_vs_spy_pct)}`).join(' | ')
+                : '';
+            return (
+                `<div data-signal-id="${escapeHtml(eid)}" style="padding:10px 12px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);border-radius:8px;margin-bottom:8px;font-size:0.82rem;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+                        <div>
+                            <strong style="color:#38bdf8;">${escapeHtml(sym)}</strong>
+                            <span style="margin-left:6px;padding:1px 6px;border-radius:4px;background:rgba(56,189,248,0.12);color:#7dd3fc;font-size:0.74rem;">${escapeHtml(s.rule_name || '')}</span>
+                            <span style="margin-left:6px;color:${verdictColor};font-weight:600;font-size:0.76rem;">${escapeHtml(verdict)}</span>
+                            <span style="margin-left:6px;color:#cbd5e1;font-size:0.76rem;">Buffett: ${escapeHtml(bwScore)}</span>
+                        </div>
+                        <span style="color:#94a3b8;font-size:0.74rem;">${escapeHtml(pxTxt)} &bull; ${escapeHtml(s.price_source || '')} (${escapeHtml(s.price_timestamp || '')})</span>
+                    </div>
+                    <div style="color:#e2e8f0;line-height:1.4;">${escapeHtml(memo.observation || s.rule_verdict || '')}</div>
+                    ${ctxLine}
+                    ${evalTxt ? `<div style="color:#34d399;font-size:0.74rem;margin-top:4px;">Evaluated Alpha vs SPY: ${escapeHtml(evalTxt)}</div>` : ''}
+                    ${detailsHtml}
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px;">
+                        <button type="button" style="${btnStyle(act === 'monitoring' && s.useful_flag === true, '#38bdf8')}" onclick="window.CortexStage2UI && CortexStage2UI.submitSignalFeedback('${escapeHtml(eid)}', 'monitoring', true)">Useful</button>
+                        <button type="button" style="${btnStyle(act === 'acted', '#34d399')}" onclick="window.CortexStage2UI && CortexStage2UI.submitSignalFeedback('${escapeHtml(eid)}', 'acted', true)">Acted</button>
+                        <button type="button" style="${btnStyle(act === 'rejected_noise', '#f87171')}" onclick="window.CortexStage2UI && CortexStage2UI.submitSignalFeedback('${escapeHtml(eid)}', 'rejected_noise', false)">Noise</button>
+                        <button type="button" class="btn-secondary" style="padding:3px 8px;font-size:0.74rem;margin-left:auto;color:#38bdf8;" onclick="window.CortexStage2UI && CortexStage2UI.openMarketChart('${escapeHtml(sym)}', '1y')">Chart</button>
+                    </div>
+                </div>`
+            );
+        }).join('');
+    }
+
+    async function submitSignalFeedback(eventId, humanAction, usefulFlag) {
+        const fbEl = document.getElementById('stage2WatchlistFeedback');
+        const { ok, data } = await callApi('/api/markets/feedback', {
+            method: 'POST',
+            body: JSON.stringify({
+                event_id: eventId,
+                human_action: humanAction,
+                useful_flag: Boolean(usefulFlag)
+            })
+        });
+        if (!ok) {
+            if (fbEl) fbEl.innerHTML = `<span style="color:#f87171;">${escapeHtml(data.error || 'Could not save signal feedback.')}</span>`;
+            return;
+        }
+        if (fbEl) fbEl.innerHTML = `<span style="color:#34d399;">Saved feedback (${escapeHtml(humanAction)}) locally.</span>`;
+        await refreshWatchlistPanel();
+    }
+
     async function refreshWatchlistPanel() {
         const statusEl = document.getElementById('stage2MarketsStatus');
         const listEl = document.getElementById('stage2WatchlistItems');
-        const [wRes, sRes] = await Promise.all([
+        const [wRes, sRes, sigRes] = await Promise.all([
             callApi('/api/markets/watchlist'),
-            callApi('/api/markets/status')
+            callApi('/api/markets/status'),
+            callApi('/api/markets/signals?limit=15')
         ]);
         if (statusEl) {
             if (!sRes.ok) {
@@ -436,30 +538,34 @@
         if (listEl) {
             if (!wRes.ok) {
                 listEl.innerHTML = `<div style="color:#f87171;font-size:0.84rem;">${escapeHtml(wRes.data.error || 'Could not load watchlist.')}</div>`;
-                return;
+            } else {
+                const tickers = Array.isArray(wRes.data.watchlist && wRes.data.watchlist.tickers) ? wRes.data.watchlist.tickers : [];
+                if (!tickers.length) {
+                    listEl.innerHTML = '<div style="color:#94a3b8;font-size:0.84rem;">No tickers in watchlist yet. Add one above anytime.</div>';
+                } else {
+                    listEl.innerHTML = tickers.map((t) => {
+                        const sym = String(t.symbol || '').toUpperCase();
+                        const peers = Array.isArray(t.peers) && t.peers.length ? `Peers: ${t.peers.map((p) => escapeHtml(p)).join(', ')}` : 'No peers';
+                        const earn = t.earnings_date ? ` &bull; Earnings: ${escapeHtml(t.earnings_date)}` : '';
+                        const note = t.notes ? `<div style="color:#94a3b8;font-size:0.78rem;margin-top:2px;">${escapeHtml(t.notes)}</div>` : '';
+                        return (
+                            `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);border-radius:6px;margin-bottom:6px;font-size:0.82rem;">
+                                <div>
+                                    <strong style="color:#38bdf8;">${escapeHtml(sym)}</strong>
+                                    <span style="color:#cbd5e1;margin-left:8px;">${peers}${earn}</span>
+                                    ${note}
+                                </div>
+                                <div style="display:flex;gap:6px;align-items:center;">
+                                    <button type="button" class="btn-secondary" style="padding:3px 8px;font-size:0.76rem;color:#38bdf8;" onclick="window.CortexStage2UI.openMarketChart('${escapeHtml(sym)}', '1y')">Chart</button>
+                                    <button type="button" class="btn-secondary" style="padding:3px 8px;font-size:0.76rem;color:#f87171;" onclick="window.CortexStage2UI.removeWatchlistTicker('${escapeHtml(sym)}')">Remove</button>
+                                </div>
+                            </div>`
+                        );
+                    }).join('');
+                }
             }
-            const tickers = Array.isArray(wRes.data.watchlist && wRes.data.watchlist.tickers) ? wRes.data.watchlist.tickers : [];
-            if (!tickers.length) {
-                listEl.innerHTML = '<div style="color:#94a3b8;font-size:0.84rem;">No tickers in watchlist yet. Add one above anytime.</div>';
-                return;
-            }
-            listEl.innerHTML = tickers.map((t) => {
-                const sym = String(t.symbol || '').toUpperCase();
-                const peers = Array.isArray(t.peers) && t.peers.length ? `Peers: ${t.peers.map((p) => escapeHtml(p)).join(', ')}` : 'No peers';
-                const earn = t.earnings_date ? ` &bull; Earnings: ${escapeHtml(t.earnings_date)}` : '';
-                const note = t.notes ? `<div style="color:#94a3b8;font-size:0.78rem;margin-top:2px;">${escapeHtml(t.notes)}</div>` : '';
-                return (
-                    `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);border-radius:6px;margin-bottom:6px;font-size:0.82rem;">
-                        <div>
-                            <strong style="color:#38bdf8;">${escapeHtml(sym)}</strong>
-                            <span style="color:#cbd5e1;margin-left:8px;">${peers}${earn}</span>
-                            ${note}
-                        </div>
-                        <button type="button" class="btn-secondary" style="padding:3px 8px;font-size:0.76rem;color:#f87171;" onclick="window.CortexStage2UI.removeWatchlistTicker('${escapeHtml(sym)}')">Remove</button>
-                    </div>`
-                );
-            }).join('');
         }
+        renderMarketsSignalsAndAttribution(sigRes);
     }
 
     async function addWatchlistTicker() {
@@ -517,6 +623,221 @@
         await refreshWatchlistPanel();
     }
 
+    let activeChartSymbol = '';
+    let activeChartInstance = null;
+    let lwChartsPromise = null;
+
+    function ensureLightweightCharts() {
+        if (window.LightweightCharts && typeof window.LightweightCharts.createChart === 'function') {
+            return Promise.resolve(true);
+        }
+        if (lwChartsPromise) return lwChartsPromise;
+        lwChartsPromise = new Promise((resolve) => {
+            const script = document.createElement('script');
+            script.src = 'https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js';
+            script.async = true;
+            const timer = setTimeout(() => resolve(false), 6000);
+            script.onload = () => {
+                clearTimeout(timer);
+                resolve(Boolean(window.LightweightCharts && typeof window.LightweightCharts.createChart === 'function'));
+            };
+            script.onerror = () => {
+                clearTimeout(timer);
+                resolve(false);
+            };
+            document.head.appendChild(script);
+        });
+        return lwChartsPromise;
+    }
+
+    function renderFallbackCanvasChart(container, data) {
+        const bars = Array.isArray(data.bars) ? data.bars : [];
+        if (!bars.length) {
+            container.innerHTML = '<div style="padding:24px;text-align:center;color:#94a3b8;font-size:0.82rem;">No price history returned for this symbol.</div>';
+            return;
+        }
+        container.innerHTML = '';
+        const canvas = document.createElement('canvas');
+        const w = Math.max(320, container.clientWidth || 640);
+        const h = 250;
+        canvas.width = w;
+        canvas.height = h;
+        canvas.style.width = '100%';
+        canvas.style.height = `${h}px`;
+        container.appendChild(canvas);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+
+        const closes = bars.map((b) => Number(b.close)).filter((v) => Number.isFinite(v));
+        const ov = data.overlays || {};
+        const vals = closes.concat(
+            (ov.bb_upper || []).map((p) => Number(p.value)),
+            (ov.bb_lower || []).map((p) => Number(p.value))
+        ).filter((v) => Number.isFinite(v));
+        const minV = Math.min(...vals);
+        const maxV = Math.max(...vals);
+        const span = Math.max(0.01, maxV - minV);
+        const padL = 52;
+        const padR = 14;
+        const padT = 14;
+        const padB = 22;
+        const plotW = Math.max(10, w - padL - padR);
+        const plotH = Math.max(10, h - padT - padB);
+        const idxByDate = {};
+        bars.forEach((b, i) => { idxByDate[String(b.date || '').slice(0, 10)] = i; });
+        const xAt = (i) => padL + (bars.length <= 1 ? 0 : (i / (bars.length - 1)) * plotW);
+        const yAt = (v) => padT + (1 - (v - minV) / span) * plotH;
+
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = 'rgba(148,163,184,0.18)';
+        ctx.lineWidth = 1;
+        for (let g = 0; g <= 3; g++) {
+            const yy = padT + (g / 3) * plotH;
+            ctx.beginPath();
+            ctx.moveTo(padL, yy);
+            ctx.lineTo(w - padR, yy);
+            ctx.stroke();
+            const labelV = maxV - (g / 3) * span;
+            ctx.fillStyle = '#94a3b8';
+            ctx.font = '11px sans-serif';
+            ctx.fillText(`$${labelV.toFixed(0)}`, 4, yy + 4);
+        }
+
+        function drawSeries(pts, color, dash = []) {
+            if (!Array.isArray(pts) || pts.length < 2) return;
+            ctx.save();
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 1.4;
+            ctx.setLineDash(dash);
+            ctx.beginPath();
+            let started = false;
+            pts.forEach((pt) => {
+                const i = idxByDate[String(pt.time || '').slice(0, 10)];
+                if (i === undefined || !Number.isFinite(Number(pt.value))) return;
+                const x = xAt(i);
+                const y = yAt(Number(pt.value));
+                if (!started) { ctx.moveTo(x, y); started = true; } else { ctx.lineTo(x, y); }
+            });
+            ctx.stroke();
+            ctx.restore();
+        }
+
+        drawSeries(ov.bb_upper, 'rgba(148,163,184,0.45)', [3, 3]);
+        drawSeries(ov.bb_lower, 'rgba(148,163,184,0.45)', [3, 3]);
+        drawSeries(ov.sma200, '#fbbf24');
+        drawSeries(ov.sma50, '#38bdf8');
+        drawSeries(bars.map((b) => ({ time: b.date, value: b.close })), '#e2e8f0');
+
+        (data.markers || []).forEach((m) => {
+            const i = idxByDate[String(m.time || '').slice(0, 10)];
+            if (i === undefined) return;
+            const px = Number(m.price_at_event || bars[i].close);
+            ctx.beginPath();
+            ctx.arc(xAt(i), yAt(px), 4.5, 0, Math.PI * 2);
+            ctx.fillStyle = m.ollama_verdict === 'veto' ? '#f87171' : '#34d399';
+            ctx.fill();
+        });
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '10px sans-serif';
+        ctx.fillText(String(bars[0].date || '').slice(0, 10), padL, h - 5);
+        ctx.fillText(String(bars[bars.length - 1].date || '').slice(0, 10), Math.max(padL + 60, w - padR - 64), h - 5);
+    }
+
+    async function openMarketChart(symbol, rangeStr = '1y') {
+        const sym = (symbol || activeChartSymbol || '').trim().toUpperCase();
+        if (!sym) return;
+        activeChartSymbol = sym;
+        const box = document.getElementById('stage2MarketsChartBox');
+        const titleEl = document.getElementById('stage2MarketsChartTitle');
+        const statusEl = document.getElementById('stage2MarketsChartStatus');
+        const canvasEl = document.getElementById('stage2MarketsChartCanvas');
+        if (box) box.style.display = 'block';
+        if (titleEl) titleEl.textContent = `${sym} (${rangeStr.toUpperCase()})`;
+        if (statusEl) statusEl.textContent = 'Loading EoD bars & overlays ($0.00)...';
+        document.querySelectorAll('.stage2-chart-range').forEach((b) => {
+            b.style.borderColor = (b.getAttribute('data-range') === rangeStr) ? '#38bdf8' : '';
+        });
+
+        const [chartRes, hasLw] = await Promise.all([
+            callApi(`/api/markets/chart?symbol=${encodeURIComponent(sym)}&range=${encodeURIComponent(rangeStr)}`),
+            ensureLightweightCharts()
+        ]);
+        if (!chartRes.ok || !canvasEl) {
+            if (statusEl) statusEl.innerHTML = `<span style="color:#f87171;">${escapeHtml((chartRes.data && chartRes.data.error) || 'Failed to load chart.')}</span>`;
+            return;
+        }
+        const payload = chartRes.data;
+        const meta = payload.price_meta || {};
+        if (statusEl) {
+            const px = meta.latest_close !== null && meta.latest_close !== undefined ? `$${Number(meta.latest_close).toFixed(2)}` : 'N/A';
+            statusEl.textContent = `Latest: ${px} (${meta.price_source || 'EoD'}, as of ${meta.price_timestamp || 'N/A'}, bars: ${Number(meta.bar_count || 0)})`;
+        }
+        if (activeChartInstance && typeof activeChartInstance.remove === 'function') {
+            try { activeChartInstance.remove(); } catch (_) {}
+            activeChartInstance = null;
+        }
+        const bars = Array.isArray(payload.bars) ? payload.bars : [];
+        if (!hasLw || !bars.length || !window.LightweightCharts) {
+            renderFallbackCanvasChart(canvasEl, payload);
+            return;
+        }
+        canvasEl.innerHTML = '';
+        const chart = window.LightweightCharts.createChart(canvasEl, {
+            width: Math.max(300, canvasEl.clientWidth || 640),
+            height: 256,
+            layout: { background: { color: '#0f172a' }, textColor: '#cbd5e1' },
+            grid: { vertLines: { color: 'rgba(148,163,184,0.12)' }, horzLines: { color: 'rgba(148,163,184,0.12)' } },
+            timeScale: { borderColor: 'rgba(148,163,184,0.2)' },
+            rightPriceScale: { borderColor: 'rgba(148,163,184,0.2)' }
+        });
+        activeChartInstance = chart;
+        const candles = chart.addCandlestickSeries({
+            upColor: '#34d399',
+            downColor: '#f87171',
+            borderVisible: false,
+            wickUpColor: '#34d399',
+            wickDownColor: '#f87171'
+        });
+        candles.setData(bars.map((b) => ({
+            time: String(b.date || '').slice(0, 10),
+            open: Number(b.open),
+            high: Number(b.high),
+            low: Number(b.low),
+            close: Number(b.close)
+        })));
+        const ov = payload.overlays || {};
+        if (Array.isArray(ov.sma50) && ov.sma50.length) {
+            chart.addLineSeries({ color: '#38bdf8', lineWidth: 1.5, priceLineVisible: false }).setData(ov.sma50);
+        }
+        if (Array.isArray(ov.sma200) && ov.sma200.length) {
+            chart.addLineSeries({ color: '#fbbf24', lineWidth: 1.5, priceLineVisible: false }).setData(ov.sma200);
+        }
+        if (Array.isArray(ov.bb_upper) && ov.bb_upper.length) {
+            chart.addLineSeries({ color: 'rgba(148,163,184,0.5)', lineWidth: 1, lineStyle: 2, priceLineVisible: false }).setData(ov.bb_upper);
+            chart.addLineSeries({ color: 'rgba(148,163,184,0.5)', lineWidth: 1, lineStyle: 2, priceLineVisible: false }).setData(ov.bb_lower || []);
+        }
+        if (Array.isArray(payload.markers) && payload.markers.length && typeof candles.setMarkers === 'function') {
+            candles.setMarkers(payload.markers.map((m) => ({
+                time: String(m.time || '').slice(0, 10),
+                position: m.ollama_verdict === 'veto' ? 'aboveBar' : 'belowBar',
+                color: m.ollama_verdict === 'veto' ? '#f87171' : '#34d399',
+                shape: 'circle',
+                text: String(m.rule_name || 'sig').slice(0, 12)
+            })));
+        }
+        chart.timeScale().fitContent();
+    }
+
+    function closeMarketChart() {
+        const box = document.getElementById('stage2MarketsChartBox');
+        if (box) box.style.display = 'none';
+        if (activeChartInstance && typeof activeChartInstance.remove === 'function') {
+            try { activeChartInstance.remove(); } catch (_) {}
+            activeChartInstance = null;
+        }
+    }
+
     window.CortexStage2UI = {
         switchTab,
         refreshVaultStatus,
@@ -531,6 +852,9 @@
         addWatchlistTicker,
         removeWatchlistTicker,
         runMarketsScanNow,
+        submitSignalFeedback,
+        openMarketChart,
+        closeMarketChart,
         refreshScorecardPanel,
         recordScorecardCall,
         open: openPrivateStage2Modal,

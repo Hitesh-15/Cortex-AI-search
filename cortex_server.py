@@ -88,9 +88,9 @@ from private_assistant.guardrails import OutboundGuard, PerUserRateLimiter, form
 from private_assistant.health import collect_health, render_health_html
 from private_assistant.items import build_item_url, create_item, get_item, render_item_page
 from private_assistant.llm_queue import OllamaRequestQueue
-from private_assistant.markets.attribution import evaluate_attribution_outcomes, record_human_feedback
+from private_assistant.markets.attribution import evaluate_attribution_outcomes, list_signal_events, record_human_feedback
 from private_assistant.markets.backtest import backtest_rule
-from private_assistant.markets.indicators import load_watchlist, remove_watchlist_ticker, upsert_watchlist_ticker
+from private_assistant.markets.indicators import compute_chart_overlays, load_watchlist, remove_watchlist_ticker, upsert_watchlist_ticker
 from private_assistant.markets.worker import MarketsWorker, check_missed_run_and_alert, get_latest_digest, get_latest_heartbeat
 from private_assistant.network import is_client_ip_allowed, is_tailscale_ip, validate_bind_host
 from private_assistant.ollama_client import OllamaClient, classify_data_scope
@@ -811,9 +811,71 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
         if path == "/api/markets/attribution":
             self._send_json(200, evaluate_attribution_outcomes(self.ctx.conn, uid))
             return
+        if path == "/api/markets/signals":
+            qs = parse_qs(parsed.query)
+            try:
+                limit = int((qs.get("limit") or ["25"])[0] or 25)
+            except (TypeError, ValueError):
+                limit = 25
+            ticker = (qs.get("ticker") or [""])[0]
+            signals = list_signal_events(self.ctx.conn, uid, limit=limit, ticker=ticker)
+            summary = evaluate_attribution_outcomes(self.ctx.conn, uid)
+            self._send_json(200, {"ok": True, "signals": signals, "attribution": summary})
+            return
         if path == "/api/markets/watchlist":
             wl = load_watchlist(self.ctx.config.markets_watchlist_path)
             self._send_json(200, {"ok": True, "watchlist": wl})
+            return
+        if path == "/api/markets/chart":
+            import re
+            qs = parse_qs(parsed.query)
+            sym = str((qs.get("symbol") or [""])[0] or "").strip().upper()
+            rng = str((qs.get("range") or ["1y"])[0] or "1y").strip().lower()
+            if not sym or not re.fullmatch(r"[A-Z0-9^.\-]{1,12}", sym):
+                self._send_json(400, format_error("INVALID_SYMBOL", f"Invalid symbol `{sym}`.", "Provide a valid ticker like MU or SPY."))
+                return
+            if rng not in ("3mo", "6mo", "1y", "2y"):
+                rng = "1y"
+            worker = MarketsWorker(self.ctx.conn, self.ctx.config, ollama=self.ctx.ollama)
+            try:
+                series = worker.prices.fetch_history(sym, range_str=rng)
+            except Exception as exc:
+                self._send_json(503, format_error("CHART_FETCH_FAILED", str(exc), "Try again later or check HTTP call caps."))
+                return
+            overlays = compute_chart_overlays(series.bars)
+            marker_rows = self.ctx.conn.execute(
+                """
+                SELECT id, created_at, price_timestamp, rule_name, rule_verdict, ollama_verdict, price_at_event
+                FROM signal_attribution_ledger
+                WHERE user_id = ? AND ticker = ?
+                ORDER BY created_at ASC LIMIT 50
+                """,
+                (uid, sym),
+            ).fetchall()
+            markers = [
+                {
+                    "id": r["id"],
+                    "time": str(r["price_timestamp"] or r["created_at"] or "")[:10],
+                    "rule_name": r["rule_name"],
+                    "rule_verdict": r["rule_verdict"],
+                    "ollama_verdict": r["ollama_verdict"],
+                    "price_at_event": r["price_at_event"],
+                }
+                for r in marker_rows
+                if str(r["price_timestamp"] or r["created_at"] or "")[:10]
+            ]
+            self._send_json(
+                200,
+                {
+                    "ok": True,
+                    "symbol": sym,
+                    "range": rng,
+                    "price_meta": series.to_dict(),
+                    "bars": series.bars,
+                    "overlays": overlays,
+                    "markers": markers,
+                },
+            )
             return
 
         self._send_json(404, format_error("UNKNOWN_ROUTE", f"Unknown API endpoint: {path}", "Check the API route."))
