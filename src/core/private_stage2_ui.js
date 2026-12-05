@@ -57,7 +57,7 @@
     }
 
     function switchTab(tabName) {
-        const valid = ['vault', 'advisor', 'scorecard'].includes(tabName) ? tabName : 'vault';
+        const valid = ['vault', 'advisor', 'watchlist', 'scorecard'].includes(tabName) ? tabName : 'vault';
         document.querySelectorAll('#privateStage2Modal .stage2-tab-btn').forEach((btn) => {
             const active = btn.getAttribute('data-stage2-tab') === valid;
             btn.classList.toggle('active', active);
@@ -70,6 +70,7 @@
         });
         if (valid === 'vault') refreshVaultStatus();
         if (valid === 'advisor') refreshAdvisorPanel();
+        if (valid === 'watchlist') refreshWatchlistPanel();
         if (valid === 'scorecard') refreshScorecardPanel();
     }
 
@@ -413,6 +414,109 @@
         }
     });
 
+    async function refreshWatchlistPanel() {
+        const statusEl = document.getElementById('stage2MarketsStatus');
+        const listEl = document.getElementById('stage2WatchlistItems');
+        const [wRes, sRes] = await Promise.all([
+            callApi('/api/markets/watchlist'),
+            callApi('/api/markets/status')
+        ]);
+        if (statusEl) {
+            if (!sRes.ok) {
+                statusEl.innerHTML = `<span style="color:#f87171;">${escapeHtml(sRes.data.error || 'Sign in to view Markets status.')}</span>`;
+            } else {
+                const enabled = Boolean(sRes.data.markets_enabled);
+                const hb = sRes.data.latest_heartbeat;
+                const hbTxt = hb && hb.finished_at ? `Last heartbeat: ${escapeHtml(String(hb.finished_at).slice(0, 16).replace('T', ' '))} (${escapeHtml(hb.status || '')})` : 'No scan recorded yet';
+                statusEl.innerHTML =
+                    `<span style="padding:2px 8px;border-radius:999px;background:${enabled ? 'rgba(16,185,129,0.15)' : 'rgba(245,158,11,0.15)'};color:${enabled ? '#34d399' : '#fbbf24'};font-weight:600;">` +
+                    `${enabled ? 'MARKETS: ON' : 'MARKETS: OFF (.env)'}</span> &bull; <span style="color:#94a3b8;">${hbTxt}</span>`;
+            }
+        }
+        if (listEl) {
+            if (!wRes.ok) {
+                listEl.innerHTML = `<div style="color:#f87171;font-size:0.84rem;">${escapeHtml(wRes.data.error || 'Could not load watchlist.')}</div>`;
+                return;
+            }
+            const tickers = Array.isArray(wRes.data.watchlist && wRes.data.watchlist.tickers) ? wRes.data.watchlist.tickers : [];
+            if (!tickers.length) {
+                listEl.innerHTML = '<div style="color:#94a3b8;font-size:0.84rem;">No tickers in watchlist yet. Add one above anytime.</div>';
+                return;
+            }
+            listEl.innerHTML = tickers.map((t) => {
+                const sym = String(t.symbol || '').toUpperCase();
+                const peers = Array.isArray(t.peers) && t.peers.length ? `Peers: ${t.peers.map((p) => escapeHtml(p)).join(', ')}` : 'No peers';
+                const earn = t.earnings_date ? ` &bull; Earnings: ${escapeHtml(t.earnings_date)}` : '';
+                const note = t.notes ? `<div style="color:#94a3b8;font-size:0.78rem;margin-top:2px;">${escapeHtml(t.notes)}</div>` : '';
+                return (
+                    `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);border-radius:6px;margin-bottom:6px;font-size:0.82rem;">
+                        <div>
+                            <strong style="color:#38bdf8;">${escapeHtml(sym)}</strong>
+                            <span style="color:#cbd5e1;margin-left:8px;">${peers}${earn}</span>
+                            ${note}
+                        </div>
+                        <button type="button" class="btn-secondary" style="padding:3px 8px;font-size:0.76rem;color:#f87171;" onclick="window.CortexStage2UI.removeWatchlistTicker('${escapeHtml(sym)}')">Remove</button>
+                    </div>`
+                );
+            }).join('');
+        }
+    }
+
+    async function addWatchlistTicker() {
+        const fbEl = document.getElementById('stage2WatchlistFeedback');
+        const payload = {
+            symbol: ((document.getElementById('stage2WlSymbol') || {}).value || '').trim().toUpperCase(),
+            peers: ((document.getElementById('stage2WlPeers') || {}).value || '').trim(),
+            earnings_date: ((document.getElementById('stage2WlEarnings') || {}).value || '').trim(),
+            notes: ((document.getElementById('stage2WlNotes') || {}).value || '').trim()
+        };
+        if (!payload.symbol) {
+            if (fbEl) fbEl.innerHTML = '<span style="color:#fbbf24;">Enter a ticker symbol first.</span>';
+            return;
+        }
+        const { ok, data } = await callApi('/api/markets/watchlist', {
+            method: 'POST',
+            body: JSON.stringify(payload)
+        });
+        if (!ok) {
+            if (fbEl) fbEl.innerHTML = `<span style="color:#f87171;">${escapeHtml(data.error || 'Could not save ticker.')}</span>`;
+            return;
+        }
+        if (fbEl) fbEl.innerHTML = `<span style="color:#34d399;">Saved ${escapeHtml(payload.symbol)} to local watchlist.</span>`;
+        ['stage2WlSymbol', 'stage2WlPeers', 'stage2WlEarnings', 'stage2WlNotes'].forEach((id) => {
+            const el = document.getElementById(id);
+            if (el) el.value = '';
+        });
+        await refreshWatchlistPanel();
+    }
+
+    async function removeWatchlistTicker(symbol) {
+        if (!symbol) return;
+        const fbEl = document.getElementById('stage2WatchlistFeedback');
+        const { ok, data } = await callApi(`/api/markets/watchlist/${encodeURIComponent(symbol)}`, { method: 'DELETE' });
+        if (!ok) {
+            if (fbEl) fbEl.innerHTML = `<span style="color:#f87171;">${escapeHtml(data.error || 'Could not remove ticker.')}</span>`;
+            return;
+        }
+        if (fbEl) fbEl.innerHTML = `<span style="color:#34d399;">Removed ${escapeHtml(symbol)} from watchlist.</span>`;
+        await refreshWatchlistPanel();
+    }
+
+    async function runMarketsScanNow() {
+        const fbEl = document.getElementById('stage2WatchlistFeedback');
+        if (fbEl) fbEl.innerHTML = '<span style="color:#38bdf8;"><i class="fa-solid fa-spinner fa-spin"></i> Running Markets scan ($0.00)...</span>';
+        const { ok, data } = await callApi('/api/markets/run', {
+            method: 'POST',
+            body: JSON.stringify({ job: 'intraday_scan', force: true })
+        });
+        if (!ok) {
+            if (fbEl) fbEl.innerHTML = `<span style="color:#f87171;">${escapeHtml(data.error || 'Scan did not run (check MARKETS_ENABLED=true in .env).')}</span>`;
+            return;
+        }
+        if (fbEl) fbEl.innerHTML = `<span style="color:#34d399;">${escapeHtml(data.summary || 'Scan complete.')}</span>`;
+        await refreshWatchlistPanel();
+    }
+
     window.CortexStage2UI = {
         switchTab,
         refreshVaultStatus,
@@ -423,6 +527,10 @@
         deleteHolding,
         fetchMarketNews,
         runAdvisor,
+        refreshWatchlistPanel,
+        addWatchlistTicker,
+        removeWatchlistTicker,
+        runMarketsScanNow,
         refreshScorecardPanel,
         recordScorecardCall,
         open: openPrivateStage2Modal,

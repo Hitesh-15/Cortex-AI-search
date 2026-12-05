@@ -171,6 +171,25 @@ class TestMarkets06WorkerBacktestAndApi(unittest.TestCase):
             r_attr = requests.get(f"{base}/api/markets/attribution", timeout=5)
             self.assertEqual(r_attr.status_code, 200)
             self.assertTrue(r_attr.json()["ok"])
+
+            # Watchlist GET / POST / DELETE CRUD
+            r_wl0 = requests.get(f"{base}/api/markets/watchlist", timeout=5)
+            self.assertEqual(r_wl0.status_code, 200)
+            self.assertEqual(len(r_wl0.json()["watchlist"]["tickers"]), 1)
+
+            r_wl_add = requests.post(
+                f"{base}/api/markets/watchlist",
+                json={"symbol": "nvda", "peers": "AMD, avgo, NVDA", "earnings_date": "2026-12-20", "notes": "GPU check"},
+                timeout=5,
+            )
+            self.assertEqual(r_wl_add.status_code, 200)
+            self.assertEqual(r_wl_add.json()["entry"]["peers"], ["AMD", "AVGO"])
+
+            r_wl_del = requests.delete(f"{base}/api/markets/watchlist/NVDA", timeout=5)
+            self.assertEqual(r_wl_del.status_code, 200)
+            self.assertTrue(r_wl_del.json()["deleted"])
+            syms_after = [t["symbol"] for t in r_wl_del.json()["watchlist"]["tickers"]]
+            self.assertNotIn("NVDA", syms_after)
         finally:
             srv.shutdown()
             srv.server_close()

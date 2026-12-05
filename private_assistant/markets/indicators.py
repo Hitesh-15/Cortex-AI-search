@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import math
+import os
+import re
 import statistics
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -42,6 +44,90 @@ def load_watchlist(path: Path | str) -> dict[str, Any]:
     raw.setdefault("tickers", [])
     raw.setdefault("tracked_13f_managers", [])
     return raw
+
+
+def _normalize_symbol(symbol: str) -> str:
+    clean = (symbol or "").strip().upper()
+    if not clean or not re.fullmatch(r"[A-Z0-9.\-^]{1,16}", clean):
+        raise ValueError(f"Invalid ticker symbol `{symbol}`.")
+    return clean
+
+
+def save_watchlist(path: Path | str, data: dict[str, Any]) -> dict[str, Any]:
+    """Atomically write normalized watchlist JSON to disk."""
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    merged = {
+        "version": str(data.get("version") or "1.0.0"),
+        "benchmark": str(data.get("benchmark") or "SPY").strip().upper() or "SPY",
+        "tickers": list(data.get("tickers") or []),
+        "tracked_13f_managers": list(data.get("tracked_13f_managers") or []),
+        "thresholds": {**DEFAULT_THRESHOLDS, **(data.get("thresholds") or {})},
+    }
+    tmp_path = p.with_name(f"{p.name}.tmp")
+    tmp_path.write_text(json.dumps(merged, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp_path, p)
+    return merged
+
+
+def upsert_watchlist_ticker(
+    path: Path | str,
+    symbol: str,
+    peers: list[str] | str | None = None,
+    cik: str = "",
+    earnings_date: str = "",
+    notes: str = "",
+) -> dict[str, Any]:
+    """Add or update an ad-hoc ticker entry (plus competitor peers) in markets_watchlist.json."""
+    clean_sym = _normalize_symbol(symbol)
+    if isinstance(peers, str):
+        raw_peers = [p.strip().upper() for p in peers.split(",") if p.strip()]
+    elif isinstance(peers, list):
+        raw_peers = [str(p).strip().upper() for p in peers if str(p).strip()]
+    else:
+        raw_peers = []
+    dedup_peers: list[str] = []
+    seen_peers: set[str] = {clean_sym}
+    for p_sym in raw_peers:
+        if p_sym not in seen_peers and re.fullmatch(r"[A-Z0-9.\-^]{1,16}", p_sym):
+            seen_peers.add(p_sym)
+            dedup_peers.append(p_sym)
+
+    wl = load_watchlist(path)
+    tickers = list(wl.get("tickers") or [])
+    existing_idx = next((i for i, t in enumerate(tickers) if str(t.get("symbol") or "").strip().upper() == clean_sym), None)
+    prev = dict(tickers[existing_idx]) if existing_idx is not None else {}
+
+    clean_cik = (cik or "").strip() or str(prev.get("cik") or "").strip()
+    clean_earn = (earnings_date or "").strip()[:10]
+    clean_notes = (notes or "").strip()
+    entry = {
+        "symbol": clean_sym,
+        "cik": clean_cik,
+        "peers": dedup_peers,
+        "earnings_date": clean_earn if (earnings_date or "") != "" else str(prev.get("earnings_date") or ""),
+        "notes": clean_notes if (notes or "") != "" else str(prev.get("notes") or ""),
+    }
+    if existing_idx is not None:
+        tickers[existing_idx] = entry
+    else:
+        tickers.append(entry)
+    wl["tickers"] = tickers
+    saved = save_watchlist(path, wl)
+    return {"entry": entry, "watchlist": saved}
+
+
+def remove_watchlist_ticker(path: Path | str, symbol: str) -> tuple[bool, dict[str, Any]]:
+    """Remove a ticker symbol case-insensitively from markets_watchlist.json."""
+    clean_sym = (symbol or "").strip().upper()
+    wl = load_watchlist(path)
+    tickers = list(wl.get("tickers") or [])
+    filtered = [t for t in tickers if str(t.get("symbol") or "").strip().upper() != clean_sym]
+    removed = len(filtered) < len(tickers)
+    if removed:
+        wl["tickers"] = filtered
+        wl = save_watchlist(path, wl)
+    return removed, wl
 
 
 def compute_sma(closes: list[float], period: int) -> float | None:
