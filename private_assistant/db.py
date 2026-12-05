@@ -247,6 +247,112 @@ CREATE TABLE IF NOT EXISTS openrouter_spend_log (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_or_spend_created ON openrouter_spend_log(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS markets_http_calls (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    day_utc TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    url TEXT NOT NULL,
+    status_code INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_markets_http_day ON markets_http_calls(day_utc, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS markets_heartbeats (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_name TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    finished_at TEXT NOT NULL,
+    status TEXT NOT NULL,
+    summary TEXT DEFAULT '',
+    next_expected_at TEXT DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_markets_hb_job ON markets_heartbeats(job_name, finished_at DESC);
+
+CREATE TABLE IF NOT EXISTS markets_alert_log (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    ticker TEXT NOT NULL,
+    rule_name TEXT NOT NULL,
+    day_et TEXT NOT NULL,
+    routed_to TEXT NOT NULL CHECK(routed_to IN ('discord', 'digest', 'suppressed')),
+    source_url TEXT NOT NULL,
+    data_timestamp TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_markets_alert_cooldown ON markets_alert_log(user_id, ticker, rule_name, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_markets_alert_day ON markets_alert_log(user_id, day_et, routed_to);
+
+CREATE TABLE IF NOT EXISTS signal_attribution_ledger (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    ticker TEXT NOT NULL,
+    rule_name TEXT NOT NULL,
+    rule_version TEXT NOT NULL,
+    prompt_version TEXT NOT NULL,
+    price_at_event REAL,
+    price_source TEXT NOT NULL,
+    price_timestamp TEXT NOT NULL,
+    spy_price_at_event REAL,
+    data_quality TEXT NOT NULL CHECK(data_quality IN ('complete', 'partial', 'insufficient_data')),
+    evidence_snapshot_json TEXT NOT NULL,
+    rule_verdict TEXT NOT NULL,
+    ollama_verdict TEXT NOT NULL,
+    ollama_model TEXT DEFAULT '',
+    ollama_memo_json TEXT DEFAULT '{}',
+    cloud_verdict TEXT,
+    cloud_model TEXT,
+    cloud_cost_usd REAL,
+    cloud_memo_json TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_sig_attr_user ON signal_attribution_ledger(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sig_attr_rule ON signal_attribution_ledger(rule_name, created_at DESC);
+
+CREATE TRIGGER IF NOT EXISTS prevent_signal_attribution_update
+BEFORE UPDATE ON signal_attribution_ledger
+BEGIN
+    SELECT RAISE(ABORT, 'signal_attribution_ledger is append-only; entries cannot be modified');
+END;
+
+CREATE TRIGGER IF NOT EXISTS prevent_signal_attribution_delete
+BEFORE DELETE ON signal_attribution_ledger
+BEGIN
+    SELECT RAISE(ABORT, 'signal_attribution_ledger is append-only; entries cannot be deleted');
+END;
+
+CREATE TABLE IF NOT EXISTS signal_human_feedback (
+    event_id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    reviewed_at TEXT NOT NULL,
+    human_action TEXT NOT NULL CHECK(human_action IN ('acted', 'monitoring', 'ignored', 'rejected_noise')),
+    useful_flag INTEGER NOT NULL CHECK(useful_flag IN (0, 1)),
+    changed_my_mind INTEGER NOT NULL DEFAULT 0 CHECK(changed_my_mind IN (0, 1)),
+    scorecard_id TEXT DEFAULT '',
+    FOREIGN KEY(event_id) REFERENCES signal_attribution_ledger(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS signal_attribution_evaluations (
+    id TEXT PRIMARY KEY,
+    event_id TEXT NOT NULL,
+    horizon_days INTEGER NOT NULL,
+    evaluated_at TEXT NOT NULL,
+    asset_price REAL NOT NULL,
+    spy_price REAL NOT NULL,
+    asset_return_pct REAL NOT NULL,
+    spy_return_pct REAL NOT NULL,
+    alpha_vs_spy_pct REAL NOT NULL,
+    UNIQUE(event_id, horizon_days)
+);
+
+CREATE TABLE IF NOT EXISTS markets_digests (
+    id TEXT PRIMARY KEY,
+    day_et TEXT NOT NULL,
+    job_name TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_markets_digest_day ON markets_digests(day_et DESC, created_at DESC);
 """
 
 

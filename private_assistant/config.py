@@ -72,6 +72,14 @@ class AppConfig:
     openrouter_web_search_max_results: int = 3
     vault_dir: Path = field(default_factory=lambda: Path.home() / "Documents" / "Cortex-Vault")
     advisor_scan_interval_minutes: int = 60
+    markets_enabled: bool = False
+    fred_api_key: str = ""
+    sec_user_agent_email: str = ""
+    markets_watchlist_path: Path = field(default_factory=lambda: REPO_ROOT / "markets_watchlist.json")
+    markets_max_alerts_per_day: int = 5
+    markets_cooldown_days: int = 7
+    markets_max_calls_per_run: int = 40
+    markets_max_calls_per_day: int = 300
     allow_unsafe_bind: bool = False
     allow_lan: bool = False
 
@@ -112,6 +120,14 @@ class AppConfig:
             openrouter_web_search_max_results=min(5, max(1, int(os.environ.get("OPENROUTER_WEB_SEARCH_MAX_RESULTS", "3") or "3"))),
             vault_dir=_expand_path(os.environ.get("CORTEX_VAULT_DIR", "~/Documents/Cortex-Vault")),
             advisor_scan_interval_minutes=max(5, int(os.environ.get("ADVISOR_SCAN_INTERVAL_MINUTES", "60") or "60")),
+            markets_enabled=os.environ.get("MARKETS_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on"),
+            fred_api_key=os.environ.get("FRED_API_KEY", "").strip(),
+            sec_user_agent_email=os.environ.get("SEC_USER_AGENT_EMAIL", "").strip(),
+            markets_watchlist_path=_expand_path(os.environ.get("MARKETS_WATCHLIST_PATH", "markets_watchlist.json")),
+            markets_max_alerts_per_day=max(1, min(20, int(os.environ.get("MARKETS_MAX_ALERTS_PER_DAY", "5") or "5"))),
+            markets_cooldown_days=max(1, int(os.environ.get("MARKETS_COOLDOWN_DAYS", "7") or "7")),
+            markets_max_calls_per_run=max(1, int(os.environ.get("MARKETS_MAX_CALLS_PER_RUN", "40") or "40")),
+            markets_max_calls_per_day=max(1, int(os.environ.get("MARKETS_MAX_CALLS_PER_DAY", "300") or "300")),
             allow_unsafe_bind=os.environ.get("CORTEX_ALLOW_UNSAFE_BIND", "").strip() in ("1", "true", "yes"),
             allow_lan=os.environ.get("CORTEX_ALLOW_LAN", "").strip() in ("1", "true", "yes"),
         )

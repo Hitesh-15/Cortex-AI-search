@@ -1,0 +1,58 @@
+{
+  "version": "1.0.0",
+  "benchmark": "SPY",
+  "tickers": [
+    {
+      "symbol": "MU",
+      "cik": "0000723125",
+      "peers": ["WDC", "STX", "NVDA"],
+      "earnings_date": "",
+      "notes": "Memory & AI HBM cycle watch"
+    },
+    {
+      "symbol": "GOOGL",
+      "cik": "0001652044",
+      "peers": ["MSFT", "META", "AMZN"],
+      "earnings_date": "",
+      "notes": "Search, Cloud & TPU moat watch"
+    },
+    {
+      "symbol": "BRK-B",
+      "cik": "0001067983",
+      "peers": ["JPM", "CB", "PGR"],
+      "earnings_date": "",
+      "notes": "Insurance, cash allocation & Buffett benchmark"
+    },
+    {
+      "symbol": "MSFT",
+      "cik": "0000789019",
+      "peers": ["GOOGL", "AMZN", "ORCL"],
+      "earnings_date": "",
+      "notes": "Enterprise cloud & cash flow durability"
+    },
+    {
+      "symbol": "AAPL",
+      "cik": "0000320193",
+      "peers": ["MSFT", "GOOGL", "QCOM"],
+      "earnings_date": "",
+      "notes": "Services gross margin & capital return"
+    }
+  ],
+  "tracked_13f_managers": [
+    {"name": "Berkshire Hathaway", "cik": "0001067983"},
+    {"name": "Baupost Group", "cik": "0001061768"}
+  ],
+  "thresholds": {
+    "drawdown_pct": 12.0,
+    "rsi_oversold": 32.0,
+    "min_roe_pct": 12.0,
+    "daily_move_pct": 4.0,
+    "volume_spike_ratio": 1.8,
+    "earnings_window_days": 5,
+    "insider_min_usd": 250000.0,
+    "vix_stress_level": 25.0,
+    "yield_10y_weekly_jump_bps": 25.0,
+    "cooldown_days": 7,
+    "max_alerts_per_day": 5
+  }
+}
