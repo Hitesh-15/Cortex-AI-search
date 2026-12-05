@@ -490,6 +490,7 @@
                         <button type="button" style="${btnStyle(act === 'monitoring' && s.useful_flag === true, '#38bdf8')}" onclick="window.CortexStage2UI && CortexStage2UI.submitSignalFeedback('${escapeHtml(eid)}', 'monitoring', true)">Useful</button>
                         <button type="button" style="${btnStyle(act === 'acted', '#34d399')}" onclick="window.CortexStage2UI && CortexStage2UI.submitSignalFeedback('${escapeHtml(eid)}', 'acted', true)">Acted</button>
                         <button type="button" style="${btnStyle(act === 'rejected_noise', '#f87171')}" onclick="window.CortexStage2UI && CortexStage2UI.submitSignalFeedback('${escapeHtml(eid)}', 'rejected_noise', false)">Noise</button>
+                        <button type="button" class="btn-secondary" style="padding:3px 8px;font-size:0.74rem;margin-left:auto;color:#38bdf8;" onclick="window.CortexStage2UI && CortexStage2UI.openMarketChart('${escapeHtml(sym)}', '1y')">Chart</button>
                     </div>
                 </div>`
             );
@@ -554,7 +555,10 @@
                                     <span style="color:#cbd5e1;margin-left:8px;">${peers}${earn}</span>
                                     ${note}
                                 </div>
-                                <button type="button" class="btn-secondary" style="padding:3px 8px;font-size:0.76rem;color:#f87171;" onclick="window.CortexStage2UI.removeWatchlistTicker('${escapeHtml(sym)}')">Remove</button>
+                                <div style="display:flex;gap:6px;align-items:center;">
+                                    <button type="button" class="btn-secondary" style="padding:3px 8px;font-size:0.76rem;color:#38bdf8;" onclick="window.CortexStage2UI.openMarketChart('${escapeHtml(sym)}', '1y')">Chart</button>
+                                    <button type="button" class="btn-secondary" style="padding:3px 8px;font-size:0.76rem;color:#f87171;" onclick="window.CortexStage2UI.removeWatchlistTicker('${escapeHtml(sym)}')">Remove</button>
+                                </div>
                             </div>`
                         );
                     }).join('');
@@ -619,6 +623,221 @@
         await refreshWatchlistPanel();
     }
 
+    let activeChartSymbol = '';
+    let activeChartInstance = null;
+    let lwChartsPromise = null;
+
+    function ensureLightweightCharts() {
+        if (window.LightweightCharts && typeof window.LightweightCharts.createChart === 'function') {
+            return Promise.resolve(true);
+        }
+        if (lwChartsPromise) return lwChartsPromise;
+        lwChartsPromise = new Promise((resolve) => {
+            const script = document.createElement('script');
+            script.src = 'https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js';
+            script.async = true;
+            const timer = setTimeout(() => resolve(false), 6000);
+            script.onload = () => {
+                clearTimeout(timer);
+                resolve(Boolean(window.LightweightCharts && typeof window.LightweightCharts.createChart === 'function'));
+            };
+            script.onerror = () => {
+                clearTimeout(timer);
+                resolve(false);
+            };
+            document.head.appendChild(script);
+        });
+        return lwChartsPromise;
+    }
+
+    function renderFallbackCanvasChart(container, data) {
+        const bars = Array.isArray(data.bars) ? data.bars : [];
+        if (!bars.length) {
+            container.innerHTML = '<div style="padding:24px;text-align:center;color:#94a3b8;font-size:0.82rem;">No price history returned for this symbol.</div>';
+            return;
+        }
+        container.innerHTML = '';
+        const canvas = document.createElement('canvas');
+        const w = Math.max(320, container.clientWidth || 640);
+        const h = 250;
+        canvas.width = w;
+        canvas.height = h;
+        canvas.style.width = '100%';
+        canvas.style.height = `${h}px`;
+        container.appendChild(canvas);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+
+        const closes = bars.map((b) => Number(b.close)).filter((v) => Number.isFinite(v));
+        const ov = data.overlays || {};
+        const vals = closes.concat(
+            (ov.bb_upper || []).map((p) => Number(p.value)),
+            (ov.bb_lower || []).map((p) => Number(p.value))
+        ).filter((v) => Number.isFinite(v));
+        const minV = Math.min(...vals);
+        const maxV = Math.max(...vals);
+        const span = Math.max(0.01, maxV - minV);
+        const padL = 52;
+        const padR = 14;
+        const padT = 14;
+        const padB = 22;
+        const plotW = Math.max(10, w - padL - padR);
+        const plotH = Math.max(10, h - padT - padB);
+        const idxByDate = {};
+        bars.forEach((b, i) => { idxByDate[String(b.date || '').slice(0, 10)] = i; });
+        const xAt = (i) => padL + (bars.length <= 1 ? 0 : (i / (bars.length - 1)) * plotW);
+        const yAt = (v) => padT + (1 - (v - minV) / span) * plotH;
+
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = 'rgba(148,163,184,0.18)';
+        ctx.lineWidth = 1;
+        for (let g = 0; g <= 3; g++) {
+            const yy = padT + (g / 3) * plotH;
+            ctx.beginPath();
+            ctx.moveTo(padL, yy);
+            ctx.lineTo(w - padR, yy);
+            ctx.stroke();
+            const labelV = maxV - (g / 3) * span;
+            ctx.fillStyle = '#94a3b8';
+            ctx.font = '11px sans-serif';
+            ctx.fillText(`$${labelV.toFixed(0)}`, 4, yy + 4);
+        }
+
+        function drawSeries(pts, color, dash = []) {
+            if (!Array.isArray(pts) || pts.length < 2) return;
+            ctx.save();
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 1.4;
+            ctx.setLineDash(dash);
+            ctx.beginPath();
+            let started = false;
+            pts.forEach((pt) => {
+                const i = idxByDate[String(pt.time || '').slice(0, 10)];
+                if (i === undefined || !Number.isFinite(Number(pt.value))) return;
+                const x = xAt(i);
+                const y = yAt(Number(pt.value));
+                if (!started) { ctx.moveTo(x, y); started = true; } else { ctx.lineTo(x, y); }
+            });
+            ctx.stroke();
+            ctx.restore();
+        }
+
+        drawSeries(ov.bb_upper, 'rgba(148,163,184,0.45)', [3, 3]);
+        drawSeries(ov.bb_lower, 'rgba(148,163,184,0.45)', [3, 3]);
+        drawSeries(ov.sma200, '#fbbf24');
+        drawSeries(ov.sma50, '#38bdf8');
+        drawSeries(bars.map((b) => ({ time: b.date, value: b.close })), '#e2e8f0');
+
+        (data.markers || []).forEach((m) => {
+            const i = idxByDate[String(m.time || '').slice(0, 10)];
+            if (i === undefined) return;
+            const px = Number(m.price_at_event || bars[i].close);
+            ctx.beginPath();
+            ctx.arc(xAt(i), yAt(px), 4.5, 0, Math.PI * 2);
+            ctx.fillStyle = m.ollama_verdict === 'veto' ? '#f87171' : '#34d399';
+            ctx.fill();
+        });
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '10px sans-serif';
+        ctx.fillText(String(bars[0].date || '').slice(0, 10), padL, h - 5);
+        ctx.fillText(String(bars[bars.length - 1].date || '').slice(0, 10), Math.max(padL + 60, w - padR - 64), h - 5);
+    }
+
+    async function openMarketChart(symbol, rangeStr = '1y') {
+        const sym = (symbol || activeChartSymbol || '').trim().toUpperCase();
+        if (!sym) return;
+        activeChartSymbol = sym;
+        const box = document.getElementById('stage2MarketsChartBox');
+        const titleEl = document.getElementById('stage2MarketsChartTitle');
+        const statusEl = document.getElementById('stage2MarketsChartStatus');
+        const canvasEl = document.getElementById('stage2MarketsChartCanvas');
+        if (box) box.style.display = 'block';
+        if (titleEl) titleEl.textContent = `${sym} (${rangeStr.toUpperCase()})`;
+        if (statusEl) statusEl.textContent = 'Loading EoD bars & overlays ($0.00)...';
+        document.querySelectorAll('.stage2-chart-range').forEach((b) => {
+            b.style.borderColor = (b.getAttribute('data-range') === rangeStr) ? '#38bdf8' : '';
+        });
+
+        const [chartRes, hasLw] = await Promise.all([
+            callApi(`/api/markets/chart?symbol=${encodeURIComponent(sym)}&range=${encodeURIComponent(rangeStr)}`),
+            ensureLightweightCharts()
+        ]);
+        if (!chartRes.ok || !canvasEl) {
+            if (statusEl) statusEl.innerHTML = `<span style="color:#f87171;">${escapeHtml((chartRes.data && chartRes.data.error) || 'Failed to load chart.')}</span>`;
+            return;
+        }
+        const payload = chartRes.data;
+        const meta = payload.price_meta || {};
+        if (statusEl) {
+            const px = meta.latest_close !== null && meta.latest_close !== undefined ? `$${Number(meta.latest_close).toFixed(2)}` : 'N/A';
+            statusEl.textContent = `Latest: ${px} (${meta.price_source || 'EoD'}, as of ${meta.price_timestamp || 'N/A'}, bars: ${Number(meta.bar_count || 0)})`;
+        }
+        if (activeChartInstance && typeof activeChartInstance.remove === 'function') {
+            try { activeChartInstance.remove(); } catch (_) {}
+            activeChartInstance = null;
+        }
+        const bars = Array.isArray(payload.bars) ? payload.bars : [];
+        if (!hasLw || !bars.length || !window.LightweightCharts) {
+            renderFallbackCanvasChart(canvasEl, payload);
+            return;
+        }
+        canvasEl.innerHTML = '';
+        const chart = window.LightweightCharts.createChart(canvasEl, {
+            width: Math.max(300, canvasEl.clientWidth || 640),
+            height: 256,
+            layout: { background: { color: '#0f172a' }, textColor: '#cbd5e1' },
+            grid: { vertLines: { color: 'rgba(148,163,184,0.12)' }, horzLines: { color: 'rgba(148,163,184,0.12)' } },
+            timeScale: { borderColor: 'rgba(148,163,184,0.2)' },
+            rightPriceScale: { borderColor: 'rgba(148,163,184,0.2)' }
+        });
+        activeChartInstance = chart;
+        const candles = chart.addCandlestickSeries({
+            upColor: '#34d399',
+            downColor: '#f87171',
+            borderVisible: false,
+            wickUpColor: '#34d399',
+            wickDownColor: '#f87171'
+        });
+        candles.setData(bars.map((b) => ({
+            time: String(b.date || '').slice(0, 10),
+            open: Number(b.open),
+            high: Number(b.high),
+            low: Number(b.low),
+            close: Number(b.close)
+        })));
+        const ov = payload.overlays || {};
+        if (Array.isArray(ov.sma50) && ov.sma50.length) {
+            chart.addLineSeries({ color: '#38bdf8', lineWidth: 1.5, priceLineVisible: false }).setData(ov.sma50);
+        }
+        if (Array.isArray(ov.sma200) && ov.sma200.length) {
+            chart.addLineSeries({ color: '#fbbf24', lineWidth: 1.5, priceLineVisible: false }).setData(ov.sma200);
+        }
+        if (Array.isArray(ov.bb_upper) && ov.bb_upper.length) {
+            chart.addLineSeries({ color: 'rgba(148,163,184,0.5)', lineWidth: 1, lineStyle: 2, priceLineVisible: false }).setData(ov.bb_upper);
+            chart.addLineSeries({ color: 'rgba(148,163,184,0.5)', lineWidth: 1, lineStyle: 2, priceLineVisible: false }).setData(ov.bb_lower || []);
+        }
+        if (Array.isArray(payload.markers) && payload.markers.length && typeof candles.setMarkers === 'function') {
+            candles.setMarkers(payload.markers.map((m) => ({
+                time: String(m.time || '').slice(0, 10),
+                position: m.ollama_verdict === 'veto' ? 'aboveBar' : 'belowBar',
+                color: m.ollama_verdict === 'veto' ? '#f87171' : '#34d399',
+                shape: 'circle',
+                text: String(m.rule_name || 'sig').slice(0, 12)
+            })));
+        }
+        chart.timeScale().fitContent();
+    }
+
+    function closeMarketChart() {
+        const box = document.getElementById('stage2MarketsChartBox');
+        if (box) box.style.display = 'none';
+        if (activeChartInstance && typeof activeChartInstance.remove === 'function') {
+            try { activeChartInstance.remove(); } catch (_) {}
+            activeChartInstance = null;
+        }
+    }
+
     window.CortexStage2UI = {
         switchTab,
         refreshVaultStatus,
@@ -634,6 +853,8 @@
         removeWatchlistTicker,
         runMarketsScanNow,
         submitSignalFeedback,
+        openMarketChart,
+        closeMarketChart,
         refreshScorecardPanel,
         recordScorecardCall,
         open: openPrivateStage2Modal,

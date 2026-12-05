@@ -323,6 +323,47 @@ def compute_relative_strength(
     }
 
 
+def compute_chart_overlays(bars: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    """Compute strictly anti-look-ahead SMA-50, SMA-200, and Bollinger-20 chart series."""
+    sma50: list[dict[str, Any]] = []
+    sma200: list[dict[str, Any]] = []
+    bb_upper: list[dict[str, Any]] = []
+    bb_middle: list[dict[str, Any]] = []
+    bb_lower: list[dict[str, Any]] = []
+
+    closes_so_far: list[float] = []
+    for b in bars or []:
+        if not isinstance(b, dict):
+            continue
+        t_str = str(b.get("date") or "").strip()[:10]
+        c = _to_finite_float(b.get("close"))
+        if not t_str or c is None or c <= 0.0:
+            continue
+        closes_so_far.append(c)
+
+        bb = compute_bollinger_bands(closes_so_far, period=20, num_std=2.0)
+        if bb is not None:
+            bb_upper.append({"time": t_str, "value": bb["upper"]})
+            bb_middle.append({"time": t_str, "value": bb["middle"]})
+            bb_lower.append({"time": t_str, "value": bb["lower"]})
+
+        s50 = compute_sma(closes_so_far, 50)
+        if s50 is not None:
+            sma50.append({"time": t_str, "value": s50})
+
+        s200 = compute_sma(closes_so_far, 200)
+        if s200 is not None:
+            sma200.append({"time": t_str, "value": s200})
+
+    return {
+        "sma50": sma50,
+        "sma200": sma200,
+        "bb_upper": bb_upper,
+        "bb_middle": bb_middle,
+        "bb_lower": bb_lower,
+    }
+
+
 def compute_snapshot_metrics(bars: list[dict[str, Any]]) -> dict[str, Any]:
     closes = [float(b["close"]) for b in bars if b.get("close") is not None]
     volumes = [float(b.get("volume") or 0.0) for b in bars]

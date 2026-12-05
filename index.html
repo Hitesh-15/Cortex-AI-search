@@ -1594,6 +1594,23 @@
                     </div>
                     <div style="font-size: 0.8rem; font-weight: 600; color: #94a3b8; margin-bottom: 6px;">ACTIVE WATCHLIST &amp; COMPETITOR PEERS</div>
                     <div id="stage2WatchlistItems" style="margin-bottom: 14px;"></div>
+                    <div id="stage2MarketsChartBox" style="display: none; margin-bottom: 14px; padding: 10px 12px; border-radius: 8px; background: rgba(15,23,42,0.9); border: 1px solid rgba(56,189,248,0.3);">
+                        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;">
+                            <div id="stage2MarketsChartTitle" style="font-size: 0.84rem; font-weight: 600; color: #38bdf8;">Market Chart</div>
+                            <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
+                                <button type="button" class="btn-secondary stage2-chart-range" data-range="3mo" style="padding: 2px 8px; font-size: 0.74rem;" onclick="window.CortexStage2UI && CortexStage2UI.openMarketChart(null, '3mo')">3M</button>
+                                <button type="button" class="btn-secondary stage2-chart-range" data-range="6mo" style="padding: 2px 8px; font-size: 0.74rem;" onclick="window.CortexStage2UI && CortexStage2UI.openMarketChart(null, '6mo')">6M</button>
+                                <button type="button" class="btn-secondary stage2-chart-range" data-range="1y" style="padding: 2px 8px; font-size: 0.74rem;" onclick="window.CortexStage2UI && CortexStage2UI.openMarketChart(null, '1y')">1Y</button>
+                                <button type="button" class="btn-secondary" style="padding: 2px 8px; font-size: 0.74rem; color: #f87171;" onclick="window.CortexStage2UI && CortexStage2UI.closeMarketChart()">Close</button>
+                            </div>
+                        </div>
+                        <div id="stage2MarketsChartStatus" style="font-size: 0.76rem; color: #94a3b8; margin-bottom: 6px;"></div>
+                        <div id="stage2MarketsChartCanvas" style="width: 100%; height: 260px; position: relative;"></div>
+                        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; font-size: 0.72rem; color: #94a3b8;">
+                            <span><span style="color:#38bdf8;">&#9644; SMA-50</span> &bull; <span style="color:#fbbf24;">&#9644; SMA-200</span> &bull; <span style="color:#94a3b8;">&#9644; Bollinger 20</span> &bull; <span style="color:#34d399;">&#9679; Signals</span></span>
+                            <a href="https://www.tradingview.com/" target="_blank" rel="noopener" style="color: #64748b; text-decoration: none;">Charting via TradingView Lightweight Charts&#8482; (Apache-2.0)</a>
+                        </div>
+                    </div>
                     <div style="font-size: 0.8rem; font-weight: 600; color: #94a3b8; margin-bottom: 6px;">SIGNAL ATTRIBUTION LEDGER &amp; SELF-REVIEW</div>
                     <div id="stage2MarketsAttributionBar" style="margin-bottom: 8px; padding: 8px 10px; border-radius: 6px; background: rgba(15,23,42,0.75); border: 1px solid rgba(255,255,255,0.08); font-size: 0.8rem; color: #cbd5e1;">Loading attribution metrics...</div>
                     <div id="stage2MarketsSignalsList"></div>
