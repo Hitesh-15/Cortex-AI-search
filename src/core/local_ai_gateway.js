@@ -558,6 +558,17 @@ class CortexLocalAIGatewayEngine {
         const hasBrowserCloudKey = Boolean(options && options.hasBrowserCloudKey);
         const onStatus = (options && typeof options.onStatus === 'function') ? options.onStatus : null;
         const pa = (typeof window !== 'undefined' && window.CortexPrivateAssistant) ? window.CortexPrivateAssistant : null;
+        if (
+            pa &&
+            !pa.backendAvailable &&
+            typeof document !== 'undefined' &&
+            document.querySelector('meta[name="cortex-backend"]') &&
+            typeof pa.detectBackend === 'function'
+        ) {
+            try {
+                await pa.detectBackend();
+            } catch (e) {}
+        }
         const hasBackend = Boolean(pa && pa.backendAvailable && typeof pa.askLocalOllama === 'function');
 
         if (isPersonalScope) {
@@ -654,6 +665,28 @@ class CortexLocalAIGatewayEngine {
                     html: formatted,
                     modelUsed: `OpenRouter • ${orRes.modelUsed || explicitModel || 'auto'} (${badgeTag})`,
                     costUSD: Number(orRes.estimatedCostUsd || 0)
+                };
+            }
+            if (orRes && orRes.authRequired) {
+                return {
+                    active: false,
+                    allowCloud: false,
+                    useExtractive: true,
+                    isOpenRouterNotice: true,
+                    modelUsed: 'Extractive Fallback (Sign in to use .env OpenRouter)',
+                    costUSD: 0,
+                    error: 'Sign in on this origin to use your server .env OpenRouter key (Live Web Search).'
+                };
+            }
+            if (orRes && orRes.error) {
+                return {
+                    active: false,
+                    allowCloud: false,
+                    useExtractive: true,
+                    isOpenRouterNotice: true,
+                    modelUsed: 'Extractive Fallback (OpenRouter Notice)',
+                    costUSD: 0,
+                    error: orRes.error
                 };
             }
         }

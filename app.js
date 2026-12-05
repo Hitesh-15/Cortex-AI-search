@@ -4312,7 +4312,10 @@ async function synthesizeAIResponse(query, sources, focusMode, effortLevel, effo
             : '';
         const neuralResponse = await callEmbeddedFreeNeuralEngine(query, sources, activeModel);
         const extractive = (neuralResponse && neuralResponse.html) ? neuralResponse.html : generateLocalSynthesizedAnswer(query, sources, appState.activeFocusMode, effortLevel, activeModel);
-        contentHTML = `<div class="api-key-error-card" style="background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.35); padding: 12px 14px; border-radius: 8px; margin-bottom: 12px;"><h4 style="color: #fbbf24; margin: 0 0 6px 0; font-size: 0.9rem;"><i class="fa-solid fa-microchip"></i> Private local AI did not answer</h4><p style="color: #cbd5e1; font-size: 0.82rem; margin: 0;">${escapeHTML(reason)} The cloud gateway was not called because fallback is off.${needsSignInBtn}</p></div>${extractive}`;
+        const noticeBanner = localRoute.isOpenRouterNotice
+            ? `<div class="api-key-error-card" style="background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.35); padding: 12px 14px; border-radius: 8px; margin-bottom: 12px;"><h4 style="color: #38bdf8; margin: 0 0 6px 0; font-size: 0.9rem;"><i class="fa-solid fa-key"></i> OpenRouter Server Key Ready</h4><p style="color: #cbd5e1; font-size: 0.82rem; margin: 0;">${escapeHTML(reason)}${needsSignInBtn}</p></div>`
+            : `<div class="api-key-error-card" style="background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.35); padding: 12px 14px; border-radius: 8px; margin-bottom: 12px;"><h4 style="color: #fbbf24; margin: 0 0 6px 0; font-size: 0.9rem;"><i class="fa-solid fa-microchip"></i> Private local AI did not answer</h4><p style="color: #cbd5e1; font-size: 0.82rem; margin: 0;">${escapeHTML(reason)} The cloud gateway was not called because fallback is off.${needsSignInBtn}</p></div>`;
+        contentHTML = `${noticeBanner}${extractive}`;
         activeModelDisplay = localRoute.modelUsed || "Cortex Neural Extractive Engine (local server unreachable)";
         spendMetrics.costUSD = 0;
         spendMetrics.costFormatted = "$0.00000";
