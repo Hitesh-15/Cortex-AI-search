@@ -158,9 +158,11 @@
 
     async function refreshAdvisorPanel() {
         const holdEl = document.getElementById('stage2HoldingsList');
+        const newsEl = document.getElementById('stage2MarketNewsList');
         const sugEl = document.getElementById('stage2AdvisorSuggestions');
-        const [hRes, sRes] = await Promise.all([
+        const [hRes, nRes, sRes] = await Promise.all([
             callApi('/api/holdings'),
+            callApi('/api/advisor/news'),
             callApi('/api/advisor/suggestions')
         ]);
         if (holdEl) {
@@ -185,6 +187,30 @@
                 }
             }
         }
+        if (newsEl) {
+            if (!nRes.ok) {
+                newsEl.innerHTML = `<div style="color:#94a3b8;font-size:0.84rem;">${escapeHtml(nRes.data.error || 'Market news unavailable.')}</div>`;
+            } else {
+                const cards = Array.isArray(nRes.data.cards) ? nRes.data.cards : [];
+                if (!cards.length) {
+                    newsEl.innerHTML = '<div style="color:#94a3b8;font-size:0.84rem;">No public market headlines cached yet. Click Fetch Market News.</div>';
+                } else {
+                    newsEl.innerHTML = cards.slice(0, 6).map((c) => {
+                        const url = safeUrl(c.source_url);
+                        const titleHtml = url
+                            ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener" style="color:#e2e8f0;text-decoration:none;">${escapeHtml(c.title)}</a>`
+                            : `<span>${escapeHtml(c.title)}</span>`;
+                        return (
+                            `<div style="padding:7px 10px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);border-radius:6px;margin-bottom:5px;font-size:0.81rem;">
+                                <span style="display:inline-block;padding:1px 6px;border-radius:4px;background:rgba(56,189,248,0.14);color:#38bdf8;font-size:0.72rem;margin-right:6px;">${escapeHtml(c.topic || 'markets')}</span>
+                                ${titleHtml}
+                                <span style="color:#94a3b8;font-size:0.74rem;margin-left:6px;">(${escapeHtml(c.source_name || 'Public RSS')})</span>
+                            </div>`
+                        );
+                    }).join('');
+                }
+            }
+        }
         if (sugEl) {
             if (!sRes.ok) {
                 sugEl.innerHTML = `<div style="color:#94a3b8;font-size:0.84rem;">${escapeHtml(sRes.data.error || 'Advisor suggestions unavailable.')}</div>`;
@@ -193,15 +219,33 @@
                 if (!sugs.length) {
                     sugEl.innerHTML = '<div style="color:#94a3b8;font-size:0.84rem;">No advisor ideas generated yet. Add a holding, fetch news, and run the Buffett Way Advisor.</div>';
                 } else {
-                    sugEl.innerHTML = sugs.slice(0, 8).map((s) => (
-                        `<div style="padding:10px;background:rgba(56,189,248,0.06);border:1px solid rgba(56,189,248,0.22);border-radius:8px;margin-bottom:8px;font-size:0.83rem;">
-                            <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
-                                <strong style="color:#38bdf8;">${escapeHtml(s.asset)}</strong>
-                                <span style="color:#94a3b8;font-size:0.76rem;">${escapeHtml(String(s.created_at || '').slice(0, 16).replace('T', ' '))}</span>
-                            </div>
-                            <div style="color:#e2e8f0;line-height:1.45;">${escapeHtml(s.summary || '')}</div>
-                        </div>`
-                    )).join('');
+                    sugEl.innerHTML = sugs.slice(0, 8).map((s) => {
+                        const cl = (s.checklist && typeof s.checklist === 'object') ? s.checklist : {};
+                        const bw = (cl.buffett_way_score_and_8_tests && typeof cl.buffett_way_score_and_8_tests === 'object') ? cl.buffett_way_score_and_8_tests : {};
+                        const bwScore = bw.score ? `<span style="padding:2px 7px;border-radius:999px;background:rgba(16,185,129,0.15);color:#34d399;font-size:0.75rem;margin-left:8px;">Buffett Score: ${escapeHtml(bw.score)}</span>` : '';
+                        const tests = Array.isArray(bw.tests) ? bw.tests : [];
+                        const testsHtml = tests.map((t) => (
+                            `<li style="margin-bottom:3px;"><strong>${escapeHtml(t.name || '')}:</strong> ${escapeHtml(t.assessment || '')}</li>`
+                        )).join('');
+                        const linksHtml = (Array.isArray(s.source_urls) ? s.source_urls : []).map((u) => safeUrl(u)).filter(Boolean).map((u, idx) => (
+                            `<a href="${escapeHtml(u)}" target="_blank" rel="noopener" style="color:#38bdf8;margin-right:8px;font-size:0.76rem;">[Source ${idx + 1}]</a>`
+                        )).join('');
+                        const bearHtml = cl.bear_case ? `<div style="margin-top:6px;color:#fbbf24;font-size:0.79rem;"><strong>Bear Case:</strong> ${escapeHtml(cl.bear_case)}</div>` : '';
+                        const detailsHtml = (testsHtml || linksHtml)
+                            ? `<details style="margin-top:6px;font-size:0.79rem;color:#cbd5e1;"><summary style="cursor:pointer;color:#38bdf8;">Buffett Way 8 Tests &amp; Evidence</summary>${testsHtml ? `<ul style="margin:6px 0 4px 16px;padding:0;">${testsHtml}</ul>` : ''}${linksHtml ? `<div style="margin-top:4px;">${linksHtml}</div>` : ''}</details>`
+                            : '';
+                        return (
+                            `<div style="padding:10px;background:rgba(56,189,248,0.06);border:1px solid rgba(56,189,248,0.22);border-radius:8px;margin-bottom:8px;font-size:0.83rem;">
+                                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+                                    <div><strong style="color:#38bdf8;">${escapeHtml(s.asset)}</strong>${bwScore}</div>
+                                    <span style="color:#94a3b8;font-size:0.76rem;">${escapeHtml(String(s.created_at || '').slice(0, 16).replace('T', ' '))}</span>
+                                </div>
+                                <div style="color:#e2e8f0;line-height:1.45;">${escapeHtml(s.summary || '')}</div>
+                                ${bearHtml}
+                                ${detailsHtml}
+                            </div>`
+                        );
+                    }).join('');
                 }
             }
         }
@@ -255,9 +299,14 @@
         if (statusEl) {
             statusEl.innerHTML = `<span style="color:#34d399;">Fetched ${Number(data.fetched_count || 0)} public market headlines cleanly.</span>`;
         }
+        await refreshAdvisorPanel();
     }
 
     async function runAdvisor() {
+        const pendingSym = ((document.getElementById('stage2HoldingSymbol') || {}).value || '').trim();
+        if (pendingSym) {
+            await addHolding();
+        }
         const statusEl = document.getElementById('stage2AdvisorStatus');
         if (statusEl) statusEl.innerHTML = '<span style="color:#38bdf8;"><i class="fa-solid fa-spinner fa-spin"></i> Running 8-test Buffett Way checklist locally on Ollama...</span>';
         const { ok, data } = await callApi('/api/advisor/run', { method: 'POST', body: '{}' });

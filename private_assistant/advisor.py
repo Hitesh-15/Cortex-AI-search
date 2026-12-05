@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import sqlite3
@@ -32,6 +33,15 @@ WATCH_TOPICS = (
     "real_estate",
     "tax_estate_trust",
 )
+
+TOPIC_PROXY_SYMBOLS: dict[str, str] = {
+    "markets": "SPY,QQQ,DIA",
+    "insider_flows": "XLF,IWM",
+    "macro": "TLT,GLD",
+    "geopolitics": "USO,ITA",
+    "real_estate": "VNQ,XLRE",
+    "tax_estate_trust": "MUB,VTI",
+}
 
 VALID_ASSET_TYPES = (
     "stocks",
@@ -216,8 +226,9 @@ def fetch_public_news_cards(
     errors: list[str] = []
 
     for topic in selected_topics:
+        proxy_syms = TOPIC_PROXY_SYMBOLS.get(topic, "SPY")
         feed_url = OutboundGuard.validate_url(
-            f"https://feeds.finance.yahoo.com/rss/2.0/headline?s={quote_plus(topic)}&region=US&lang=en-US",
+            f"https://feeds.finance.yahoo.com/rss/2.0/headline?s={quote_plus(proxy_syms)}&region=US&lang=en-US",
             purpose=f"public_news_{topic}",
             data_scope="public",
             method="GET",
@@ -235,8 +246,10 @@ def fetch_public_news_cards(
                 desc = (item.findtext("description") or title).strip()
                 pub = (item.findtext("pubDate") or utc_now_iso()).strip()
                 if title and link:
+                    card_id = f"news_{hashlib.sha256((topic + '|' + link).encode('utf-8')).hexdigest()[:14]}"
                     cards_to_store.append(
                         {
+                            "id": card_id,
                             "topic": topic,
                             "title": title,
                             "summary": desc[:400],
@@ -297,6 +310,9 @@ def generate_research_ideas(
             "Add holdings via POST /api/holdings before running the private advisor.",
         )
     cards = list_news_cards(conn, limit=40)
+    if not cards:
+        fetch_public_news_cards(conn)
+        cards = list_news_cards(conn, limit=40)
     if not cards:
         return format_error(
             "NO_NEWS_CARDS",
