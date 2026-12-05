@@ -456,9 +456,38 @@
             const userEmailEl = document.getElementById('firebaseUserEmail');
             const syncMetaEl = document.getElementById('firebaseSyncMeta');
             const badgeEl = document.getElementById('firebaseProjectBadge');
+            const summaryEl = document.getElementById('firebaseConfigSummary');
+            const helperEl = document.getElementById('firebaseConfigHelperText');
+            const cfgInput = document.getElementById('firebaseConfigInput');
 
             if (badgeEl) {
                 badgeEl.textContent = cfg ? `Project: ${cfg.projectId} • Local SQLite` : 'Not configured yet';
+            }
+
+            if (cfg && cfg.projectId) {
+                if (summaryEl) {
+                    summaryEl.textContent = `✓ Firebase Config Saved (${cfg.projectId}) — Click to Replace or Pair Phone`;
+                    summaryEl.style.color = '#34d399';
+                }
+                if (helperEl) {
+                    helperEl.textContent = `✓ Connected to Firebase project "${cfg.projectId}" (saved in this browser and your local server — no need to paste again unless replacing it).`;
+                    helperEl.style.color = '#34d399';
+                }
+                if (cfgInput) {
+                    cfgInput.placeholder = `Already connected to "${cfg.projectId}" — leave blank unless replacing with a new Firebase Web Config JSON`;
+                }
+            } else {
+                if (summaryEl) {
+                    summaryEl.textContent = 'Configure Firebase Project (Paste Web Config)';
+                    summaryEl.style.color = '#38bdf8';
+                }
+                if (helperEl) {
+                    helperEl.textContent = 'Empty until you paste a config. It is stored locally. Nothing here is a server or admin credential.';
+                    helperEl.style.color = '#94a3b8';
+                }
+                if (cfgInput) {
+                    cfgInput.placeholder = '{"apiKey":"AIza...","authDomain":"your-app.firebaseapp.com","projectId":"your-app","appId":"1:..."}';
+                }
             }
 
             if (this.isSignedIn()) {
