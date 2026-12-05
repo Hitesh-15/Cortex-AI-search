@@ -3,8 +3,8 @@
 | Checkpoint | Scope | Status | Commit | Tests Verified |
 | :--- | :--- | :--- | :--- | :--- |
 | **Checkpoint 1** | Blueprint doc, `markets_watchlist.json`, `.env.example`, `AppConfig`, `OutboundGuard`, SQLite attribution schema | DONE | `0188d08` | `4/4` `test_markets_01_foundation` + `55/55` `test_req*` + `check_js` |
-| **Checkpoint 2** | Spend-safe `MarketsHttpClient` + US Eastern NYSE calendar | DONE | (pending hash) | `3/3` `test_markets_02_http_and_calendar` + `55/55` `test_req*` + `check_js` |
-| **Checkpoint 3** | Stooq/Yahoo `PriceProvider`, pure-Python indicators & 7 trigger rules | NOT STARTED | — | — |
+| **Checkpoint 2** | Spend-safe `MarketsHttpClient` + US Eastern NYSE calendar | DONE | `4d18fa8` | `3/3` `test_markets_02_http_and_calendar` + `55/55` `test_req*` + `check_js` |
+| **Checkpoint 3** | Stooq/Yahoo `PriceProvider`, pure-Python indicators & 7 trigger rules | DONE | (pending hash) | `3/3` `test_markets_03_prices_and_indicators` + `55/55` `test_req*` + `check_js` |
 | **Checkpoint 4** | Official SEC EDGAR (XBRL/Form 4/13F) & FRED macro fetchers | NOT STARTED | — | — |
 | **Checkpoint 5** | Decision Attribution Ledger, Ollama Decision Memo, alert hygiene & Sunday self-review | NOT STARTED | — | — |
 | **Checkpoint 6** | Historical backtester, isolated `MarketsWorker`, heartbeat catch-up, `/api/markets/*` routes, Task Scheduler scripts & licenses | NOT STARTED | — | — |
