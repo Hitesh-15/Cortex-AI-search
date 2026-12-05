@@ -88,6 +88,9 @@ from private_assistant.guardrails import OutboundGuard, PerUserRateLimiter, form
 from private_assistant.health import collect_health, render_health_html
 from private_assistant.items import build_item_url, create_item, get_item, render_item_page
 from private_assistant.llm_queue import OllamaRequestQueue
+from private_assistant.markets.attribution import evaluate_attribution_outcomes, record_human_feedback
+from private_assistant.markets.backtest import backtest_rule
+from private_assistant.markets.worker import MarketsWorker, check_missed_run_and_alert, get_latest_digest, get_latest_heartbeat
 from private_assistant.network import is_client_ip_allowed, is_tailscale_ip, validate_bind_host
 from private_assistant.ollama_client import OllamaClient, classify_data_scope
 from private_assistant.scorecard import (
@@ -787,6 +790,26 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
         if path == "/api/scorecard":
             self._send_json(200, get_scorecard_dashboard(self.ctx.conn, uid))
             return
+        if path == "/api/markets/status":
+            self._send_json(
+                200,
+                {
+                    "ok": True,
+                    "markets_enabled": bool(self.ctx.config.markets_enabled),
+                    "watchlist_path": str(self.ctx.config.markets_watchlist_path),
+                    "max_alerts_per_day": self.ctx.config.markets_max_alerts_per_day,
+                    "cooldown_days": self.ctx.config.markets_cooldown_days,
+                    "latest_heartbeat": get_latest_heartbeat(self.ctx.conn),
+                },
+            )
+            return
+        if path == "/api/markets/digest":
+            dig = get_latest_digest(self.ctx.conn)
+            self._send_json(200, {"ok": True, "digest": dig})
+            return
+        if path == "/api/markets/attribution":
+            self._send_json(200, evaluate_attribution_outcomes(self.ctx.conn, uid))
+            return
 
         self._send_json(404, format_error("UNKNOWN_ROUTE", f"Unknown API endpoint: {path}", "Check the API route."))
 
@@ -1179,6 +1202,37 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/scorecard/monthly-summary":
             self._send_json(200, send_monthly_scorecard_summary(self.ctx.conn, self.ctx.config, uid))
+            return
+        if path == "/api/markets/run":
+            job = str(body.get("job") or "intraday_scan")
+            worker = MarketsWorker(self.ctx.conn, self.ctx.config, ollama=self.ctx.ollama)
+            res = worker.run_job(job_name=job, user_id=uid, force_non_trading=bool(body.get("force", True)))
+            self._send_json(200 if res.get("ok") else 400, res)
+            return
+        if path == "/api/markets/feedback":
+            try:
+                saved = record_human_feedback(
+                    self.ctx.conn,
+                    event_id=str(body.get("event_id") or ""),
+                    user_id=uid,
+                    human_action=str(body.get("human_action") or ""),
+                    useful_flag=bool(body.get("useful_flag")),
+                    changed_my_mind=bool(body.get("changed_my_mind", False)),
+                    scorecard_id=str(body.get("scorecard_id") or ""),
+                )
+                self._send_json(200, {"ok": True, "feedback": saved})
+            except Exception as exc:
+                self._send_json(400, format_error("MARKETS_FEEDBACK_INVALID", str(exc), "Provide valid event_id and human_action."))
+            return
+        if path == "/api/markets/backtest":
+            sym = str(body.get("symbol") or "").strip().upper()
+            rule = str(body.get("rule_name") or "value_drawdown_watch")
+            horizon = int(body.get("horizon_days") or 30)
+            worker = MarketsWorker(self.ctx.conn, self.ctx.config, ollama=self.ctx.ollama)
+            bars = body.get("bars") if isinstance(body.get("bars"), list) else worker.prices.fetch_history(sym).bars
+            spy_bars = body.get("spy_bars") if isinstance(body.get("spy_bars"), list) else worker.prices.fetch_history("SPY").bars
+            res = backtest_rule(sym, bars, spy_bars, rule_name=rule, horizon_days=horizon)
+            self._send_json(200 if res.get("ok") else 400, res)
             return
 
         if path == "/api/alerts/test":

@@ -6,6 +6,6 @@
 | **Checkpoint 2** | Spend-safe `MarketsHttpClient` + US Eastern NYSE calendar | DONE | `4d18fa8` | `3/3` `test_markets_02_http_and_calendar` + `55/55` `test_req*` + `check_js` |
 | **Checkpoint 3** | Stooq/Yahoo `PriceProvider`, pure-Python indicators & 7 trigger rules | DONE | `8f79249` | `3/3` `test_markets_03_prices_and_indicators` + `55/55` `test_req*` + `check_js` |
 | **Checkpoint 4** | Official SEC EDGAR (XBRL/Form 4/13F) & FRED macro fetchers | DONE | `b596cb2` | `3/3` `test_markets_04_sec_and_fred` + `55/55` `test_req*` + `check_js` |
-| **Checkpoint 5** | Decision Attribution Ledger, Ollama Decision Memo, alert hygiene & Sunday self-review | DONE | (pending hash) | `3/3` `test_markets_05_attribution_and_hygiene` + `55/55` `test_req*` + `check_js` |
-| **Checkpoint 6** | Historical backtester, isolated `MarketsWorker`, heartbeat catch-up, `/api/markets/*` routes, Task Scheduler scripts & licenses | NOT STARTED | — | — |
+| **Checkpoint 5** | Decision Attribution Ledger, Ollama Decision Memo, alert hygiene & Sunday self-review | DONE | `829499b` | `3/3` `test_markets_05_attribution_and_hygiene` + `55/55` `test_req*` + `check_js` |
+| **Checkpoint 6** | Historical backtester, isolated `MarketsWorker`, heartbeat catch-up, `/api/markets/*` routes, Task Scheduler scripts & licenses | DONE | (pending hash) | `3/3` `test_markets_06_worker_backtest_and_api` + full regression |
 | **Phase 3 (UI & Release)** | On-demand Lightweight Charts UI, `docs/ARCHITECTURE.md`, `RELEASE_NOTES.md`, PR merge & `v7.4.0` tag | NOT STARTED (Waiting PR approval) | — | — |
