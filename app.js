@@ -456,6 +456,9 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 
 function initCortexApp() {
+    if (typeof cortexTemporal !== "undefined" && typeof cortexTemporal.tickClock === "function") {
+        cortexTemporal.tickClock();
+    }
     setupNavigationListeners();
     setupSearchForm();
     setupSettingsModal();
@@ -482,7 +485,8 @@ function initCortexApp() {
 async function fetchLiveMarketTickers() {
     cortexTemporal.broadcastToUI();
 
-    if (window.CortexPrivateAssistant && window.CortexPrivateAssistant.backendAvailable) {
+    const hasBackendMeta = Boolean(document.querySelector('meta[name="cortex-backend"]'));
+    if (hasBackendMeta || (window.CortexPrivateAssistant && window.CortexPrivateAssistant.backendAvailable)) {
         try {
             const bController = new AbortController();
             const bTimeout = setTimeout(() => bController.abort(), 6000);

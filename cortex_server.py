@@ -1345,6 +1345,7 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
 class CortexHTTPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
     allow_reuse_address = True
     daemon_threads = True
+    request_queue_size = 64
 
     def __init__(self, server_address: tuple[str, int], ctx: ServerContext):
         self.ctx = ctx

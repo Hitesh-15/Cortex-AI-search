@@ -4,7 +4,7 @@
  * - Cache-first for static brand icons and manifest
  * - Strict bypass for all live search, market telemetry, and Firebase API requests
  */
-const CACHE_NAME = 'cortex-pwa-v7.3.5';
+const CACHE_NAME = 'cortex-pwa-v7.3.6';
 const APP_SHELL = [
     './',
     './index.html',
@@ -45,8 +45,13 @@ self.addEventListener('fetch', (event) => {
         return;
     }
 
-    // Never cache live backend API routes or health endpoints
-    if (url.pathname.startsWith('/api/') || url.pathname === '/health') {
+    // Never cache live backend API routes, health diagnostics, or private auth-gated HTML routes
+    if (
+        url.pathname.startsWith('/api/') ||
+        url.pathname === '/health' ||
+        url.pathname.startsWith('/items/') ||
+        url.pathname === '/scorecard'
+    ) {
         return;
     }
 
@@ -77,6 +82,13 @@ self.addEventListener('fetch', (event) => {
                 }
                 return res;
             })
-            .catch(() => caches.match(req).then((cached) => cached || caches.match('./index.html')))
+            .catch(async () => {
+                const cached = await caches.match(req);
+                if (cached) return cached;
+                if (req.mode === 'navigate' || (req.headers.get('accept') || '').includes('text/html')) {
+                    return caches.match('./index.html');
+                }
+                return new Response('', { status: 503, statusText: 'Service Unavailable' });
+            })
     );
 });
