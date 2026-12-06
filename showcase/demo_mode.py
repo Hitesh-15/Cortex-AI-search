@@ -84,8 +84,10 @@ def assert_strict_demo_isolation(
     host_check = str(hostname or config.get("public_hostname") or "").strip().lower()
     if not host_check:
         raise ShowcaseIsolationError("Showcase requires explicit public_hostname (e.g. lab.ambulkar.com).")
-    if "ai.ambulkar.com" in host_check or ".ts.net" in host_check or host_check.startswith("100."):
-        raise ShowcaseIsolationError(f"Showcase refused private host `{host_check}`.")
+    if ".ts.net" in host_check or host_check.startswith("100.") or host_check in ("localhost", "127.0.0.1"):
+        raise ShowcaseIsolationError(f"Showcase refused private/Tailscale host `{host_check}`.")
+    if host_check != "lab.ambulkar.com":
+        raise ShowcaseIsolationError(f"Showcase only permits dedicated target hostname `lab.ambulkar.com`, got `{host_check}`.")
 
 
 def _build_synthetic_comp_intel_data() -> dict[str, list[dict[str, Any]]]:

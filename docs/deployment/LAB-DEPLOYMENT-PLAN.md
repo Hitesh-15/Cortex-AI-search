@@ -9,7 +9,8 @@
 
 | Domain | Purpose | Network Boundary | Data Allowed | Backend Compute |
 | :--- | :--- | :--- | :--- | :--- |
-| **`ai.ambulkar.com`** | Personal Cortex Assistant + Private Vault + Markets Assistant | Tailscale CGNAT (`100.64.0.0/10`) HTTPS only | Personal SQLite (`data/cortex_private.db`), Gmail `readonly`, Vault | Local laptop Python server (`cortex_server.py`) + Ollama |
+| **`*.ts.net` (`100.64.0.0/10`)** | Personal Cortex Assistant + Private Vault + Markets Assistant | Tailscale CGNAT (`100.64.0.0/10`) HTTPS only | Personal SQLite (`data/cortex_private.db`), Gmail `readonly`, Vault | Local laptop Python server (`cortex_server.py`) + Ollama |
+| **`ai.ambulkar.com`** | Public Cortex AI Search Engine (formerly `cortex.ambulkar.com`) | Public HTTPS | Public search synthesis & client-side crypto vault only | Public static + manual spend-capped routes |
 | **`lab.ambulkar.com`** | Public CAIO Executive Portfolio Hub & Interactive Demo | Public HTTPS (Firebase Hosting CDN) | **100% synthetic `showcase/site/` bundle only** | **None (`$0.00/mo` static HTML/CSS/JS/JSON)** |
 
 ### Fail-Closed Isolation Controls
@@ -17,7 +18,7 @@
    - `demo_config.json` has `demo_mode != true` or `synthetic_only != true`.
    - Any database target other than `:memory:` (or mentioning `cortex_private.db` / `data/`) is passed.
    - Any `.env` path or production secret variable (`OPENROUTER_API_KEY`, `FRED_API_KEY`, `SEC_USER_AGENT_EMAIL`, `DISCORD_WEBHOOK_URL`, `TOKEN_ENCRYPTION_KEY`, `GMAIL_CLIENT_*`, `FIREBASE_PROJECT_ID`, `ADMIN_EMAIL`) is set.
-   - `ai.ambulkar.com` or `.ts.net` appears as a target hostname.
+   - A hostname other than `lab.ambulkar.com` (such as a `.ts.net` / `100.x` private Tailscale host, `localhost`, or `ai.ambulkar.com`) appears as a target hostname.
 2. **Zero secrets or backend files** exist inside `showcase/site/` (`index.html`, `styles.css`, `app.js`, `demo-data.json`).
 
 ---
@@ -75,7 +76,7 @@
 1. Run `python -m unittest discover -s tests -p "test_showcase*.py" -v` and confirm all isolation, static hygiene, and bundle consistency checks pass (`$0.00`).
 2. Confirm `showcase/site/demo-data.json` matches a fresh run of `python -m showcase.demo_mode --export showcase/site/demo-data.json`.
 3. Preview locally over loopback HTTP (`python -m http.server 8090 --directory showcase/site`) and inspect all 5 tabs cleanly.
-4. Verify zero references to real user emails, `data/cortex_private.db`, `.env`, or `ai.ambulkar.com` as an active endpoint in `showcase/site/`.
+4. Verify zero references to real user emails, `data/cortex_private.db`, `.env`, or `.ts.net` / private Tailscale hosts in `showcase/site/`.
 
 ---
 

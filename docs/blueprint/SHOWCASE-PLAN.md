@@ -1,6 +1,6 @@
 # A6. Executive Showcase Plan (`lab.ambulkar.com` & 90-Day Rollout)
 
-> **Privacy Boundary:** `ai.ambulkar.com` and Tailscale endpoints remain **100% private**. Every public showcase artifact lives in a clean public layer (proposed subdomain: **`lab.ambulkar.com`**) backed strictly by synthetic fixtures and fail-closed startup guards — prepared for review and never deployed without explicit approval.
+> **Privacy Boundary:** Personal assistant, Vault, and Tailscale (`*.ts.net` / `100.64.0.0/10`) endpoints remain **100% private**. Every public AI Governance showcase artifact lives in a clean public layer (proposed subdomain: **`lab.ambulkar.com`**) backed strictly by synthetic fixtures and fail-closed startup guards — prepared for review and never deployed without explicit approval (`ai.ambulkar.com` hosts the public Cortex AI Search experience, separate from private Tailscale data).
 
 ---
 

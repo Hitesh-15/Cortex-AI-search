@@ -107,7 +107,7 @@
     const box = document.getElementById("flywheel-inspector");
     if (box) {
       box.innerHTML = `
-        <div style="font-weight:700;font-size:1rem;margin-bottom:0.75rem;color:#f8fafc;">${escapeHtml(info.title)}</div>
+        <div style="font-weight:700;font-size:1rem;margin-bottom:0.75rem;color:var(--text-strong);">${escapeHtml(info.title)}</div>
         <div class="brief-grid">
           <div class="brief-card">
             <div class="brief-label">What It Does</div>
@@ -374,7 +374,15 @@
     const xPos = (i) => pad + (i / Math.max(1, pts.length - 1)) * (w - pad * 2);
     const yPos = (v) => h - pad - ((v - minV) / Math.max(0.01, maxV - minV)) * (h - pad * 2);
 
-    ctx.strokeStyle = "rgba(148,163,184,0.18)";
+    const isLight = document.documentElement.getAttribute("data-theme") === "light";
+    const gridStroke = isLight ? "rgba(17,24,39,0.10)" : "rgba(161,161,170,0.18)";
+    const spyColor = isLight ? "#64748b" : "#94a3b8";
+    const assetColor = isLight ? "#4338ca" : "#6366f1";
+    const markerColor = isLight ? "#047857" : "#10b981";
+    const labelColor = isLight ? "#18181b" : "#e4e4e7";
+    const legendColor = isLight ? "#374151" : "#d4d4d8";
+
+    ctx.strokeStyle = gridStroke;
     ctx.lineWidth = 1;
     for (let g = 0; g < 4; g += 1) {
       const y = pad + (g / 3) * (h - pad * 2);
@@ -397,19 +405,19 @@
       ctx.stroke();
     }
 
-    drawLine("spy_baseline", "#94a3b8");
-    drawLine("synth_asset", "#38bdf8");
+    drawLine("spy_baseline", spyColor);
+    drawLine("synth_asset", assetColor);
 
     (cm.markers || []).forEach((m) => {
       const idx = pts.findIndex((p) => p.date === m.date);
       if (idx >= 0) {
         const x = xPos(idx);
         const y = yPos(m.price);
-        ctx.fillStyle = "#34d399";
+        ctx.fillStyle = markerColor;
         ctx.beginPath();
         ctx.arc(x, y, 5.5, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = "#e2e8f0";
+        ctx.fillStyle = labelColor;
         ctx.font = "12px Segoe UI, sans-serif";
         const clampedX = Math.min(w - 280, Math.max(pad, x - 55));
         const clampedY = Math.max(24, y - 14);
@@ -417,9 +425,9 @@
       }
     });
 
-    ctx.fillStyle = "#cbd5e1";
+    ctx.fillStyle = legendColor;
     ctx.font = "12px Segoe UI, sans-serif";
-    ctx.fillText(`Blue: ${cm.symbol || "SYNTH"}   |   Gray: ${cm.baseline || "SPY"}`, pad, 20);
+    ctx.fillText(`Indigo: ${cm.symbol || "SYNTH"}   |   Slate: ${cm.baseline || "SPY"}`, pad, 20);
   }
 
   function switchTab(tabKey) {
@@ -461,7 +469,43 @@
     }
   }
 
+  function applyLocalPreviewLinks() {
+    const isLocalPreview =
+      window.location.protocol === "file:" ||
+      window.location.hostname === "127.0.0.1" ||
+      window.location.hostname === "localhost";
+    if (!isLocalPreview) return;
+    document.querySelectorAll("a[data-local-href]").forEach((el) => {
+      const localHref = el.getAttribute("data-local-href");
+      if (localHref) el.setAttribute("href", localHref);
+    });
+  }
+
+  function initThemeToggle() {
+    const root = document.documentElement;
+    const btn = document.getElementById("lab-theme-toggle");
+    let theme = localStorage.getItem("cortex_lab_theme") || "dark";
+    function applyTheme(next) {
+      theme = next === "light" ? "light" : "dark";
+      root.setAttribute("data-theme", theme);
+      if (btn) {
+        btn.textContent = theme === "light" ? "Dark Mode" : "Light Mode";
+        btn.setAttribute("aria-label", theme === "light" ? "Switch to dark mode" : "Switch to light mode");
+      }
+    }
+    applyTheme(theme);
+    if (btn) {
+      btn.addEventListener("click", () => {
+        applyTheme(theme === "light" ? "dark" : "light");
+        localStorage.setItem("cortex_lab_theme", theme);
+        if (state.data) renderChartsPanel(state.data);
+      });
+    }
+  }
+
   async function init() {
+    initThemeToggle();
+    applyLocalPreviewLinks();
     document.querySelectorAll(".node-card").forEach((btn) => {
       btn.addEventListener("click", () => renderFlywheel(btn.dataset.node));
     });
