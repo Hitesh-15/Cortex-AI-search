@@ -348,7 +348,14 @@ def _summarize_with_local_ollama(ollama: OllamaClient, email_fields: dict[str, s
         '{"summary":"...","tag":"...","draft_reply":"..."}.'
     )
     prompt = f"From: {email_fields['sender']}\nSubject: {email_fields['subject']}\nBody:\n{email_fields['body_text'][:3000]}"
-    res = ollama.generate(prompt=prompt, system_prompt=system, data_scope="email", allow_cloud_fallback=False)
+    res = ollama.generate(
+        prompt=prompt,
+        system_prompt=system,
+        data_scope="email",
+        allow_cloud_fallback=False,
+        format_json=True,
+        think=False,
+    )
     if not res.ok:
         raise RuntimeError(res.error)
 
