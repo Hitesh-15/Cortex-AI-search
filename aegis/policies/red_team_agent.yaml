@@ -1,0 +1,19 @@
+# Red-Team Agent Policy — Independent verification & look-ahead audit on local $0 tier
+id: red-team-agent
+owner: risk-governance
+description: Verifies counterevidence and anti-look-ahead constraints on deterministic data
+allowed_tools:
+  - get_verified_snapshot
+  - run_backtest
+allowed_data_scope: public
+model_tier: local
+monthly_budget_usd: 0.0
+rate_limit:
+  max_requests: 20
+  window_seconds: 60
+max_retries: 2
+kill_switch: true
+allowed_hosts:
+  - localhost
+  - 127.0.0.1
+  - data.sec.gov

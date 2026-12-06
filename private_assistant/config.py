@@ -74,6 +74,7 @@ class AppConfig:
     advisor_scan_interval_minutes: int = 60
     markets_enabled: bool = False
     mcp_enabled: bool = False
+    aegis_enabled: bool = False
     fred_api_key: str = ""
     sec_user_agent_email: str = ""
     markets_watchlist_path: Path = field(default_factory=lambda: REPO_ROOT / "markets_watchlist.json")
@@ -123,6 +124,7 @@ class AppConfig:
             advisor_scan_interval_minutes=max(5, int(os.environ.get("ADVISOR_SCAN_INTERVAL_MINUTES", "60") or "60")),
             markets_enabled=os.environ.get("MARKETS_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on"),
             mcp_enabled=os.environ.get("MCP_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on"),
+            aegis_enabled=os.environ.get("AEGIS_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on"),
             fred_api_key=os.environ.get("FRED_API_KEY", "").strip(),
             sec_user_agent_email=os.environ.get("SEC_USER_AGENT_EMAIL", "").strip(),
             markets_watchlist_path=_expand_path(os.environ.get("MARKETS_WATCHLIST_PATH", "markets_watchlist.json")),

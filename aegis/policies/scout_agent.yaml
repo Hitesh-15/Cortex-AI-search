@@ -1,0 +1,23 @@
+# Scout Agent Policy — Public-only collection under strict local-only $0 budget
+id: scout-agent
+owner: intel-desk-ops
+description: Collects verified public signals from Cortex Core MCP under $0 local budget
+allowed_tools:
+  - get_health
+  - get_verified_snapshot
+  - get_markets_digest
+allowed_data_scope: public
+model_tier: local
+monthly_budget_usd: 0.0
+rate_limit:
+  max_requests: 30
+  window_seconds: 60
+max_retries: 2
+kill_switch: true
+allowed_hosts:
+  - localhost
+  - 127.0.0.1
+  - data.sec.gov
+  - api.stlouisfed.org
+  - stooq.com
+  - query1.finance.yahoo.com

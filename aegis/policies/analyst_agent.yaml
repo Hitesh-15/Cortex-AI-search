@@ -1,0 +1,22 @@
+# Analyst Agent Policy — Hybrid memo synthesis with private->local enforcement & $5/mo public cap
+id: analyst-agent
+owner: intel-desk-ops
+description: Synthesizes decision memos (private always local; public up to cheap_cloud within budget)
+allowed_tools:
+  - get_verified_snapshot
+  - get_markets_digest
+  - run_backtest
+allowed_data_scope: both
+model_tier: cheap_cloud
+monthly_budget_usd: 5.0
+rate_limit:
+  max_requests: 20
+  window_seconds: 60
+max_retries: 2
+kill_switch: true
+allowed_hosts:
+  - localhost
+  - 127.0.0.1
+  - openrouter.ai
+  - data.sec.gov
+  - api.stlouisfed.org
