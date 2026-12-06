@@ -461,7 +461,20 @@
     }
   }
 
+  function applyLocalPreviewLinks() {
+    const isLocalPreview =
+      window.location.protocol === "file:" ||
+      window.location.hostname === "127.0.0.1" ||
+      window.location.hostname === "localhost";
+    if (!isLocalPreview) return;
+    document.querySelectorAll("a[data-local-href]").forEach((el) => {
+      const localHref = el.getAttribute("data-local-href");
+      if (localHref) el.setAttribute("href", localHref);
+    });
+  }
+
   async function init() {
+    applyLocalPreviewLinks();
     document.querySelectorAll(".node-card").forEach((btn) => {
       btn.addEventListener("click", () => renderFlywheel(btn.dataset.node));
     });

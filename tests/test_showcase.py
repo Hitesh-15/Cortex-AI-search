@@ -51,6 +51,12 @@ class ShowcaseIsolationAndHubTest(unittest.TestCase):
             assert_strict_demo_isolation(config=base_cfg, env={}, hostname="ai.ambulkar.com")
 
         with self.assertRaises(ShowcaseIsolationError):
+            assert_strict_demo_isolation(config=base_cfg, env={}, hostname="100.64.0.1")
+
+        with self.assertRaises(ShowcaseIsolationError):
+            assert_strict_demo_isolation(config=base_cfg, env={}, hostname="localhost")
+
+        with self.assertRaises(ShowcaseIsolationError):
             assert_strict_demo_isolation(config=base_cfg, env={}, hostname="ambulkar.tail2c7788.ts.net")
 
         bad_cfg = {**base_cfg, "demo_mode": False}
@@ -108,15 +114,18 @@ class ShowcaseIsolationAndHubTest(unittest.TestCase):
             self.assertIn(panel_id, html_txt)
         for tour_id in ('data-tour="dlp"', 'data-tour="lookahead"', 'data-tour="roi"'):
             self.assertIn(tour_id, html_txt)
-        for fn_name in ("renderHealthPanel", "renderScorecardPanel", "renderAttributionPanel", "renderSavingsPanel", "renderChartsPanel", "runGuidedTour"):
+        for fn_name in ("renderHealthPanel", "renderScorecardPanel", "renderAttributionPanel", "renderSavingsPanel", "renderChartsPanel", "runGuidedTour", "applyLocalPreviewLinks"):
             self.assertIn(fn_name, js_txt)
         self.assertIn("What you're looking at:", js_txt)
+        for eco_url in ("https://ambulkar.com", "https://ai.ambulkar.com", "https://wealth.ambulkar.com"):
+            self.assertIn(eco_url, html_txt)
 
-        # Static site must NEVER contain secrets, real DB paths, or live .env paths
+        # Static site must NEVER contain secrets, real DB paths, Tailscale hosts, or stale URLs
         for static_file in (SHOWCASE_SITE / "index.html", SHOWCASE_SITE / "app.js", SHOWCASE_SITE / "demo-data.json"):
             content = static_file.read_text(encoding="utf-8")
             self.assertNotIn("cortex_private.db", content)
-            self.assertNotIn("ai.ambulkar.com", content)
+            self.assertNotIn(".ts.net", content)
+            self.assertNotIn("cortex.ambulkar.com", content)
             self.assertNotIn("OPENROUTER_API_KEY", content)
             self.assertNotRegex(content, re.compile(r"sk-or-[A-Za-z0-9_-]{8,}"))
             self.assertNotRegex(content, re.compile(r"AIza[0-9A-Za-z_-]{20,}"))
