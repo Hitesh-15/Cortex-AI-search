@@ -1,0 +1,18 @@
+# Vault Local Agent Policy — Strictly private local-only vault RAG (zero cloud egress)
+id: vault-local-agent
+owner: personal-privacy
+description: Strictly local-only agent for private Vault RAG queries
+allowed_tools:
+  - query_local_vault
+  - get_health
+allowed_data_scope: private
+model_tier: local
+monthly_budget_usd: 0.0
+rate_limit:
+  max_requests: 15
+  window_seconds: 60
+max_retries: 1
+kill_switch: true
+allowed_hosts:
+  - localhost
+  - 127.0.0.1
