@@ -188,6 +188,43 @@ class TestMarkets05AttributionAndHygiene(unittest.TestCase):
         self.assertEqual(res_offline["fallback_reason"], "no_ollama_client")
         self.assertEqual(res_offline["compact_evidence_chars"], 0)
 
+    def test_ollama_client_fast_json_and_non_thinking_fallback(self):
+        seen_bodies = []
+
+        class ThinkCompatHandler(BaseHTTPRequestHandler):
+            def log_message(self, *args): return
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0") or "0")
+                raw = self.rfile.read(length)
+                req = json.loads(raw.decode("utf-8"))
+                seen_bodies.append(req)
+                if "think" in req and len(seen_bodies) == 1:
+                    body = json.dumps({"error": "model does not support thinking"}).encode("utf-8")
+                    self.send_response(400)
+                else:
+                    body = json.dumps({"message": {"role": "assistant", "content": '{"verdict":"wait"}'}}).encode("utf-8")
+                    self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        srv = socketserver.TCPServer(("127.0.0.1", 0), ThinkCompatHandler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            ollama = OllamaClient(base_url=f"http://127.0.0.1:{srv.server_address[1]}", default_model="gemma4:12b")
+            # 1st call sends format=json + think=False, gets 400 "does not support thinking", retries cleanly without think
+            res = ollama.generate(prompt="Hi", system_prompt="Return JSON", data_scope="holdings", format_json=True, think=False)
+            self.assertTrue(res.ok)
+            self.assertEqual(len(seen_bodies), 2)
+            self.assertEqual(seen_bodies[0].get("format"), "json")
+            self.assertIs(seen_bodies[0].get("think"), False)
+            self.assertNotIn("think", seen_bodies[1])
+            self.assertEqual(seen_bodies[1].get("format"), "json")
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -135,6 +135,8 @@ class OllamaClient:
         allow_cloud_fallback: bool = False,
         cloud_fn: Callable[[str, str], str] | None = None,
         timeout: float = 120.0,
+        format_json: bool = False,
+        think: bool | None = None,
     ) -> OllamaResponse:
         """
         Generate completion via local Ollama.
@@ -155,13 +157,24 @@ class OllamaClient:
             messages.append({"role": "system", "content": system_prompt})
         messages.append({"role": "user", "content": prompt})
 
+        req_body: dict[str, Any] = {"model": chosen_model, "messages": messages, "stream": False}
+        if format_json:
+            req_body["format"] = "json"
+        if think is not None:
+            req_body["think"] = bool(think)
+
         try:
             chat_url = OutboundGuard.validate_url(f"{self.base_url}/api/chat", purpose="ollama", data_scope=scope, method="POST")
-            resp = requests.post(
-                chat_url,
-                json={"model": chosen_model, "messages": messages, "stream": False},
-                timeout=timeout,
-            )
+            resp = requests.post(chat_url, json=req_body, timeout=timeout)
+            if resp.status_code == 400 and "think" in req_body:
+                err_probe = ""
+                try:
+                    err_probe = str((resp.json() or {}).get("error") or "")
+                except Exception:
+                    err_probe = getattr(resp, "text", "") or ""
+                if "think" in err_probe.lower():
+                    fallback_body = {k: v for k, v in req_body.items() if k != "think"}
+                    resp = requests.post(chat_url, json=fallback_body, timeout=timeout)
             if resp.status_code == 200:
                 data = resp.json()
                 text = ""

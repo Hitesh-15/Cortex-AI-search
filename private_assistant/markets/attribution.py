@@ -145,7 +145,15 @@ def synthesize_local_decision_memo(
         "invalidation, plain_language_context (1 plain-English sentence), next_action (ignore|monitor|research|paper_test|human_review), confidence_basis."
     )
     prompt = f"Ticker: {ticker}\nTrigger Rule: {rule_name}\nObservation: {rule_reason}\n\nFrozen Evidence Snapshot:\n{compact_json}"
-    res = ollama.generate(prompt=prompt, system_prompt=system, data_scope="holdings", allow_cloud_fallback=False, timeout=180.0)
+    res = ollama.generate(
+        prompt=prompt,
+        system_prompt=system,
+        data_scope="holdings",
+        allow_cloud_fallback=False,
+        timeout=180.0,
+        format_json=True,
+        think=False,
+    )
     if not res.ok:
         return {
             "ok": True,

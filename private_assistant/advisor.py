@@ -350,7 +350,14 @@ def generate_research_ideas(
             "You are a private investment research assistant. NEVER advise executing automatic orders; "
             "output strictly JSON for an Idea to Research based only on the supplied public cards."
         )
-        res = ollama.generate(prompt=prompt, system_prompt=system, data_scope="holdings", allow_cloud_fallback=False)
+        res = ollama.generate(
+            prompt=prompt,
+            system_prompt=system,
+            data_scope="holdings",
+            allow_cloud_fallback=False,
+            format_json=True,
+            think=False,
+        )
         if not res.ok:
             return format_error("OLLAMA_UNAVAILABLE", res.error, res.next_step)
 
