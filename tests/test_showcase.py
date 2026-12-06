@@ -114,8 +114,9 @@ class ShowcaseIsolationAndHubTest(unittest.TestCase):
             self.assertIn(panel_id, html_txt)
         for tour_id in ('data-tour="dlp"', 'data-tour="lookahead"', 'data-tour="roi"'):
             self.assertIn(tour_id, html_txt)
-        for fn_name in ("renderHealthPanel", "renderScorecardPanel", "renderAttributionPanel", "renderSavingsPanel", "renderChartsPanel", "runGuidedTour", "applyLocalPreviewLinks"):
+        for fn_name in ("renderHealthPanel", "renderScorecardPanel", "renderAttributionPanel", "renderSavingsPanel", "renderChartsPanel", "runGuidedTour", "applyLocalPreviewLinks", "initThemeToggle"):
             self.assertIn(fn_name, js_txt)
+        self.assertIn("lab-theme-toggle", html_txt)
         self.assertIn("What you're looking at:", js_txt)
         for eco_url in ("https://ambulkar.com", "https://ai.ambulkar.com", "https://wealth.ambulkar.com"):
             self.assertIn(eco_url, html_txt)
