@@ -13,4 +13,18 @@
 | **Checkpoint 3.1** | Live-scan reliability fixes (`install_markets_tasks.ps1` non-admin `-User` + compact `<=1800`-char Ollama memo payload) | DONE | `99d09e1` | `24/24` Markets + `55/55` `test_req*` + `check_js` + `PS1_PARSE_OK` |
 | **Checkpoint 3.2** | Signals Attribution API (`GET /api/markets/signals`) & 1-click `Useful / Acted / Noise` UI (`private_stage2_ui.js`) | DONE | `fd0790e` | `26/26` Markets + `55/55` `test_req*` + `check_js` |
 | **Checkpoint 3.3** | On-demand interactive charts (`compute_chart_overlays`, `GET /api/markets/chart`, lazy-loaded Apache-2.0 viewer + offline canvas fallback) | DONE | `c109eec` | `28/28` Markets + `55/55` `test_req*` + `check_js` + `59/59` Edge UI |
-| **Checkpoint 3.4 (Release Prep)** | Parallel Reviewer (`APPROVE`) + Auditor (`PASS`), `docs/ARCHITECTURE.md`, `RELEASE_NOTES.md`, `THIRD_PARTY_LICENSES.md` & PR push | DONE (Pending PR merge & `v7.4.0` tag approval) | — | Verified in final gate run |
+| **Checkpoint 3.4 (Release Prep)** | Parallel Reviewer (`APPROVE`) + Auditor (`PASS`), `docs/ARCHITECTURE.md`, `RELEASE_NOTES.md`, `THIRD_PARTY_LICENSES.md` & PR push | DONE (PR #5 merged, `v7.4.0` tagged `1e1356c`) | `517c66c` | `28/28` Markets + `55/55` `test_req*` + `check_js` + `59/59` Edge UI |
+
+---
+
+# CAIO AI Operating System & MCP Roadmap Tracker
+
+| Phase / Step | Scope | Status | Branch / Commit | Verification Evidence |
+| :--- | :--- | :--- | :--- | :--- |
+| **Phase A — A1 Audit** | Existing 4-system codebase audit (`docs/blueprint/AUDIT-EXISTING.md`) | TESTED | `feature/caio-blueprint` | Verified via AST scan + full test suite (`55/55` core + `29/29` Markets + `0` JS errors + secret scan) |
+| **Phase A — A2 Architecture** | Four connected MCP systems & enterprise reuse (`docs/blueprint/AI-OPERATING-SYSTEM.md`) | TESTED | `feature/caio-blueprint` | Docs-only + verified tool & guardrail alignment |
+| **Phase A — A3 MDM Mapping** | 8-row MDM-to-Agent-Fleet mapping (`docs/blueprint/MDM-FOR-AGENTS.md`) | TESTED | `feature/caio-blueprint` | Verified existing Cortex/Aegis symbols + planned targets |
+| **Phase A — A4 Benchmarks & ADRs** | 12-run `32 GB` CPU benchmark (`docs/benchmarks/local-llm.md`) & 4 ADR outlines (`docs/adr/0001..0004`) | TESTED | `feature/caio-blueprint` | Measured live `2026-12-06` (`gpt-oss:20b` & `gemma4:26b`, think on vs. off × 3) |
+| **Phase A — A5 Roadmap** | Phases B–F scope, acceptance criteria, `$0` cost & risks (`docs/blueprint/ROADMAP.md`) | TESTED | `feature/caio-blueprint` | Docs-only; zero code or auto-schedule added |
+| **Phase A — A6 Showcase Plan** | 90-day timeline, `lab.ambulkar.com` hub outline, posts & adoption metrics (`docs/blueprint/SHOWCASE-PLAN.md`) | TESTED | `feature/caio-blueprint` | Docs-only; zero deployment performed |
+| **Phases B–F** | Cortex MCP, Aegis Gateway, ProofLedger ROI, Intelligence Desk, Showcase Prep | NOT STARTED (Awaiting STOP A approval) | — | — |
