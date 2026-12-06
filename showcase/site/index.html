@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cortex AI Operating System — MDM for AI Agent Fleets (Synthetic Demo)</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="safety-banner" role="region" aria-label="Synthetic Data Boundary Notice">
+    SYNTHETIC DEMO SANDBOX — ZERO REAL USER DATA, VAULT FILES, OR LIVE KEYS — PREPARED FOR lab.ambulkar.com (NOT DEPLOYED)
+  </div>
+
+  <main class="container">
+    <section class="hero">
+      <span class="eyebrow">Executive Architecture &amp; AI Governance Showcase</span>
+      <h1>"I spent years governing device fleets. Now I govern AI agent fleets."</h1>
+      <p class="subtitle">
+        Autonomous AI breaks enterprises in predictable ways: silent data leakage, runaway token bills, hallucinated math, and unmeasured "AI theater."
+        Cortex applies Mobile Device Management (MDM) primitives—enrollment, identity, DLP scope policies, spend caps, kill switches, and immutable attribution ledgers—across four MCP-connected subsystems.
+      </p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="#command-center">Explore 5-Panel Demo</a>
+        <a class="btn" href="https://github.com/Hitesh-15/Cortex-AI-search" target="_blank" rel="noopener noreferrer">GitHub Repository</a>
+        <a class="btn" href="https://github.com/Hitesh-15/Cortex-AI-search/blob/main/docs/blueprint/AI-OPERATING-SYSTEM.md" target="_blank" rel="noopener noreferrer">System Architecture</a>
+        <a class="btn" href="https://github.com/Hitesh-15/Cortex-AI-search/blob/main/docs/blueprint/MDM-FOR-AGENTS.md" target="_blank" rel="noopener noreferrer">MDM-to-Agents Matrix</a>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="flywheel-title">
+      <div class="section-header">
+        <h2 id="flywheel-title">1. Four-System MCP Governance Flywheel</h2>
+        <span>Click any subsystem to inspect its typed MCP boundary &amp; enterprise reuse</span>
+      </div>
+      <div class="flywheel-grid" id="flywheel-grid">
+        <button class="node-card active" type="button" data-node="cortex_mcp">
+          <div class="node-tag">System 1 · cortex-core MCP</div>
+          <h3>Deterministic Evidence</h3>
+          <p>Code computes returns, SEC XBRL ratios, backtests &amp; local-only Vault citations (`null` over guesses).</p>
+        </button>
+        <button class="node-card" type="button" data-node="aegis">
+          <div class="node-tag">System 2 · aegis-gateway MCP</div>
+          <h3>MDM Policy &amp; FinOps Gate</h3>
+          <p>YAML agent enrollment, private-to-local DLP firewall, rate/dollar caps, kill switches &amp; audit log.</p>
+        </button>
+        <button class="node-card" type="button" data-node="proofledger">
+          <div class="node-tag">System 3 · proofledger MCP</div>
+          <h3>Counterfactual ROI Engine</h3>
+          <p>Scores Rule vs. Local vs. Cloud vs. Human against SPY/B2B baselines; drafts &gt;50% noise proposals.</p>
+        </button>
+        <button class="node-card" type="button" data-node="intel_desk">
+          <div class="node-tag">System 4 · Intelligence Desk</div>
+          <h3>4-Agent B2B + Markets Desk</h3>
+          <p>Scout -&gt; Analyst -&gt; Red-Team -&gt; Self-Review running over MCP only with zero direct DB access.</p>
+        </button>
+      </div>
+      <div class="inspector-box" id="flywheel-inspector">Loading system contract...</div>
+    </section>
+
+    <section class="section" id="command-center" aria-labelledby="demo-title">
+      <div class="section-header">
+        <h2 id="demo-title">2. Interactive Governance Command Center (Synthetic In-Memory Run)</h2>
+        <span id="meta-stamp">Loading synthetic telemetry...</span>
+      </div>
+
+      <div class="tabs" role="tablist" aria-label="Showcase Panels">
+        <button class="tab-btn active" type="button" role="tab" aria-selected="true" data-tab="health">1. Health &amp; Local Runtime</button>
+        <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="scorecard">2. B2B Desk &amp; Scorecard</button>
+        <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="attribution">3. Attribution &amp; ROI</button>
+        <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="savings">4. Aegis Policy &amp; Savings</button>
+        <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="charts">5. Charts &amp; Macro</button>
+      </div>
+
+      <div class="panel active" id="panel-health" role="tabpanel"></div>
+      <div class="panel" id="panel-scorecard" role="tabpanel"></div>
+      <div class="panel" id="panel-attribution" role="tabpanel"></div>
+      <div class="panel" id="panel-savings" role="tabpanel"></div>
+      <div class="panel" id="panel-charts" role="tabpanel">
+        <div class="section-header">
+          <h3 style="margin:0;">Synthetic Asset vs. SPY Baseline + Trigger Markers</h3>
+          <span id="chart-caption">Pure HTML5 Canvas (synthetic normalized series)</span>
+        </div>
+        <canvas class="chart-canvas" id="showcase-chart" width="1000" height="290"></canvas>
+        <div class="kpi-grid" id="macro-cards" style="margin-top:1rem;"></div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="adr-title">
+      <div class="section-header">
+        <h2 id="adr-title">3. Architecture Decision Records (Verified Case Studies)</h2>
+        <span>Grounded strictly in measured benchmarks &amp; automated test runs</span>
+      </div>
+      <div class="adr-grid">
+        <article class="adr-card">
+          <div>
+            <span class="badge badge-good">ADR-0001</span>
+            <h3>Deterministic-First, $0.00-Background Hybrid AI</h3>
+            <p>Why overnight cloud escalation was killed in favor of deterministic triggers, local Ollama, and manual-only capped cloud calls.</p>
+          </div>
+          <a class="btn" href="https://github.com/Hitesh-15/Cortex-AI-search/blob/main/docs/adr/0001-deterministic-first-zero-dollar-hybrid-ai.md" target="_blank" rel="noopener noreferrer">Read ADR-0001</a>
+        </article>
+        <article class="adr-card">
+          <div>
+            <span class="badge badge-info">ADR-0002</span>
+            <h3>Immutable Counterfactual Attribution Ledger</h3>
+            <p>SQLite ABORT triggers, 4-variant counterfactual scoring, anti-look-ahead SEC filing dates, and proposal-only noise pruning.</p>
+          </div>
+          <a class="btn" href="https://github.com/Hitesh-15/Cortex-AI-search/blob/main/docs/adr/0002-immutable-counterfactual-attribution-ledger.md" target="_blank" rel="noopener noreferrer">Read ADR-0002</a>
+        </article>
+        <article class="adr-card">
+          <div>
+            <span class="badge badge-warn">ADR-0003</span>
+            <h3>Local MoE Selection on 32 GB CPU RAM</h3>
+            <p>12-run benchmark proving why disabling hidden thinking turns 3/3 180s timeouts into 33.3s–39.0s warm structured JSON at $0.00.</p>
+          </div>
+          <a class="btn" href="https://github.com/Hitesh-15/Cortex-AI-search/blob/main/docs/adr/0003-local-model-32gb-ram-benchmarks.md" target="_blank" rel="noopener noreferrer">Read ADR-0003</a>
+        </article>
+        <article class="adr-card">
+          <div>
+            <span class="badge badge-info">ADR-0004</span>
+            <h3>Multi-Agent Engineering With Teeth</h3>
+            <p>Planner -&gt; Builder -&gt; parallel Reviewer + Spend Auditor SDLC gate preventing silent look-ahead and safety regressions.</p>
+          </div>
+          <a class="btn" href="https://github.com/Hitesh-15/Cortex-AI-search/blob/main/docs/adr/0004-multi-agent-engineering-with-teeth.md" target="_blank" rel="noopener noreferrer">Read ADR-0004</a>
+        </article>
+      </div>
+    </section>
+
+    <footer>
+      <span>Cortex AI Operating System · Prepared for <strong>lab.ambulkar.com</strong> (Private Tailscale instance isolated separately)</span>
+      <span>MIT / Apache-2.0 / PSF Open-Source Stack · Zero real data or live credentials</span>
+    </footer>
+  </main>
+
+  <script src="./app.js"></script>
+</body>
+</html>

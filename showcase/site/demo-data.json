@@ -1,0 +1,1324 @@
+{
+  "meta": {
+    "synthetic_only": true,
+    "private_data_touched": false,
+    "public_hostname": "lab.ambulkar.com",
+    "generated_at": "2026-12-06T12:00:00Z",
+    "thesis": "I spent years governing device fleets. Now I govern AI agent fleets."
+  },
+  "health": {
+    "synthetic_sample": true,
+    "status": "healthy (synthetic sandbox)",
+    "kill_switches": {
+      "MARKETS_ENABLED": false,
+      "MCP_ENABLED": false,
+      "AEGIS_ENABLED": false,
+      "PROOFLEDGER_ENABLED": false,
+      "INTEL_DESK_ENABLED": false
+    },
+    "measured_local_llm_benchmark": {
+      "hardware": "83SE Intel Core Ultra 7 355, 31.52 GB RAM (CPU-only, $0.00)",
+      "primary_model": "gemma4:26b (think=False, format=json)",
+      "cold_latency_sec": 127.31,
+      "warm_latency_sec": [
+        33.28,
+        38.95
+      ],
+      "json_success_rate": "3/3 (100%)",
+      "think_true_timeout_rate": "3/3 timed out at 180s (disabled in production)",
+      "phase_b5_memo_check_sec": 123.11,
+      "phase_b5_schema_keys": "11/11"
+    },
+    "verified_suite_counts": {
+      "mocked_python_tests": 121,
+      "browser_js_errors": 0,
+      "allowed_public_source_types": [
+        "company_filing",
+        "job_posting",
+        "press_release",
+        "product_page"
+      ]
+    }
+  },
+  "intel_desk_trace": {
+    "synthetic_sample": true,
+    "passing_b2b_run": {
+      "ok": true,
+      "stage": "red_team",
+      "domain": "competitive_intel",
+      "scout": {
+        "domain": "competitive_intel",
+        "subject_id": "SYNTH-ACME",
+        "as_of_date": "2026-12-06",
+        "rule_name": "competitor_pricing_or_product_shift",
+        "source_types_present": [
+          "company_filing",
+          "job_posting",
+          "press_release",
+          "product_page"
+        ],
+        "evidence": [
+          {
+            "source_type": "company_filing",
+            "title": "SyntheticCloud Corp FY26 10-K Segment Expansion",
+            "summary": "Public 10-K discloses 28% net dollar retention expansion across regulated enterprise fleets.",
+            "observed_at": "2026-11-10",
+            "filed_at": "2026-11-10",
+            "source_url": "https://www.sec.gov/Archives/edgar/data/0000000000/synthetic-10k.htm",
+            "signal_tag": "sec_risk_delta",
+            "metric_delta": "+28% enterprise NDR (synthetic)",
+            "untrusted_evidence": true
+          },
+          {
+            "source_type": "press_release",
+            "title": "SyntheticCloud Achieves FedRAMP Moderate Authorization",
+            "summary": "Public announcement details enterprise governance module availability for compliance teams.",
+            "observed_at": "2026-11-18",
+            "filed_at": "2026-11-18",
+            "source_url": "https://example.org/syntheticcloud/news/fedramp",
+            "signal_tag": "compliance_milestone",
+            "metric_delta": null,
+            "untrusted_evidence": true
+          },
+          {
+            "source_type": "job_posting",
+            "title": "14 Enterprise Platform Governance Architect Openings",
+            "summary": "Public careers feed indicates regulated onboarding ramp in Q4.",
+            "observed_at": "2026-11-25",
+            "filed_at": "2026-11-25",
+            "source_url": "https://example.org/syntheticcloud/careers/gov-arch",
+            "signal_tag": "enterprise_hiring",
+            "metric_delta": "14 roles (synthetic)",
+            "untrusted_evidence": true
+          },
+          {
+            "source_type": "product_page",
+            "title": "Enterprise Policy Add-On Tier Introduced (+18%)",
+            "summary": "Public pricing table lists $25/seat governance tier with audit-trail retention.",
+            "observed_at": "2026-12-01",
+            "filed_at": "2026-12-01",
+            "source_url": "https://example.org/syntheticcloud/pricing",
+            "signal_tag": "pricing_change",
+            "metric_delta": "+18% enterprise tier (synthetic)",
+            "untrusted_evidence": true
+          }
+        ],
+        "rejected_count": 0,
+        "fundamentals_filed_at": null
+      },
+      "draft": {
+        "domain": "competitive_intel",
+        "agent_id": "analyst-agent",
+        "variant": "local_model",
+        "model_name": "gemma4:26b",
+        "routed_tier": "local",
+        "ai_cost_usd": 0.0,
+        "subject_id": "SYNTH-ACME",
+        "rule_name": "competitor_pricing_or_product_shift",
+        "as_of_date": "2026-12-06",
+        "verdict": "confirm",
+        "thesis": "SYNTH-ACME triggered `competitor_pricing_or_product_shift` across 4 verified public source(s): SyntheticCloud Corp FY26 10-K Segment Expansion, SyntheticCloud Achieves FedRAMP Moderate Authorization, 14 Enterprise Platform Governance Architect Openings.",
+        "evidence": [
+          {
+            "source_type": "company_filing",
+            "title": "SyntheticCloud Corp FY26 10-K Segment Expansion",
+            "summary": "Public 10-K discloses 28% net dollar retention expansion across regulated enterprise fleets.",
+            "observed_at": "2026-11-10",
+            "filed_at": "2026-11-10",
+            "source_url": "https://www.sec.gov/Archives/edgar/data/0000000000/synthetic-10k.htm",
+            "signal_tag": "sec_risk_delta",
+            "metric_delta": "+28% enterprise NDR (synthetic)",
+            "untrusted_evidence": true
+          },
+          {
+            "source_type": "press_release",
+            "title": "SyntheticCloud Achieves FedRAMP Moderate Authorization",
+            "summary": "Public announcement details enterprise governance module availability for compliance teams.",
+            "observed_at": "2026-11-18",
+            "filed_at": "2026-11-18",
+            "source_url": "https://example.org/syntheticcloud/news/fedramp",
+            "signal_tag": "compliance_milestone",
+            "metric_delta": null,
+            "untrusted_evidence": true
+          },
+          {
+            "source_type": "job_posting",
+            "title": "14 Enterprise Platform Governance Architect Openings",
+            "summary": "Public careers feed indicates regulated onboarding ramp in Q4.",
+            "observed_at": "2026-11-25",
+            "filed_at": "2026-11-25",
+            "source_url": "https://example.org/syntheticcloud/careers/gov-arch",
+            "signal_tag": "enterprise_hiring",
+            "metric_delta": "14 roles (synthetic)",
+            "untrusted_evidence": true
+          },
+          {
+            "source_type": "product_page",
+            "title": "Enterprise Policy Add-On Tier Introduced (+18%)",
+            "summary": "Public pricing table lists $25/seat governance tier with audit-trail retention.",
+            "observed_at": "2026-12-01",
+            "filed_at": "2026-12-01",
+            "source_url": "https://example.org/syntheticcloud/pricing",
+            "signal_tag": "pricing_change",
+            "metric_delta": "+18% enterprise tier (synthetic)",
+            "untrusted_evidence": true
+          }
+        ],
+        "counterevidence": [
+          "Public announcements or job clusters may lag actual commercial adoption or reflect seasonal pipeline timing."
+        ],
+        "invalidation_triggers": [
+          "Reversal or contradiction of SYNTH-ACME `competitor_pricing_or_product_shift` signal in the subsequent quarterly filing or pricing update."
+        ],
+        "aegis_audit_id": "aud_13675d421deb4f86"
+      },
+      "red_team": {
+        "ok": true,
+        "approved": true,
+        "frozen": true,
+        "code": "FROZEN",
+        "rejection_reasons": [],
+        "prediction": {
+          "event_id": "pl_6329ce74b9fb44",
+          "domain": "competitive_intel",
+          "agent_id": "analyst-agent",
+          "variant": "local_model",
+          "model_name": "gemma4:26b",
+          "rule_name": "competitor_pricing_or_product_shift",
+          "subject_id": "SYNTH-ACME",
+          "baseline_id": "manual_analyst_baseline",
+          "verdict": "confirm",
+          "thesis": {
+            "thesis": "SYNTH-ACME triggered `competitor_pricing_or_product_shift` across 4 verified public source(s): SyntheticCloud Corp FY26 10-K Segment Expansion, SyntheticCloud Achieves FedRAMP Moderate Authorization, 14 Enterprise Platform Governance Architect Openings.",
+            "evidence": [
+              {
+                "source_type": "company_filing",
+                "title": "SyntheticCloud Corp FY26 10-K Segment Expansion",
+                "summary": "Public 10-K discloses 28% net dollar retention expansion across regulated enterprise fleets.",
+                "observed_at": "2026-11-10",
+                "filed_at": "2026-11-10",
+                "source_url": "https://www.sec.gov/Archives/edgar/data/0000000000/synthetic-10k.htm",
+                "signal_tag": "sec_risk_delta",
+                "metric_delta": "+28% enterprise NDR (synthetic)",
+                "untrusted_evidence": true
+              },
+              {
+                "source_type": "press_release",
+                "title": "SyntheticCloud Achieves FedRAMP Moderate Authorization",
+                "summary": "Public announcement details enterprise governance module availability for compliance teams.",
+                "observed_at": "2026-11-18",
+                "filed_at": "2026-11-18",
+                "source_url": "https://example.org/syntheticcloud/news/fedramp",
+                "signal_tag": "compliance_milestone",
+                "metric_delta": null,
+                "untrusted_evidence": true
+              },
+              {
+                "source_type": "job_posting",
+                "title": "14 Enterprise Platform Governance Architect Openings",
+                "summary": "Public careers feed indicates regulated onboarding ramp in Q4.",
+                "observed_at": "2026-11-25",
+                "filed_at": "2026-11-25",
+                "source_url": "https://example.org/syntheticcloud/careers/gov-arch",
+                "signal_tag": "enterprise_hiring",
+                "metric_delta": "14 roles (synthetic)",
+                "untrusted_evidence": true
+              },
+              {
+                "source_type": "product_page",
+                "title": "Enterprise Policy Add-On Tier Introduced (+18%)",
+                "summary": "Public pricing table lists $25/seat governance tier with audit-trail retention.",
+                "observed_at": "2026-12-01",
+                "filed_at": "2026-12-01",
+                "source_url": "https://example.org/syntheticcloud/pricing",
+                "signal_tag": "pricing_change",
+                "metric_delta": "+18% enterprise tier (synthetic)",
+                "untrusted_evidence": true
+              }
+            ],
+            "counterevidence": [
+              "Public announcements or job clusters may lag actual commercial adoption or reflect seasonal pipeline timing."
+            ],
+            "invalidation_triggers": [
+              "Reversal or contradiction of SYNTH-ACME `competitor_pricing_or_product_shift` signal in the subsequent quarterly filing or pricing update."
+            ],
+            "as_of_date": "2026-12-06",
+            "aegis_audit_id": "aud_13675d421deb4f86",
+            "red_team_approved": true
+          },
+          "ai_cost_usd": 0.0,
+          "created_at": "2026-12-06T16:00:00Z"
+        }
+      }
+    },
+    "blocked_lookahead_run": {
+      "ok": true,
+      "stage": "red_team",
+      "domain": "competitive_intel",
+      "scout": {
+        "domain": "competitive_intel",
+        "subject_id": "SYNTH-LOOKAHEAD",
+        "as_of_date": "2026-12-06",
+        "rule_name": "sec_filing_risk_delta",
+        "source_types_present": [
+          "company_filing"
+        ],
+        "evidence": [
+          {
+            "source_type": "company_filing",
+            "title": "Synthetic Future-Dated Filing Leak Test",
+            "summary": "Synthetic test filing intentionally timestamped after evaluation date.",
+            "observed_at": "2026-12-20",
+            "filed_at": "2026-12-20",
+            "source_url": "https://www.sec.gov/Archives/edgar/data/0000000000/future-leak.htm",
+            "signal_tag": "sec_risk_delta",
+            "metric_delta": null,
+            "untrusted_evidence": true
+          }
+        ],
+        "rejected_count": 0,
+        "fundamentals_filed_at": null
+      },
+      "draft": {
+        "domain": "competitive_intel",
+        "agent_id": "analyst-agent",
+        "variant": "local_model",
+        "model_name": "gemma4:26b",
+        "routed_tier": "local",
+        "ai_cost_usd": 0.0,
+        "subject_id": "SYNTH-LOOKAHEAD",
+        "rule_name": "sec_filing_risk_delta",
+        "as_of_date": "2026-12-06",
+        "verdict": "confirm",
+        "thesis": "SYNTH-LOOKAHEAD triggered `sec_filing_risk_delta` across 1 verified public source(s): Synthetic Future-Dated Filing Leak Test.",
+        "evidence": [
+          {
+            "source_type": "company_filing",
+            "title": "Synthetic Future-Dated Filing Leak Test",
+            "summary": "Synthetic test filing intentionally timestamped after evaluation date.",
+            "observed_at": "2026-12-20",
+            "filed_at": "2026-12-20",
+            "source_url": "https://www.sec.gov/Archives/edgar/data/0000000000/future-leak.htm",
+            "signal_tag": "sec_risk_delta",
+            "metric_delta": null,
+            "untrusted_evidence": true
+          }
+        ],
+        "counterevidence": [
+          "Public announcements or job clusters may lag actual commercial adoption or reflect seasonal pipeline timing."
+        ],
+        "invalidation_triggers": [
+          "Reversal or contradiction of SYNTH-LOOKAHEAD `sec_filing_risk_delta` signal in the subsequent quarterly filing or pricing update."
+        ],
+        "aegis_audit_id": "aud_e4c63a590d434ac4"
+      },
+      "red_team": {
+        "ok": true,
+        "approved": false,
+        "frozen": false,
+        "code": "RED_TEAM_REJECTED",
+        "rejection_reasons": [
+          "LOOKAHEAD_BIAS_DETECTED: Evidence date 2026-12-20 exceeds as_of_date 2026-12-06."
+        ],
+        "prediction": null
+      }
+    },
+    "mcp_call_log": [
+      [
+        "aegis-gateway",
+        "authorize_call"
+      ],
+      [
+        "comp-intel",
+        "get_competitor_public_signals"
+      ],
+      [
+        "aegis-gateway",
+        "authorize_call"
+      ],
+      [
+        "aegis-gateway",
+        "authorize_call"
+      ],
+      [
+        "aegis-gateway",
+        "authorize_call"
+      ],
+      [
+        "proofledger",
+        "freeze_prediction"
+      ],
+      [
+        "aegis-gateway",
+        "authorize_call"
+      ],
+      [
+        "comp-intel",
+        "get_competitor_public_signals"
+      ],
+      [
+        "aegis-gateway",
+        "authorize_call"
+      ],
+      [
+        "aegis-gateway",
+        "authorize_call"
+      ]
+    ]
+  },
+  "aegis": {
+    "synthetic_sample": true,
+    "dlp_block_demo": {
+      "allowed": false,
+      "decision": "DENY",
+      "audit_id": "aud_7daa9d5386e14318",
+      "agent_id": "analyst-agent",
+      "owner": "intel-desk-ops",
+      "tool_name": "draft_decision_memo",
+      "data_scope": "private",
+      "dlp_upgraded": true,
+      "routed_tier": "blocked",
+      "routed_model": "blocked",
+      "actual_cost_usd": 0.0,
+      "naive_cloud_cost_usd": 0.0,
+      "reason_code": "PRIVATE_DATA_CLOUD_BLOCKED",
+      "reason": "Blocked private payload targeting cloud tier `cheap_cloud` on `analyst-agent`.",
+      "timestamp_utc": "2026-12-06T15:29:22Z"
+    },
+    "tier_ceiling_block_demo": {
+      "allowed": false,
+      "decision": "DENY",
+      "audit_id": "aud_4f5950e4ef164aff",
+      "agent_id": "analyst-agent",
+      "owner": "intel-desk-ops",
+      "tool_name": "draft_decision_memo",
+      "data_scope": "public",
+      "dlp_upgraded": false,
+      "routed_tier": "blocked",
+      "routed_model": "blocked",
+      "actual_cost_usd": 0.0,
+      "naive_cloud_cost_usd": 0.0,
+      "reason_code": "MODEL_TIER_EXCEEDED",
+      "reason": "Requested tier `frontier_cloud` exceeds agent `analyst-agent` ceiling `cheap_cloud`.",
+      "timestamp_utc": "2026-12-06T15:29:22Z"
+    },
+    "savings_report": {
+      "window_days": 30,
+      "since_utc": "2026-11-06T15:29:22Z",
+      "generated_at": "2026-12-06T15:29:22Z",
+      "baseline_tier": "frontier_cloud",
+      "data_source": "sqlite:aegis_audit_log (real logged calls only)",
+      "logged_allowed_calls": 9,
+      "logged_denied_calls": 2,
+      "private_cloud_blocks": 1,
+      "total_prompt_tokens": 200623,
+      "total_completion_tokens": 40900,
+      "actual_routed_cost_usd": 0.0432,
+      "naive_all_cloud_cost_usd": 1.616615,
+      "savings_usd": 1.573415,
+      "savings_pct": 97.33,
+      "by_agent": {
+        "scout-agent": {
+          "allowed_calls": 3,
+          "actual_cost_usd": 0.0,
+          "naive_cloud_cost_usd": 0.96,
+          "savings_usd": 0.96
+        },
+        "analyst-agent": {
+          "allowed_calls": 3,
+          "actual_cost_usd": 0.0432,
+          "naive_cloud_cost_usd": 0.656615,
+          "savings_usd": 0.613415
+        },
+        "red-team-agent": {
+          "allowed_calls": 3,
+          "actual_cost_usd": 0.0,
+          "naive_cloud_cost_usd": 0.0,
+          "savings_usd": 0.0
+        }
+      },
+      "by_routed_tier": {
+        "local": {
+          "allowed_calls": 8,
+          "actual_cost_usd": 0.0,
+          "naive_cloud_cost_usd": 0.976615
+        },
+        "cheap_cloud": {
+          "allowed_calls": 1,
+          "actual_cost_usd": 0.0432,
+          "naive_cloud_cost_usd": 0.64
+        }
+      }
+    },
+    "recent_audit_log": [
+      {
+        "audit_id": "aud_ff57a93c50de49ad",
+        "timestamp_utc": "2026-12-06T15:29:22Z",
+        "agent_id": "scout-agent",
+        "owner": "intel-desk-ops",
+        "tool_name": "get_competitor_public_signals",
+        "data_scope": "public",
+        "dlp_upgraded": false,
+        "routed_tier": "local",
+        "routed_model": "gemma4:26b",
+        "prompt_tokens": 120000,
+        "completion_tokens": 24000,
+        "actual_cost_usd": 0.0,
+        "naive_cloud_cost_usd": 0.96,
+        "decision": "ALLOW",
+        "reason_code": "AUTHORIZED",
+        "reason": "Authorized `get_competitor_public_signals` (public) on `local` (`gemma4:26b`).",
+        "target_host": "",
+        "metadata": {
+          "classification_reasons": [
+            "explicit_public_scope"
+          ]
+        }
+      },
+      {
+        "audit_id": "aud_e4c63a590d434ac4",
+        "timestamp_utc": "2026-12-06T15:29:22Z",
+        "agent_id": "analyst-agent",
+        "owner": "intel-desk-ops",
+        "tool_name": "draft_decision_memo",
+        "data_scope": "public",
+        "dlp_upgraded": false,
+        "routed_tier": "local",
+        "routed_model": "gemma4:26b",
+        "prompt_tokens": 150,
+        "completion_tokens": 450,
+        "actual_cost_usd": 0.0,
+        "naive_cloud_cost_usd": 0.0075,
+        "decision": "ALLOW",
+        "reason_code": "AUTHORIZED",
+        "reason": "Authorized `draft_decision_memo` (public) on `local` (`gemma4:26b`).",
+        "target_host": "",
+        "metadata": {
+          "classification_reasons": [
+            "explicit_public_scope"
+          ]
+        }
+      },
+      {
+        "audit_id": "aud_dd4f406e8ff64620",
+        "timestamp_utc": "2026-12-06T15:29:22Z",
+        "agent_id": "scout-agent",
+        "owner": "intel-desk-ops",
+        "tool_name": "get_competitor_public_signals",
+        "data_scope": "public",
+        "dlp_upgraded": false,
+        "routed_tier": "local",
+        "routed_model": "gemma4:26b",
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "actual_cost_usd": 0.0,
+        "naive_cloud_cost_usd": 0.0,
+        "decision": "ALLOW",
+        "reason_code": "AUTHORIZED",
+        "reason": "Authorized `get_competitor_public_signals` (public) on `local` (`gemma4:26b`).",
+        "target_host": "",
+        "metadata": {
+          "classification_reasons": [
+            "explicit_public_scope"
+          ]
+        }
+      },
+      {
+        "audit_id": "aud_b159e8a0110e444a",
+        "timestamp_utc": "2026-12-06T15:29:22Z",
+        "agent_id": "scout-agent",
+        "owner": "intel-desk-ops",
+        "tool_name": "get_competitor_public_signals",
+        "data_scope": "public",
+        "dlp_upgraded": false,
+        "routed_tier": "local",
+        "routed_model": "gemma4:26b",
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "actual_cost_usd": 0.0,
+        "naive_cloud_cost_usd": 0.0,
+        "decision": "ALLOW",
+        "reason_code": "AUTHORIZED",
+        "reason": "Authorized `get_competitor_public_signals` (public) on `local` (`gemma4:26b`).",
+        "target_host": "",
+        "metadata": {
+          "classification_reasons": [
+            "explicit_public_scope"
+          ]
+        }
+      },
+      {
+        "audit_id": "aud_afe65bb96f264e15",
+        "timestamp_utc": "2026-12-06T15:29:22Z",
+        "agent_id": "red-team-agent",
+        "owner": "risk-governance",
+        "tool_name": "audit_decision_memo",
+        "data_scope": "public",
+        "dlp_upgraded": false,
+        "routed_tier": "local",
+        "routed_model": "gemma4:26b",
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "actual_cost_usd": 0.0,
+        "naive_cloud_cost_usd": 0.0,
+        "decision": "ALLOW",
+        "reason_code": "AUTHORIZED",
+        "reason": "Authorized `audit_decision_memo` (public) on `local` (`gemma4:26b`).",
+        "target_host": "",
+        "metadata": {
+          "classification_reasons": [
+            "explicit_public_scope"
+          ]
+        }
+      },
+      {
+        "audit_id": "aud_9775edd5c8fa4dc7",
+        "timestamp_utc": "2026-12-06T15:29:22Z",
+        "agent_id": "analyst-agent",
+        "owner": "intel-desk-ops",
+        "tool_name": "draft_decision_memo",
+        "data_scope": "public",
+        "dlp_upgraded": false,
+        "routed_tier": "cheap_cloud",
+        "routed_model": "openrouter/cheap",
+        "prompt_tokens": 80000,
+        "completion_tokens": 16000,
+        "actual_cost_usd": 0.0432,
+        "naive_cloud_cost_usd": 0.64,
+        "decision": "ALLOW",
+        "reason_code": "AUTHORIZED",
+        "reason": "Authorized `draft_decision_memo` (public) on `cheap_cloud` (`openrouter/cheap`).",
+        "target_host": "",
+        "metadata": {
+          "classification_reasons": [
+            "explicit_public_scope"
+          ]
+        }
+      },
+      {
+        "audit_id": "aud_7daa9d5386e14318",
+        "timestamp_utc": "2026-12-06T15:29:22Z",
+        "agent_id": "analyst-agent",
+        "owner": "intel-desk-ops",
+        "tool_name": "draft_decision_memo",
+        "data_scope": "private",
+        "dlp_upgraded": true,
+        "routed_tier": "blocked",
+        "routed_model": "blocked",
+        "prompt_tokens": 18000,
+        "completion_tokens": 4000,
+        "actual_cost_usd": 0.0,
+        "naive_cloud_cost_usd": 0.0,
+        "decision": "DENY",
+        "reason_code": "PRIVATE_DATA_CLOUD_BLOCKED",
+        "reason": "Blocked private payload targeting cloud tier `cheap_cloud` on `analyst-agent`.",
+        "target_host": "",
+        "metadata": {
+          "classification_reasons": [
+            "ssn_pattern",
+            "bearer_token"
+          ]
+        }
+      },
+      {
+        "audit_id": "aud_54af53ac99e44dc9",
+        "timestamp_utc": "2026-12-06T15:29:22Z",
+        "agent_id": "red-team-agent",
+        "owner": "risk-governance",
+        "tool_name": "freeze_prediction",
+        "data_scope": "public",
+        "dlp_upgraded": false,
+        "routed_tier": "local",
+        "routed_model": "gemma4:26b",
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "actual_cost_usd": 0.0,
+        "naive_cloud_cost_usd": 0.0,
+        "decision": "ALLOW",
+        "reason_code": "AUTHORIZED",
+        "reason": "Authorized `freeze_prediction` (public) on `local` (`gemma4:26b`).",
+        "target_host": "",
+        "metadata": {
+          "classification_reasons": [
+            "explicit_public_scope"
+          ]
+        }
+      },
+      {
+        "audit_id": "aud_4f5950e4ef164aff",
+        "timestamp_utc": "2026-12-06T15:29:22Z",
+        "agent_id": "analyst-agent",
+        "owner": "intel-desk-ops",
+        "tool_name": "draft_decision_memo",
+        "data_scope": "public",
+        "dlp_upgraded": false,
+        "routed_tier": "blocked",
+        "routed_model": "blocked",
+        "prompt_tokens": 18000,
+        "completion_tokens": 4000,
+        "actual_cost_usd": 0.0,
+        "naive_cloud_cost_usd": 0.0,
+        "decision": "DENY",
+        "reason_code": "MODEL_TIER_EXCEEDED",
+        "reason": "Requested tier `frontier_cloud` exceeds agent `analyst-agent` ceiling `cheap_cloud`.",
+        "target_host": "",
+        "metadata": {
+          "classification_reasons": [
+            "explicit_public_scope"
+          ]
+        }
+      },
+      {
+        "audit_id": "aud_4c37c45ab8ae4b00",
+        "timestamp_utc": "2026-12-06T15:29:22Z",
+        "agent_id": "red-team-agent",
+        "owner": "risk-governance",
+        "tool_name": "audit_decision_memo",
+        "data_scope": "public",
+        "dlp_upgraded": false,
+        "routed_tier": "local",
+        "routed_model": "gemma4:26b",
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "actual_cost_usd": 0.0,
+        "naive_cloud_cost_usd": 0.0,
+        "decision": "ALLOW",
+        "reason_code": "AUTHORIZED",
+        "reason": "Authorized `audit_decision_memo` (public) on `local` (`gemma4:26b`).",
+        "target_host": "",
+        "metadata": {
+          "classification_reasons": [
+            "explicit_public_scope"
+          ]
+        }
+      },
+      {
+        "audit_id": "aud_13675d421deb4f86",
+        "timestamp_utc": "2026-12-06T15:29:22Z",
+        "agent_id": "analyst-agent",
+        "owner": "intel-desk-ops",
+        "tool_name": "draft_decision_memo",
+        "data_scope": "public",
+        "dlp_upgraded": false,
+        "routed_tier": "local",
+        "routed_model": "gemma4:26b",
+        "prompt_tokens": 473,
+        "completion_tokens": 450,
+        "actual_cost_usd": 0.0,
+        "naive_cloud_cost_usd": 0.009115,
+        "decision": "ALLOW",
+        "reason_code": "AUTHORIZED",
+        "reason": "Authorized `draft_decision_memo` (public) on `local` (`gemma4:26b`).",
+        "target_host": "",
+        "metadata": {
+          "classification_reasons": [
+            "explicit_public_scope"
+          ]
+        }
+      }
+    ]
+  },
+  "proofledger": {
+    "synthetic_sample": true,
+    "domains": {
+      "competitive_intel": {
+        "ok": true,
+        "domain": "competitive_intel",
+        "horizon_label": null,
+        "evaluated_at": "2026-12-06T23:00:00Z",
+        "since_utc": null,
+        "min_sample_size": 5,
+        "total_predictions": 27,
+        "variants": {
+          "rule_only": {
+            "prediction_count": 11,
+            "evaluated_count": 5,
+            "sample_status": "sufficient",
+            "avg_lift_over_baseline": 0.0,
+            "beat_baseline_rate_pct": 40.0,
+            "total_value_usd": 0.0,
+            "avg_value_usd": 0.0,
+            "total_ai_cost_usd": 0.0,
+            "feedback_count": 6,
+            "useful_rate_pct": 33.33,
+            "noise_rate_pct": 66.67
+          },
+          "local_model": {
+            "prediction_count": 6,
+            "evaluated_count": 5,
+            "sample_status": "sufficient",
+            "avg_lift_over_baseline": 40.0,
+            "beat_baseline_rate_pct": 80.0,
+            "total_value_usd": 1200.0,
+            "avg_value_usd": 240.0,
+            "total_ai_cost_usd": 0.0,
+            "feedback_count": 0,
+            "useful_rate_pct": null,
+            "noise_rate_pct": null
+          },
+          "cloud_model": {
+            "prediction_count": 5,
+            "evaluated_count": 5,
+            "sample_status": "sufficient",
+            "avg_lift_over_baseline": 0.0,
+            "beat_baseline_rate_pct": 40.0,
+            "total_value_usd": 500.0,
+            "avg_value_usd": 100.0,
+            "total_ai_cost_usd": 0.2,
+            "feedback_count": 0,
+            "useful_rate_pct": null,
+            "noise_rate_pct": null
+          },
+          "human": {
+            "prediction_count": 5,
+            "evaluated_count": 5,
+            "sample_status": "sufficient",
+            "avg_lift_over_baseline": 40.0,
+            "beat_baseline_rate_pct": 80.0,
+            "total_value_usd": 1600.0,
+            "avg_value_usd": 320.0,
+            "total_ai_cost_usd": 0.0,
+            "feedback_count": 0,
+            "useful_rate_pct": null,
+            "noise_rate_pct": null
+          }
+        },
+        "counterfactual_vs_rule": {
+          "rule_only": {
+            "incremental_lift_vs_rule": 0.0,
+            "incremental_avg_value_usd": 0.0,
+            "total_incremental_value_usd": 0.0,
+            "total_ai_cost_usd": 0.0,
+            "incremental_roi_per_ai_dollar": null,
+            "roi_note": "Deterministic $0.00 baseline reference.",
+            "recommendation": "baseline_reference"
+          },
+          "local_model": {
+            "incremental_lift_vs_rule": 40.0,
+            "incremental_avg_value_usd": 240.0,
+            "total_incremental_value_usd": 1200.0,
+            "total_ai_cost_usd": 0.0,
+            "incremental_roi_per_ai_dollar": null,
+            "roi_note": "$0.00 AI spend (local/human tier \u2014 infinite ROI denominator guarded).",
+            "recommendation": "keep_local_default"
+          },
+          "cloud_model": {
+            "incremental_lift_vs_rule": 0.0,
+            "incremental_avg_value_usd": 100.0,
+            "total_incremental_value_usd": 500.0,
+            "total_ai_cost_usd": 0.2,
+            "incremental_roi_per_ai_dollar": 2500.0,
+            "roi_note": "$2500.0000 incremental value per $1.00 AI spend.",
+            "recommendation": "downgrade_cloud_to_local"
+          },
+          "human": {
+            "incremental_lift_vs_rule": 40.0,
+            "incremental_avg_value_usd": 320.0,
+            "total_incremental_value_usd": 1600.0,
+            "total_ai_cost_usd": 0.0,
+            "incremental_roi_per_ai_dollar": null,
+            "roi_note": "$0.00 AI spend (local/human tier \u2014 infinite ROI denominator guarded).",
+            "recommendation": "human_in_loop_positive"
+          }
+        },
+        "by_rule": [
+          {
+            "rule_name": "broad_press_release_chatter",
+            "prediction_count": 6,
+            "evaluated_count": 0,
+            "feedback_count": 6,
+            "useful_count": 2,
+            "noise_count": 4,
+            "noise_rate_pct": 66.67,
+            "avg_lift_over_baseline": null,
+            "beat_baseline_rate_pct": null,
+            "sample_status": "sufficient"
+          },
+          {
+            "rule_name": "competitor_pricing_or_product_shift",
+            "prediction_count": 21,
+            "evaluated_count": 20,
+            "feedback_count": 0,
+            "useful_count": 0,
+            "noise_count": 0,
+            "noise_rate_pct": null,
+            "avg_lift_over_baseline": 20.0,
+            "beat_baseline_rate_pct": 60.0,
+            "sample_status": "insufficient_sample"
+          }
+        ]
+      },
+      "markets": {
+        "ok": true,
+        "domain": "markets",
+        "horizon_label": "30d",
+        "evaluated_at": "2026-12-06T15:29:22Z",
+        "since_utc": null,
+        "min_sample_size": 5,
+        "total_predictions": 20,
+        "variants": {
+          "rule_only": {
+            "prediction_count": 5,
+            "evaluated_count": 5,
+            "sample_status": "sufficient",
+            "avg_lift_over_baseline": 1.1,
+            "beat_baseline_rate_pct": 100.0,
+            "total_value_usd": 550.0,
+            "avg_value_usd": 110.0,
+            "total_ai_cost_usd": 0.0,
+            "feedback_count": 0,
+            "useful_rate_pct": null,
+            "noise_rate_pct": null
+          },
+          "local_model": {
+            "prediction_count": 5,
+            "evaluated_count": 5,
+            "sample_status": "sufficient",
+            "avg_lift_over_baseline": 3.4,
+            "beat_baseline_rate_pct": 100.0,
+            "total_value_usd": 1700.0,
+            "avg_value_usd": 340.0,
+            "total_ai_cost_usd": 0.0,
+            "feedback_count": 0,
+            "useful_rate_pct": null,
+            "noise_rate_pct": null
+          },
+          "cloud_model": {
+            "prediction_count": 5,
+            "evaluated_count": 5,
+            "sample_status": "sufficient",
+            "avg_lift_over_baseline": 3.6,
+            "beat_baseline_rate_pct": 100.0,
+            "total_value_usd": 1800.0,
+            "avg_value_usd": 360.0,
+            "total_ai_cost_usd": 0.3,
+            "feedback_count": 0,
+            "useful_rate_pct": null,
+            "noise_rate_pct": null
+          },
+          "human": {
+            "prediction_count": 5,
+            "evaluated_count": 5,
+            "sample_status": "sufficient",
+            "avg_lift_over_baseline": 4.1,
+            "beat_baseline_rate_pct": 100.0,
+            "total_value_usd": 2050.0,
+            "avg_value_usd": 410.0,
+            "total_ai_cost_usd": 0.0,
+            "feedback_count": 0,
+            "useful_rate_pct": null,
+            "noise_rate_pct": null
+          }
+        },
+        "counterfactual_vs_rule": {
+          "rule_only": {
+            "incremental_lift_vs_rule": 0.0,
+            "incremental_avg_value_usd": 0.0,
+            "total_incremental_value_usd": 0.0,
+            "total_ai_cost_usd": 0.0,
+            "incremental_roi_per_ai_dollar": null,
+            "roi_note": "Deterministic $0.00 baseline reference.",
+            "recommendation": "baseline_reference"
+          },
+          "local_model": {
+            "incremental_lift_vs_rule": 2.3,
+            "incremental_avg_value_usd": 230.0,
+            "total_incremental_value_usd": 1150.0,
+            "total_ai_cost_usd": 0.0,
+            "incremental_roi_per_ai_dollar": null,
+            "roi_note": "$0.00 AI spend (local/human tier \u2014 infinite ROI denominator guarded).",
+            "recommendation": "keep_local_default"
+          },
+          "cloud_model": {
+            "incremental_lift_vs_rule": 2.5,
+            "incremental_avg_value_usd": 250.0,
+            "total_incremental_value_usd": 1250.0,
+            "total_ai_cost_usd": 0.3,
+            "incremental_roi_per_ai_dollar": 4166.6667,
+            "roi_note": "$4166.6667 incremental value per $1.00 AI spend.",
+            "recommendation": "keep_manual_cloud_escalation"
+          },
+          "human": {
+            "incremental_lift_vs_rule": 3.0,
+            "incremental_avg_value_usd": 300.0,
+            "total_incremental_value_usd": 1500.0,
+            "total_ai_cost_usd": 0.0,
+            "incremental_roi_per_ai_dollar": null,
+            "roi_note": "$0.00 AI spend (local/human tier \u2014 infinite ROI denominator guarded).",
+            "recommendation": "human_in_loop_positive"
+          }
+        },
+        "by_rule": [
+          {
+            "rule_name": "value_drawdown_watch",
+            "prediction_count": 20,
+            "evaluated_count": 20,
+            "feedback_count": 0,
+            "useful_count": 0,
+            "noise_count": 0,
+            "noise_rate_pct": null,
+            "avg_lift_over_baseline": 3.05,
+            "beat_baseline_rate_pct": 100.0,
+            "sample_status": "insufficient_sample"
+          }
+        ]
+      }
+    },
+    "weekly_proposal": {
+      "auto_applied": false,
+      "flagged_noisy_rules": [
+        {
+          "rule_name": "broad_press_release_chatter",
+          "prediction_count": 6,
+          "evaluated_count": 0,
+          "feedback_count": 6,
+          "useful_count": 2,
+          "noise_count": 4,
+          "noise_rate_pct": 66.67,
+          "avg_lift_over_baseline": null,
+          "beat_baseline_rate_pct": null,
+          "sample_status": "sufficient"
+        }
+      ],
+      "cloud_downgrade_advisories": [
+        {
+          "variant": "cloud_model",
+          "incremental_lift_vs_rule": 0.0,
+          "incremental_avg_value_usd": 100.0,
+          "total_incremental_value_usd": 500.0,
+          "total_ai_cost_usd": 0.2,
+          "incremental_roi_per_ai_dollar": 2500.0,
+          "roi_note": "$2500.0000 incremental value per $1.00 AI spend.",
+          "recommendation": "downgrade_cloud_to_local"
+        }
+      ],
+      "proposal_markdown": "# ProofLedger Weekly Change Proposal \u2014 `competitive_intel`\n\n- **STATUS:** `PENDING_HUMAN_APPROVAL`\n- **AUTO_APPLIED:** `FALSE` *(Weekly Self-Review never mutates thresholds, YAML policies, or ledger rows)*\n- **Generated At (UTC):** `2026-12-06T23:00:00Z`\n- **Noise Threshold:** `> 50.0%` (minimum rated samples: `5`)\n\n## 1. High-Noise Rules Flagged for Tightening / Pause\n\n| Rule | Rated Feedback | Useful / Noise | Noise Rate | Avg Lift vs. Baseline | Proposed Human Action |\n| :--- | :---: | :---: | :---: | :---: | :--- |\n| `broad_press_release_chatter` | 6 | 2 / 4 | **66.67%** | N/A | Tighten trigger threshold or set rule paused pending PR review |\n\n## 2. Counterfactual AI Spend & Model-Tier Advisories\n\n| Variant | Incremental Lift vs. Rule | AI Spend (USD) | Incremental ROI / AI $ | Proposed Governance Action |\n| :--- | :---: | :---: | :---: | :--- |\n| `cloud_model` | 0.0 | $0.2000 | $2500.0000 | Downgrade `model_tier` to `local` in agent policy YAML via human PR |\n\n## 3. Variant Summary Snapshot\n- Total frozen predictions in `competitive_intel`: **27**\n- Human sign-off is required before modifying any rule threshold, watchlist parameter, or `aegis/policies/*.yaml`.\n"
+    }
+  },
+  "charts_and_macro": {
+    "synthetic_sample": true,
+    "symbol": "SYNTH-SEMI (Demo Ticker)",
+    "baseline": "SPY (Synthetic Normalized Baseline = 100)",
+    "series": [
+      {
+        "date": "2026-09-15",
+        "synth_asset": 100.55,
+        "spy_baseline": 100.22
+      },
+      {
+        "date": "2026-09-16",
+        "synth_asset": 101.1,
+        "spy_baseline": 100.44
+      },
+      {
+        "date": "2026-09-17",
+        "synth_asset": 101.65,
+        "spy_baseline": 100.66
+      },
+      {
+        "date": "2026-09-18",
+        "synth_asset": 102.2,
+        "spy_baseline": 100.88
+      },
+      {
+        "date": "2026-09-19",
+        "synth_asset": 102.75,
+        "spy_baseline": 101.1
+      },
+      {
+        "date": "2026-09-20",
+        "synth_asset": 103.3,
+        "spy_baseline": 101.32
+      },
+      {
+        "date": "2026-09-21",
+        "synth_asset": 103.85,
+        "spy_baseline": 101.54
+      },
+      {
+        "date": "2026-09-22",
+        "synth_asset": 104.4,
+        "spy_baseline": 101.76
+      },
+      {
+        "date": "2026-09-23",
+        "synth_asset": 104.95,
+        "spy_baseline": 101.98
+      },
+      {
+        "date": "2026-09-24",
+        "synth_asset": 105.5,
+        "spy_baseline": 102.2
+      },
+      {
+        "date": "2026-09-25",
+        "synth_asset": 106.05,
+        "spy_baseline": 102.42
+      },
+      {
+        "date": "2026-09-26",
+        "synth_asset": 106.6,
+        "spy_baseline": 102.64
+      },
+      {
+        "date": "2026-09-27",
+        "synth_asset": 107.15,
+        "spy_baseline": 102.86
+      },
+      {
+        "date": "2026-09-28",
+        "synth_asset": 107.7,
+        "spy_baseline": 103.08
+      },
+      {
+        "date": "2026-09-29",
+        "synth_asset": 108.25,
+        "spy_baseline": 103.3
+      },
+      {
+        "date": "2026-09-30",
+        "synth_asset": 108.8,
+        "spy_baseline": 103.52
+      },
+      {
+        "date": "2026-10-01",
+        "synth_asset": 109.35,
+        "spy_baseline": 103.74
+      },
+      {
+        "date": "2026-10-02",
+        "synth_asset": 109.9,
+        "spy_baseline": 103.96
+      },
+      {
+        "date": "2026-10-03",
+        "synth_asset": 110.45,
+        "spy_baseline": 104.18
+      },
+      {
+        "date": "2026-10-04",
+        "synth_asset": 111.0,
+        "spy_baseline": 104.4
+      },
+      {
+        "date": "2026-10-05",
+        "synth_asset": 111.55,
+        "spy_baseline": 104.62
+      },
+      {
+        "date": "2026-10-06",
+        "synth_asset": 112.1,
+        "spy_baseline": 104.84
+      },
+      {
+        "date": "2026-10-07",
+        "synth_asset": 110.75,
+        "spy_baseline": 104.92
+      },
+      {
+        "date": "2026-10-08",
+        "synth_asset": 109.4,
+        "spy_baseline": 105.0
+      },
+      {
+        "date": "2026-10-09",
+        "synth_asset": 108.05,
+        "spy_baseline": 105.08
+      },
+      {
+        "date": "2026-10-10",
+        "synth_asset": 106.7,
+        "spy_baseline": 105.16
+      },
+      {
+        "date": "2026-10-11",
+        "synth_asset": 105.35,
+        "spy_baseline": 105.24
+      },
+      {
+        "date": "2026-10-12",
+        "synth_asset": 104.0,
+        "spy_baseline": 105.32
+      },
+      {
+        "date": "2026-10-13",
+        "synth_asset": 102.65,
+        "spy_baseline": 105.4
+      },
+      {
+        "date": "2026-10-14",
+        "synth_asset": 101.3,
+        "spy_baseline": 105.48
+      },
+      {
+        "date": "2026-10-15",
+        "synth_asset": 99.95,
+        "spy_baseline": 105.56
+      },
+      {
+        "date": "2026-10-16",
+        "synth_asset": 98.6,
+        "spy_baseline": 105.64
+      },
+      {
+        "date": "2026-10-17",
+        "synth_asset": 97.25,
+        "spy_baseline": 105.72
+      },
+      {
+        "date": "2026-10-18",
+        "synth_asset": 95.9,
+        "spy_baseline": 105.8
+      },
+      {
+        "date": "2026-10-19",
+        "synth_asset": 96.75,
+        "spy_baseline": 105.98
+      },
+      {
+        "date": "2026-10-20",
+        "synth_asset": 97.6,
+        "spy_baseline": 106.16
+      },
+      {
+        "date": "2026-10-21",
+        "synth_asset": 98.45,
+        "spy_baseline": 106.34
+      },
+      {
+        "date": "2026-10-22",
+        "synth_asset": 99.3,
+        "spy_baseline": 106.52
+      },
+      {
+        "date": "2026-10-23",
+        "synth_asset": 100.15,
+        "spy_baseline": 106.7
+      },
+      {
+        "date": "2026-10-24",
+        "synth_asset": 101.0,
+        "spy_baseline": 106.88
+      },
+      {
+        "date": "2026-10-25",
+        "synth_asset": 101.85,
+        "spy_baseline": 107.06
+      },
+      {
+        "date": "2026-10-26",
+        "synth_asset": 102.7,
+        "spy_baseline": 107.24
+      },
+      {
+        "date": "2026-10-27",
+        "synth_asset": 103.55,
+        "spy_baseline": 107.42
+      },
+      {
+        "date": "2026-10-28",
+        "synth_asset": 104.4,
+        "spy_baseline": 107.6
+      },
+      {
+        "date": "2026-10-29",
+        "synth_asset": 105.25,
+        "spy_baseline": 107.78
+      },
+      {
+        "date": "2026-10-30",
+        "synth_asset": 106.1,
+        "spy_baseline": 107.96
+      },
+      {
+        "date": "2026-10-31",
+        "synth_asset": 106.95,
+        "spy_baseline": 108.14
+      },
+      {
+        "date": "2026-11-01",
+        "synth_asset": 107.8,
+        "spy_baseline": 108.32
+      },
+      {
+        "date": "2026-11-02",
+        "synth_asset": 108.65,
+        "spy_baseline": 108.5
+      },
+      {
+        "date": "2026-11-03",
+        "synth_asset": 109.5,
+        "spy_baseline": 108.68
+      },
+      {
+        "date": "2026-11-04",
+        "synth_asset": 110.35,
+        "spy_baseline": 108.86
+      },
+      {
+        "date": "2026-11-05",
+        "synth_asset": 111.2,
+        "spy_baseline": 109.04
+      },
+      {
+        "date": "2026-11-06",
+        "synth_asset": 112.05,
+        "spy_baseline": 109.22
+      },
+      {
+        "date": "2026-11-07",
+        "synth_asset": 112.9,
+        "spy_baseline": 109.4
+      },
+      {
+        "date": "2026-11-08",
+        "synth_asset": 113.75,
+        "spy_baseline": 109.58
+      }
+    ],
+    "markers": [
+      {
+        "date": "2026-10-18",
+        "price": 95.9,
+        "label": "Rule Trigger + Local Memo (WAIT -> CONFIRM)",
+        "variant": "local_model"
+      },
+      {
+        "date": "2026-10-29",
+        "price": 105.25,
+        "label": "30d Counterfactual Beat SPY (+6.4% synthetic)",
+        "variant": "proofledger"
+      }
+    ],
+    "macro_cards": [
+      {
+        "series_id": "DGS10",
+        "title": "10Y Treasury Yield (Synthetic Sample)",
+        "value": "4.18%",
+        "delta": "+5 bps wk",
+        "source": "FRED public_domain sample"
+      },
+      {
+        "series_id": "T10Y2Y",
+        "title": "10Y-2Y Spread (Synthetic Sample)",
+        "value": "+0.22%",
+        "delta": "uninverted",
+        "source": "FRED public_domain sample"
+      },
+      {
+        "series_id": "FEDFUNDS",
+        "title": "Effective Fed Funds (Synthetic Sample)",
+        "value": "4.58%",
+        "delta": "steady",
+        "source": "FRED public_domain sample"
+      },
+      {
+        "series_id": "UNRATE",
+        "title": "Unemployment Rate (Synthetic Sample)",
+        "value": "4.1%",
+        "delta": "+0.0pp mo",
+        "source": "FRED public_domain sample"
+      }
+    ]
+  }
+}
