@@ -1,0 +1,18 @@
+# Intelligence Desk Analyst Agent Policy — Local default; manual budget-capped cheap_cloud escalation
+id: analyst-agent
+owner: intel-desk-ops
+description: Synthesizes executive Decision Memos over verified Scout evidence
+allowed_tools:
+  - draft_decision_memo
+allowed_data_scope: public
+model_tier: cheap_cloud
+monthly_budget_usd: 5.0
+rate_limit:
+  max_requests: 20
+  window_seconds: 60
+max_retries: 2
+kill_switch: true
+allowed_hosts:
+  - localhost
+  - 127.0.0.1
+  - openrouter.ai

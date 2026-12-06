@@ -1,0 +1,19 @@
+# Intelligence Desk Red-Team Agent Policy — Mandatory pre-freeze counterevidence & look-ahead audit
+id: red-team-agent
+owner: risk-governance
+description: Blocks look-ahead bias or ungrounded drafts before freezing into ProofLedger via MCP
+allowed_tools:
+  - audit_decision_memo
+  - freeze_prediction
+  - run_backtest
+allowed_data_scope: public
+model_tier: local
+monthly_budget_usd: 0.0
+rate_limit:
+  max_requests: 20
+  window_seconds: 60
+max_retries: 2
+kill_switch: true
+allowed_hosts:
+  - localhost
+  - 127.0.0.1
