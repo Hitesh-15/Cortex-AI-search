@@ -52,3 +52,12 @@
 1. **Disable Hidden Thinking (`think=False`) for Structured Background JSON:** Leaving `think=True` causes `3/3` timeouts (`182s`) on `gemma4:26b` and `2.5–3.5×` slower runs (`103–106s`) on `gpt-oss:20b`. With `think=False` + `format="json"`, warm latency stays **`33–46s`** at `100%` valid JSON across both models.
 2. **Avoid Frequent Model Swapping on 32 GB RAM:** Cold loading `gemma4:26b` (`18 GB`) costs `53.09s` vs. `21.76s` for `gpt-oss:20b` (`13 GB`). Keeping a single primary local model loaded prevents `50s+` swap penalties.
 3. **Why `gemma4:26b` (`think=False`) Is the Recommended Primary:** Identical `3/3` verdict consistency (`wait` / `monitor`), steadier Buffett scoring (`5–6` vs. `2–4`), and fast warm latency (`33.28s–38.95s`).
+
+---
+
+## Phase B5 Production Memo Quality Verification (`2026-12-06`)
+- **Production Path Verified:** `private_assistant.markets.attribution.synthesize_local_decision_memo` -> `OllamaClient.generate(..., format_json=True, think=False, allow_cloud_fallback=False)` (with automatic HTTP 400 fallback for non-thinking models in `private_assistant/ollama_client.py`).
+- **Command Run (`$0.00`, offline Ollama on `83SE` / `Intel Core Ultra 7 355` / `31.52 GB` RAM / Ollama `0.40.20`):**
+  `python -c "... synthesize_local_decision_memo(OllamaClient(base_url='http://localhost:11434', default_model='gemma4:26b'), 'MU', 'value_drawdown_watch', ...) ..."`
+- **Measured Result (Cold Run):** `123.11s` wall time, `520` compact evidence chars, `fallback_reason=null`, **`11/11` required structured memo keys present**, `verdict="wait"`, `next_action="monitor"`, `buffett_score="6"`, `has_plain_context=true`.
+- **Kept Production Setting:** `format_json=True`, `think=False`, `gemma4:26b` default (`OLLAMA_DEFAULT_MODEL`). `think=True` remains disabled because `3/3` runs timed out at `180s` (`182.05s–182.06s`) on `gemma4:26b` on 32 GB CPU RAM.
