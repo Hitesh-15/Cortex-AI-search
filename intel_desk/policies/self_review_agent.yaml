@@ -1,0 +1,19 @@
+# Intelligence Desk Self-Review Agent Policy — Weekly ROI evaluation & proposal-only governance
+id: self-review-agent
+owner: risk-governance
+description: Evaluates outcomes via ProofLedger MCP and Aegis FinOps savings at $0.00 AI spend
+allowed_tools:
+  - evaluate_roi
+  - run_weekly_self_review
+  - get_savings_report
+allowed_data_scope: public
+model_tier: local
+monthly_budget_usd: 0.0
+rate_limit:
+  max_requests: 10
+  window_seconds: 60
+max_retries: 1
+kill_switch: true
+allowed_hosts:
+  - localhost
+  - 127.0.0.1
