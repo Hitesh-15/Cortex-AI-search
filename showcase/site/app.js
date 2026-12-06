@@ -3,29 +3,74 @@
 (function () {
   const NODE_DETAILS = {
     cortex_mcp: {
-      role: "System 1 — Cortex Core MCP (private_assistant/mcp/cortex_mcp.py)",
-      tools: ["get_health", "get_verified_snapshot", "get_markets_digest", "run_backtest", "query_local_vault"],
-      controls: "Kill switch MCP_ENABLED=false; returns null + missing_reason on absent fields; Vault refuses non-loopback or non-stdio callers.",
-      enterprise_reuse: "Citation-locked Quantitative Truth Layer eliminating hallucinated financial metrics and unsafe RAG exfiltration.",
+      title: "Step 1 · Cortex Core Engine (Verified Facts & Math)",
+      what_it_does: "Fetches official public filings, economic series, and market bars, computes every ratio and backtest in Python code, and queries private documents strictly offline.",
+      risk_prevented: "Eliminates LLM math hallucinations and forces explicit 'null + reason' honesty whenever source data is missing.",
+      enterprise_reuse: "Any enterprise copilot needs a citation-locked Quantitative Truth Layer before generating executive memos or customer replies.",
+      technical: {
+        module: "private_assistant/mcp/cortex_mcp.py",
+        tools: ["get_health", "get_verified_snapshot", "get_markets_digest", "run_backtest", "query_local_vault"],
+        kill_switch: "MCP_ENABLED=false",
+      },
     },
     aegis: {
-      role: "System 2 — Aegis Policy & Spend Gateway (aegis/)",
-      tools: ["authorize_call", "get_savings_report"],
-      controls: "Zero Cortex imports; YAML policies with kill_switch: true default; DLP upgrades private text to local-only; append-only SQLite audit log.",
-      enterprise_reuse: "Drop-in AI DLP & FinOps proxy giving CISOs privacy guarantees and CFOs per-agent monthly budget circuit breakers.",
-    },
-    proofledger: {
-      role: "System 3 — ProofLedger Evaluation & ROI Engine (proofledger/)",
-      tools: ["freeze_prediction", "record_outcome", "record_feedback", "evaluate_roi", "run_weekly_self_review"],
-      controls: "SQLite BEFORE UPDATE/DELETE ABORT triggers; 1:1 outcome deduplication; weekly >50% noise review writes human-only proposals.",
-      enterprise_reuse: "Anti-'AI theater' ROI audit framework comparing deterministic rules vs. local AI vs. paid cloud vs. human calls.",
+      title: "Step 2 · Aegis Policy Gateway (MDM for AI Agents)",
+      what_it_does: "Enrolls every autonomous agent with a declarative YAML policy, scans payloads for sensitive PII/keys, routes private tasks to local AI, and enforces monthly dollar caps.",
+      risk_prevented: "Stops confidential data leakage to third-party APIs and prevents runaway background cloud spend.",
+      enterprise_reuse: "Zero-dependency AI DLP & FinOps proxy giving CISOs policy enforcement and CFOs per-team dollar circuit breakers.",
+      technical: {
+        package: "aegis/ (0 Cortex imports, Python stdlib only)",
+        tools: ["authorize_call", "get_savings_report"],
+        policies: "aegis/policies/*.yaml (kill_switch: true default)",
+      },
     },
     intel_desk: {
-      role: "System 4 — Intelligence Desk (intel_desk/)",
-      tools: ["ScoutAgent", "AnalystAgent", "RedTeamAgent", "SelfReviewAgent"],
-      controls: "Zero direct DB/SQLite imports; B2B public sources allowlisted (10-K, press, jobs, pricing); Red-Team blocks look-ahead bias before freeze.",
-      enterprise_reuse: "Zero-trust multi-agent strategy & competitive-intel workflow with Maker -> Red-Team Checker separation of duties.",
+      title: "Step 3 · Intelligence Desk (4-Agent Maker + Checker Team)",
+      what_it_does: "Coordinates Scout, Analyst, Red-Team, and Weekly Review agents over MCP tools to monitor competitors (10-Ks, press, jobs, pricing) or market triggers.",
+      risk_prevented: "Blocks one-sided memos, ungrounded claims, prompt injections in public pages, and future-dated look-ahead leakage.",
+      enterprise_reuse: "Reusable B2B competitive-intel and strategy desk enforcing clean separation between drafting and adversarial verification.",
+      technical: {
+        package: "intel_desk/ (0 direct DB/SQLite imports in agents)",
+        agents: ["ScoutAgent", "AnalystAgent", "RedTeamAgent", "SelfReviewAgent"],
+        kill_switch: "INTEL_DESK_ENABLED=false",
+      },
     },
+    proofledger: {
+      title: "Step 4 · ProofLedger Evaluator (Counterfactual ROI Engine)",
+      what_it_does: "Freezes vetted calls before outcomes occur, compares Rules vs. Local AI vs. Paid Cloud AI vs. Humans, and drafts human-approved proposals when rules exceed 50% noise.",
+      risk_prevented: "Eliminates 'AI theater' where teams pay for frontier models that fail to beat simple deterministic heuristics.",
+      enterprise_reuse: "Board-ready ROI audit engine quantifying value per AI dollar across underwriting, lead scoring, triage, or research.",
+      technical: {
+        package: "proofledger/ (0 Cortex imports, SQLite ABORT triggers)",
+        tools: ["freeze_prediction", "record_outcome", "record_feedback", "evaluate_roi", "run_weekly_self_review"],
+        kill_switch: "PROOFLEDGER_ENABLED=false",
+      },
+    },
+  };
+
+  const VARIANT_LABELS = {
+    rule_only: "Simple Rule ($0)",
+    local_model: "Local AI on Laptop ($0)",
+    cloud_model: "Paid Cloud AI",
+    human: "Human Analyst",
+  };
+
+  const REASON_LABELS = {
+    AUTHORIZED: "Allowed Within Policy",
+    PRIVATE_DATA_CLOUD_BLOCKED: "Blocked: Private Data -> Cloud",
+    MODEL_TIER_EXCEEDED: "Blocked: Over Approved Budget Tier",
+    CLOUD_ESCALATION_DISABLED: "Blocked: Cloud Escalation Off",
+    RATE_LIMIT_EXCEEDED: "Blocked: Rate Limit Reached",
+    MONTHLY_BUDGET_EXCEEDED: "Blocked: Monthly Dollar Cap Reached",
+  };
+
+  const RECOMMENDATION_LABELS = {
+    baseline_reference: "Baseline Benchmark",
+    keep_local_default: "Keep Free Local Default",
+    downgrade_cloud_to_local: "Recommend: Downgrade to Free Local AI",
+    keep_manual_cloud_escalation: "Worth Paid Spend (Keep Manual)",
+    human_in_loop_positive: "Strong Human Value-Add",
+    collect_more_samples: "Need More Samples (Min 5)",
   };
 
   let state = {
@@ -45,11 +90,43 @@
       .replace(/'/g, "&#39;");
   }
 
+  function friendlyVariant(key) {
+    return VARIANT_LABELS[key] || String(key || "");
+  }
+
+  function friendlyReason(code) {
+    return REASON_LABELS[code] || String(code || "");
+  }
+
+  function friendlyRecommendation(rec) {
+    return RECOMMENDATION_LABELS[rec] || String(rec || "");
+  }
+
   function renderFlywheel(nodeKey) {
     const info = NODE_DETAILS[nodeKey] || NODE_DETAILS.cortex_mcp;
     const box = document.getElementById("flywheel-inspector");
     if (box) {
-      box.textContent = JSON.stringify(info, null, 2);
+      box.innerHTML = `
+        <div style="font-weight:700;font-size:1rem;margin-bottom:0.75rem;color:#f8fafc;">${escapeHtml(info.title)}</div>
+        <div class="brief-grid">
+          <div class="brief-card">
+            <div class="brief-label">What It Does</div>
+            <div>${escapeHtml(info.what_it_does)}</div>
+          </div>
+          <div class="brief-card">
+            <div class="brief-label">Risk Prevented</div>
+            <div>${escapeHtml(info.risk_prevented)}</div>
+          </div>
+          <div class="brief-card">
+            <div class="brief-label">What an Enterprise Reuses</div>
+            <div>${escapeHtml(info.enterprise_reuse)}</div>
+          </div>
+        </div>
+        <details class="tech-details">
+          <summary>For Engineers: View Technical MCP Boundary &amp; Kill Switch</summary>
+          <pre>${escapeHtml(JSON.stringify(info.technical, null, 2))}</pre>
+        </details>
+      `;
     }
     document.querySelectorAll(".node-card").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.node === nodeKey);
@@ -62,27 +139,30 @@
     const counts = h.verified_suite_counts || {};
     const switches = h.kill_switches || {};
     const swRows = Object.entries(switches)
-      .map(([k, v]) => `<tr><td><code>${escapeHtml(k)}</code></td><td><span class="badge ${v ? "badge-warn" : "badge-good"}">${v ? "true" : "false (fail-closed)"}</span></td></tr>`)
+      .map(([k, v]) => `<tr><td><code>${escapeHtml(k)}</code></td><td><span class="badge ${v ? "badge-warn" : "badge-good"}">${v ? "Enabled" : "Off by Default (Safe)"}</span></td></tr>`)
       .join("");
 
     document.getElementById("panel-health").innerHTML = `
+      <div class="callout-explain">
+        <strong>What you're looking at:</strong> Every autonomous subsystem starts turned <strong>OFF by default</strong> (fail-closed) and runs on a $0.00 local laptop model tuned for fast structured answers without needing GPUs.
+      </div>
       <div class="kpi-grid">
-        <div class="kpi-card"><div class="kpi-label">Sandbox Status</div><div class="kpi-val">${escapeHtml(h.status || "healthy")}</div></div>
-        <div class="kpi-card"><div class="kpi-label">Mocked Tests Verified</div><div class="kpi-val">${escapeHtml(counts.mocked_python_tests)} / ${escapeHtml(counts.mocked_python_tests)}</div></div>
-        <div class="kpi-card"><div class="kpi-label">Warm Local MoE Latency</div><div class="kpi-val">${escapeHtml((bench.warm_latency_sec || []).join("s / "))}s</div></div>
-        <div class="kpi-card"><div class="kpi-label">Phase B5 Memo Schema</div><div class="kpi-val">${escapeHtml(bench.phase_b5_schema_keys)} keys</div></div>
+        <div class="kpi-card"><div class="kpi-label">Sandbox Safety Check</div><div class="kpi-val">Zero Real User Data</div></div>
+        <div class="kpi-card"><div class="kpi-label">Automated Tests Verified</div><div class="kpi-val">${escapeHtml(counts.mocked_python_tests)} Passed (Pre-F)</div></div>
+        <div class="kpi-card"><div class="kpi-label">Warm Local AI Speed</div><div class="kpi-val">${escapeHtml((bench.warm_latency_sec || []).join("s / "))}s</div></div>
+        <div class="kpi-card"><div class="kpi-label">Structured Output Accuracy</div><div class="kpi-val">${escapeHtml(bench.phase_b5_schema_keys)} Schema Keys</div></div>
       </div>
       <div class="trace-grid">
         <div class="trace-card">
-          <h4>Default Fail-Closed Kill Switches</h4>
-          <table><thead><tr><th>Flag</th><th>Default State</th></tr></thead><tbody>${swRows}</tbody></table>
+          <h4>Safety Kill Switches (Every Module Off Until Explicitly Enabled)</h4>
+          <table><thead><tr><th>System Flag</th><th>Default State</th></tr></thead><tbody>${swRows}</tbody></table>
         </div>
         <div class="trace-card">
-          <h4>Measured 32 GB CPU Benchmark ($0.00)</h4>
-          <p><strong>Host:</strong> ${escapeHtml(bench.hardware)}</p>
+          <h4>Real Laptop Benchmark ($0.00 Local Inference)</h4>
+          <p><strong>Test Machine:</strong> ${escapeHtml(bench.hardware)}</p>
           <p><strong>Primary Model:</strong> <code>${escapeHtml(bench.primary_model)}</code></p>
-          <p><strong>Cold Load+Eval:</strong> ${escapeHtml(bench.cold_latency_sec)}s | <strong>Success:</strong> ${escapeHtml(bench.json_success_rate)}</p>
-          <p><strong>Think=True Failure Mode:</strong> ${escapeHtml(bench.think_true_timeout_rate)}</p>
+          <p><strong>Measured Speed:</strong> ${escapeHtml(bench.cold_latency_sec)}s first load, then 33.3s–39.0s warm (${escapeHtml(bench.json_success_rate)} valid JSON).</p>
+          <p><strong>Key Engineering Win:</strong> Turning off hidden thinking fixed ${escapeHtml(bench.think_true_timeout_rate)}.</p>
         </div>
       </div>
     `;
@@ -90,41 +170,47 @@
 
   function renderScorecardPanel(data) {
     const traceRoot = data.intel_desk_trace || {};
-    const run = state.deskScenario === "lookahead" ? traceRoot.blocked_lookahead_run : traceRoot.passing_b2b_run;
+    const isLeak = state.deskScenario === "lookahead";
+    const run = isLeak ? traceRoot.blocked_lookahead_run : traceRoot.passing_b2b_run;
     const rt = (run && run.red_team) || {};
     const draft = (run && run.draft) || {};
     const scout = (run && run.scout) || {};
     const approved = Boolean(rt.approved);
-    const mcpCalls = (traceRoot.mcp_call_log || []).slice(0, 10)
+    const mcpCalls = (traceRoot.mcp_call_log || []).slice(0, 8)
       .map(([srv, tool]) => `<tr><td><code>${escapeHtml(srv)}</code></td><td><code>${escapeHtml(tool)}</code></td></tr>`)
       .join("");
 
     document.getElementById("panel-scorecard").innerHTML = `
+      <div class="callout-explain">
+        <strong>What you're looking at:</strong> Our 4-agent B2B Competitive Intelligence team tracks public competitor moves (10-K filings, press releases, job postings, pricing pages). An independent <strong>Red-Team</strong> agent blocks weak or future-dated research before it enters the ledger.
+      </div>
       <div class="cta-row" style="margin-bottom:1rem;">
-        <button class="btn ${state.deskScenario === "pass" ? "btn-primary" : ""}" type="button" id="btn-sc-pass">Primary B2B Pass (SYNTH-ACME)</button>
-        <button class="btn ${state.deskScenario === "lookahead" ? "btn-primary" : ""}" type="button" id="btn-sc-leak">Look-Ahead Rejection Test (SYNTH-LOOKAHEAD)</button>
+        <button class="btn ${!isLeak ? "btn-primary" : ""}" type="button" id="btn-sc-pass">Clean Competitor Report (SYNTH-ACME — Approved)</button>
+        <button class="btn ${isLeak ? "btn-primary" : ""}" type="button" id="btn-sc-leak">Future-Dated Report (SYNTH-LOOKAHEAD — Blocked)</button>
       </div>
       <div class="trace-grid">
         <div class="trace-card">
-          <h4>1. Scout Agent (Public Only)</h4>
-          <p><strong>Subject:</strong> <code>${escapeHtml(scout.subject_id)}</code></p>
-          <p><strong>Rule:</strong> <code>${escapeHtml(scout.rule_name)}</code></p>
-          <p><strong>Sources:</strong> ${escapeHtml((scout.source_types_present || []).join(", "))}</p>
+          <h4>1. Scout Agent (Collects Public Sources)</h4>
+          <p><strong>Target Company:</strong> <code>${escapeHtml(scout.subject_id)}</code></p>
+          <p><strong>Detected Signal:</strong> <code>${escapeHtml(scout.rule_name)}</code></p>
+          <p><strong>Public Sources Used:</strong> ${escapeHtml((scout.source_types_present || []).join(", "))}</p>
         </div>
         <div class="trace-card">
-          <h4>2. Analyst Agent (Local Default)</h4>
-          <p><strong>Model:</strong> <code>${escapeHtml(draft.model_name)}</code> (${escapeHtml(draft.variant)})</p>
-          <p><strong>Spend:</strong> $${escapeHtml(Number(draft.ai_cost_usd || 0).toFixed(4))}</p>
+          <h4>2. Analyst Agent (Drafts on Free Local AI)</h4>
+          <p><strong>Tier Used:</strong> ${escapeHtml(friendlyVariant(draft.variant))} (<code>${escapeHtml(draft.model_name)}</code>)</p>
+          <p><strong>AI Cost:</strong> $${escapeHtml(Number(draft.ai_cost_usd || 0).toFixed(4))}</p>
           <p>${escapeHtml(draft.thesis)}</p>
         </div>
         <div class="trace-card">
-          <h4>3. Red-Team Pre-Freeze Gate</h4>
-          <p><span class="badge ${approved ? "badge-good" : "badge-bad"}">${escapeHtml(rt.code || (approved ? "FROZEN" : "REJECTED"))}</span></p>
-          <p>${approved ? "Verified counterevidence, invalidation triggers & all filing dates <= as_of_date." : escapeHtml((rt.rejection_reasons || []).join("; "))}</p>
+          <h4>3. Red-Team Checker (Blocks Flaws Before Save)</h4>
+          <p><span class="badge ${approved ? "badge-good" : "badge-bad"}">${approved ? "APPROVED &amp; LOCKED IN LEDGER" : "BLOCKED BY RED-TEAM"}</span></p>
+          <p>${approved ? "Verified: counterevidence present, clear invalidation trigger defined, and zero look-ahead dates." : escapeHtml((rt.rejection_reasons || []).join("; "))}</p>
         </div>
       </div>
-      <h4 style="margin:1.1rem 0 0.4rem;">Recent In-Process MCP Bus Call Log (Zero Direct DB Access)</h4>
-      <table><thead><tr><th>MCP Server</th><th>Tool Invoked</th></tr></thead><tbody>${mcpCalls}</tbody></table>
+      <details class="tech-details">
+        <summary>For Engineers: Inspect Agent MCP Call Trail (${escapeHtml((traceRoot.mcp_call_log || []).length)} MCP calls logged; 0 direct DB queries)</summary>
+        <table><thead><tr><th>MCP Server</th><th>Tool Called</th></tr></thead><tbody>${mcpCalls}</tbody></table>
+      </details>
     `;
 
     document.getElementById("btn-sc-pass").addEventListener("click", () => {
@@ -143,33 +229,42 @@
     const variants = roi.variants || {};
     const cf = roi.counterfactual_vs_rule || {};
     const prop = pl.weekly_proposal || {};
+    const domainExplainer = state.roiDomain === "competitive_intel"
+      ? "Measuring B2B Competitive Intelligence against a 40% keyword-alert baseline ($100/hr analyst value). Notice Paid Cloud AI underperformed the free Local AI and was automatically flagged for downgrade."
+      : "Measuring Stock Research triggers against the S&P 500 (SPY) benchmark on a $10,000 synthetic position size.";
 
     const rows = Object.entries(variants).map(([vName, st]) => {
       const c = cf[vName] || {};
-      const roiTxt = c.incremental_roi_per_ai_dollar != null ? `$${Number(c.incremental_roi_per_ai_dollar).toFixed(2)}` : "$0 tier";
+      const roiTxt = c.incremental_roi_per_ai_dollar != null ? `$${Number(c.incremental_roi_per_ai_dollar).toFixed(2)} / $1 AI` : "$0 tier";
+      const recText = friendlyRecommendation(c.recommendation);
+      const badgeCls = c.recommendation === "downgrade_cloud_to_local" ? "badge-warn" : (c.recommendation === "keep_local_default" || c.recommendation === "keep_manual_cloud_escalation" ? "badge-good" : "badge-info");
       return `<tr>
-        <td><code>${escapeHtml(vName)}</code></td>
+        <td><strong>${escapeHtml(friendlyVariant(vName))}</strong><span class="sub-code">${escapeHtml(vName)}</span></td>
         <td>${escapeHtml(st.evaluated_count)} (${escapeHtml(st.sample_status)})</td>
         <td>${escapeHtml(st.avg_lift_over_baseline)}</td>
         <td>$${escapeHtml(Number(st.total_ai_cost_usd || 0).toFixed(4))}</td>
         <td>${escapeHtml(c.incremental_lift_vs_rule)}</td>
         <td>${escapeHtml(roiTxt)}</td>
-        <td><span class="badge badge-info">${escapeHtml(c.recommendation)}</span></td>
+        <td><span class="badge ${badgeCls}">${escapeHtml(recText)}</span></td>
       </tr>`;
     }).join("");
 
     document.getElementById("panel-attribution").innerHTML = `
+      <div class="callout-explain">
+        <strong>What you're looking at:</strong> ${escapeHtml(domainExplainer)}
+      </div>
       <div class="cta-row" style="margin-bottom:1rem;">
-        <button class="btn ${state.roiDomain === "competitive_intel" ? "btn-primary" : ""}" type="button" id="btn-dom-ci">B2B Competitive Intel (40% Baseline)</button>
-        <button class="btn ${state.roiDomain === "markets" ? "btn-primary" : ""}" type="button" id="btn-dom-mkt">Markets Research (SPY Baseline)</button>
+        <button class="btn ${state.roiDomain === "competitive_intel" ? "btn-primary" : ""}" type="button" id="btn-dom-ci">B2B Competitive Intel (Primary Demo)</button>
+        <button class="btn ${state.roiDomain === "markets" ? "btn-primary" : ""}" type="button" id="btn-dom-mkt">Markets vs. S&amp;P 500 (Secondary Demo)</button>
       </div>
       <table>
         <thead>
-          <tr><th>Variant</th><th>Evaluated N</th><th>Avg Lift</th><th>AI Spend</th><th>Inc. Lift vs Rule</th><th>ROI / AI $</th><th>Governance Action</th></tr>
+          <tr><th>Approach</th><th>Sample Size</th><th>Avg Lift vs Baseline</th><th>AI Cost</th><th>Extra Lift vs Rule</th><th>ROI per $1 Spent</th><th>System Recommendation</th></tr>
         </thead>
         <tbody>${rows}</tbody>
       </table>
-      <h4 style="margin:1.2rem 0 0.35rem;">Weekly Self-Review Proposal Output (AUTO_APPLIED: ${escapeHtml(String(prop.auto_applied).toUpperCase())})</h4>
+      <h4 style="margin:1.25rem 0 0.35rem;">Weekly Governance Cleanup Proposal (Writes Draft Only — Human Must Approve)</h4>
+      <p style="margin:0 0 0.5rem;font-size:0.86rem;color:var(--muted);">Any trigger rule generating more than 50% user noise is flagged here for human review — the system never changes live rules on its own.</p>
       <div class="proposal-pre">${escapeHtml(prop.proposal_markdown || "No proposal triggered.")}</div>
     `;
 
@@ -189,50 +284,64 @@
     const audits = (ag.recent_audit_log || []).map((row) => `
       <tr>
         <td><code>${escapeHtml(row.agent_id)}</code></td>
-        <td><code>${escapeHtml(row.data_scope)}</code></td>
+        <td>${escapeHtml(row.data_scope === "private" ? "Private (DLP Protected)" : "Public")}</td>
         <td><code>${escapeHtml(row.routed_tier)}</code></td>
-        <td><span class="badge ${row.decision === "ALLOW" ? "badge-good" : "badge-bad"}">${escapeHtml(row.decision)}</span></td>
-        <td><code>${escapeHtml(row.reason_code)}</code></td>
+        <td><span class="badge ${row.decision === "ALLOW" ? "badge-good" : "badge-bad"}">${escapeHtml(row.decision === "ALLOW" ? "ALLOWED" : "BLOCKED")}</span></td>
+        <td>${escapeHtml(friendlyReason(row.reason_code))}<span class="sub-code">${escapeHtml(row.reason_code)}</span></td>
         <td>$${escapeHtml(Number(row.actual_cost_usd || 0).toFixed(4))}</td>
       </tr>
     `).join("");
 
     const sim = state.simResult || {
-      label: "Select a simulated payload above to preview Aegis DLP & Tier routing.",
-      code: "READY",
-      allowed: true,
+      message: "Click any test button above to watch Aegis allow safe local calls or block leaks and overspending in real time.",
+      decision: "READY",
     };
 
     document.getElementById("panel-savings").innerHTML = `
+      <div class="callout-explain">
+        <strong>What you're looking at:</strong> Just like Enterprise MDM controls corporate devices, <strong>Aegis</strong> sits in front of every AI agent — blocking sensitive data leaks to external clouds and cutting AI bills by routing routine work locally at $0.00.
+      </div>
       <div class="kpi-grid">
-        <div class="kpi-card"><div class="kpi-label">Actual Hybrid Spend</div><div class="kpi-val">$${escapeHtml(Number(sav.actual_routed_cost_usd || 0).toFixed(4))}</div></div>
-        <div class="kpi-card"><div class="kpi-label">Naive Frontier Baseline</div><div class="kpi-val">$${escapeHtml(Number(sav.naive_all_cloud_cost_usd || 0).toFixed(4))}</div></div>
-        <div class="kpi-card"><div class="kpi-label">Logged Cost Savings</div><div class="kpi-val">${escapeHtml(sav.savings_pct != null ? `${sav.savings_pct}%` : "N/A")}</div></div>
-        <div class="kpi-card"><div class="kpi-label">Private Leak Blocks</div><div class="kpi-val">${escapeHtml(sav.private_cloud_blocks)}</div></div>
+        <div class="kpi-card"><div class="kpi-label">Actual Hybrid AI Spend</div><div class="kpi-val">$${escapeHtml(Number(sav.actual_routed_cost_usd || 0).toFixed(4))}</div></div>
+        <div class="kpi-card"><div class="kpi-label">If All Requests Used Paid Cloud</div><div class="kpi-val">$${escapeHtml(Number(sav.naive_all_cloud_cost_usd || 0).toFixed(4))}</div></div>
+        <div class="kpi-card"><div class="kpi-label">Verified Cost Reduction</div><div class="kpi-val">${escapeHtml(sav.savings_pct != null ? `${sav.savings_pct}% Saved` : "N/A")}</div></div>
+        <div class="kpi-card"><div class="kpi-label">Data Leaks Stopped by Policy</div><div class="kpi-val">${escapeHtml(sav.private_cloud_blocks)} Blocked</div></div>
       </div>
       <div class="cta-row" style="margin-bottom:0.85rem;">
-        <button class="btn" type="button" id="sim-public">Simulate: Public 10-K -> Local</button>
-        <button class="btn" type="button" id="sim-dlp">Simulate: Disguised SSN -> Cloud (DLP)</button>
-        <button class="btn" type="button" id="sim-tier">Simulate: Frontier Cloud (Over Ceiling)</button>
+        <button class="btn" type="button" id="sim-public">Test Safe: Public 10-K -&gt; Free Local AI</button>
+        <button class="btn btn-primary" type="button" id="sim-dlp">Test Leak: Sneak Customer SSN -&gt; Paid Cloud</button>
+        <button class="btn" type="button" id="sim-tier">Test Overspend: Request Expensive Frontier Model</button>
       </div>
-      <div class="inspector-box" id="sim-box">${escapeHtml(JSON.stringify(sim, null, 2))}</div>
-      <h4 style="margin:1.15rem 0 0.35rem;">Append-Only Redacted Audit Log (${escapeHtml(sav.data_source)})</h4>
+      <div class="inspector-box" id="sim-box"><strong>Simulated Gateway Decision:</strong><pre style="margin:0.45rem 0 0;font-family:var(--font-mono);font-size:0.79rem;white-space:pre-wrap;">${escapeHtml(JSON.stringify(sim, null, 2))}</pre></div>
+      <h4 style="margin:1.15rem 0 0.35rem;">Tamper-Proof Security &amp; Spend Audit Log (Secrets Automatically Redacted)</h4>
       <table>
-        <thead><tr><th>Agent</th><th>Scope</th><th>Tier</th><th>Decision</th><th>Reason Code</th><th>Cost</th></tr></thead>
+        <thead><tr><th>Agent Identity</th><th>Detected Data</th><th>Model Tier</th><th>Outcome</th><th>Policy Decision</th><th>Spend</th></tr></thead>
         <tbody>${audits}</tbody>
       </table>
     `;
 
     document.getElementById("sim-public").addEventListener("click", () => {
-      state.simResult = { scenario: "public_10k_default", allowed: true, decision: "ALLOW", routed_tier: "local", actual_cost_usd: 0.0, reason_code: "AUTHORIZED" };
+      state.simResult = {
+        plain_english: "Allowed: payload contains verified public 10-K text only and runs free on local Ollama ($0.00).",
+        decision: "ALLOW",
+        routed_tier: "local",
+        actual_cost_usd: 0.0,
+        reason_code: "AUTHORIZED",
+      };
       renderSavingsPanel(data);
     });
     document.getElementById("sim-dlp").addEventListener("click", () => {
-      state.simResult = ag.dlp_block_demo;
+      state.simResult = {
+        plain_english: "BLOCKED: Caller claimed scope was 'public', but Aegis DLP detected an SSN + Bearer token and stopped cloud egress immediately.",
+        ...ag.dlp_block_demo,
+      };
       renderSavingsPanel(data);
     });
     document.getElementById("sim-tier").addEventListener("click", () => {
-      state.simResult = ag.tier_ceiling_block_demo;
+      state.simResult = {
+        plain_english: "BLOCKED: Analyst agent's YAML policy caps cloud access at cheap_cloud — frontier_cloud is denied.",
+        ...ag.tier_ceiling_block_demo,
+      };
       renderSavingsPanel(data);
     });
   }
@@ -256,7 +365,7 @@
 
     const w = canvas.width;
     const h = canvas.height;
-    const pad = 36;
+    const pad = 38;
     ctx.clearRect(0, 0, w, h);
 
     const vals = pts.flatMap((p) => [p.synth_asset, p.spy_baseline]);
@@ -302,11 +411,13 @@
         ctx.fill();
         ctx.fillStyle = "#e2e8f0";
         ctx.font = "12px Segoe UI, sans-serif";
-        ctx.fillText(m.label, Math.min(w - 260, Math.max(pad, x - 40)), Math.max(20, y - 12));
+        const clampedX = Math.min(w - 280, Math.max(pad, x - 55));
+        const clampedY = Math.max(24, y - 14);
+        ctx.fillText(m.label, clampedX, clampedY);
       }
     });
 
-    ctx.fillStyle = "#94a3b8";
+    ctx.fillStyle = "#cbd5e1";
     ctx.font = "12px Segoe UI, sans-serif";
     ctx.fillText(`Blue: ${cm.symbol || "SYNTH"}   |   Gray: ${cm.baseline || "SPY"}`, pad, 20);
   }
@@ -326,12 +437,39 @@
     }
   }
 
+  function runGuidedTour(tourKey) {
+    if (!state.data) return;
+    if (tourKey === "dlp") {
+      state.simResult = {
+        plain_english: "BLOCKED: Caller claimed scope was 'public', but Aegis DLP detected an SSN + Bearer token and stopped cloud egress immediately.",
+        ...((state.data.aegis || {}).dlp_block_demo || {}),
+      };
+      renderSavingsPanel(state.data);
+      switchTab("savings");
+    } else if (tourKey === "lookahead") {
+      state.deskScenario = "lookahead";
+      renderScorecardPanel(state.data);
+      switchTab("scorecard");
+    } else if (tourKey === "roi") {
+      state.roiDomain = "competitive_intel";
+      renderAttributionPanel(state.data);
+      switchTab("attribution");
+    }
+    const cc = document.getElementById("command-center");
+    if (cc && cc.scrollIntoView) {
+      cc.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }
+
   async function init() {
     document.querySelectorAll(".node-card").forEach((btn) => {
       btn.addEventListener("click", () => renderFlywheel(btn.dataset.node));
     });
     document.querySelectorAll(".tab-btn").forEach((btn) => {
       btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+    });
+    document.querySelectorAll(".tour-card").forEach((btn) => {
+      btn.addEventListener("click", () => runGuidedTour(btn.dataset.tour));
     });
     renderFlywheel("cortex_mcp");
 
@@ -343,7 +481,7 @@
       const meta = bundle.meta || {};
       const stamp = document.getElementById("meta-stamp");
       if (stamp) {
-        stamp.textContent = `Target Host: ${meta.public_hostname || "lab.ambulkar.com"} | synthetic_only=${Boolean(meta.synthetic_only)} | private_data_touched=${Boolean(meta.private_data_touched)}`;
+        stamp.textContent = `Target Subdomain: ${meta.public_hostname || "lab.ambulkar.com"} | Synthetic Sample Mode Only (Zero Private Data)`;
       }
       renderHealthPanel(bundle);
       renderScorecardPanel(bundle);
@@ -353,7 +491,7 @@
     } catch (err) {
       const healthPanel = document.getElementById("panel-health");
       if (healthPanel) {
-        healthPanel.innerHTML = `<div class="inspector-box">Could not load ./demo-data.json (${escapeHtml(err.message)}). Serve showcase/site/ over HTTP (e.g. python -m http.server 8080).</div>`;
+        healthPanel.innerHTML = `<div class="inspector-box">Could not load ./demo-data.json (${escapeHtml(err.message)}). Serve showcase/site/ over HTTP (e.g. python -m http.server 8090 --directory showcase/site).</div>`;
       }
     }
   }

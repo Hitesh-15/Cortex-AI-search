@@ -106,8 +106,11 @@ class ShowcaseIsolationAndHubTest(unittest.TestCase):
             self.assertIn(adr_num, html_txt)
         for panel_id in ("panel-health", "panel-scorecard", "panel-attribution", "panel-savings", "panel-charts"):
             self.assertIn(panel_id, html_txt)
-        for fn_name in ("renderHealthPanel", "renderScorecardPanel", "renderAttributionPanel", "renderSavingsPanel", "renderChartsPanel"):
+        for tour_id in ('data-tour="dlp"', 'data-tour="lookahead"', 'data-tour="roi"'):
+            self.assertIn(tour_id, html_txt)
+        for fn_name in ("renderHealthPanel", "renderScorecardPanel", "renderAttributionPanel", "renderSavingsPanel", "renderChartsPanel", "runGuidedTour"):
             self.assertIn(fn_name, js_txt)
+        self.assertIn("What you're looking at:", js_txt)
 
         # Static site must NEVER contain secrets, real DB paths, or live .env paths
         for static_file in (SHOWCASE_SITE / "index.html", SHOWCASE_SITE / "app.js", SHOWCASE_SITE / "demo-data.json"):

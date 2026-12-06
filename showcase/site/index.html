@@ -3,72 +3,116 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Cortex AI Operating System — MDM for AI Agent Fleets (Synthetic Demo)</title>
+  <title>Cortex AI Governance Lab — MDM Discipline Applied to AI Agent Fleets</title>
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
   <div class="safety-banner" role="region" aria-label="Synthetic Data Boundary Notice">
-    SYNTHETIC DEMO SANDBOX — ZERO REAL USER DATA, VAULT FILES, OR LIVE KEYS — PREPARED FOR lab.ambulkar.com (NOT DEPLOYED)
+    SYNTHETIC DEMO SANDBOX — Interactive preview running strictly on sample data; zero private files, user accounts, or live keys (PREPARED FOR lab.ambulkar.com, NOT DEPLOYED)
   </div>
 
   <main class="container">
     <section class="hero">
-      <span class="eyebrow">Executive Architecture &amp; AI Governance Showcase</span>
+      <span class="eyebrow">Cortex AI Governance Lab · Built for AI Leaders &amp; Platform Teams</span>
       <h1>"I spent years governing device fleets. Now I govern AI agent fleets."</h1>
       <p class="subtitle">
-        Autonomous AI breaks enterprises in predictable ways: silent data leakage, runaway token bills, hallucinated math, and unmeasured "AI theater."
-        Cortex applies Mobile Device Management (MDM) primitives—enrollment, identity, DLP scope policies, spend caps, kill switches, and immutable attribution ledgers—across four MCP-connected subsystems.
+        Welcome to the Cortex Governance Lab. Most AI demos only show a chatbot replying to a prompt. Companies hiring AI leaders care about three harder questions:
+        <strong>How do we stop data leaks, cap surprise AI spend, and prove whether AI actually beats a simple rule?</strong>
+        Explore the live walkthrough below to see how Mobile Device Management (MDM) governance solves all three.
       </p>
+
+      <div class="pillars-grid">
+        <div class="pillar-card">
+          <h3>1. Stop Silent Data Leaks</h3>
+          <p>Sensitive data, PII, and internal documents stay on-device by default; cloud AI calls are automatically blocked by policy.</p>
+        </div>
+        <div class="pillar-card">
+          <h3>2. Stop Surprise AI Bills</h3>
+          <p>Every AI agent is enrolled with a hard monthly dollar cap, rate limit, instant kill switch, and a free local model default.</p>
+        </div>
+        <div class="pillar-card">
+          <h3>3. End "AI Theater" With Proof</h3>
+          <p>Every prediction is locked in an immutable ledger and scored against simple rules and real baselines for ROI per AI dollar.</p>
+        </div>
+      </div>
+
       <div class="cta-row">
-        <a class="btn btn-primary" href="#command-center">Explore 5-Panel Demo</a>
-        <a class="btn" href="https://github.com/Hitesh-15/Cortex-AI-search" target="_blank" rel="noopener noreferrer">GitHub Repository</a>
-        <a class="btn" href="https://github.com/Hitesh-15/Cortex-AI-search/blob/main/docs/blueprint/AI-OPERATING-SYSTEM.md" target="_blank" rel="noopener noreferrer">System Architecture</a>
-        <a class="btn" href="https://github.com/Hitesh-15/Cortex-AI-search/blob/main/docs/blueprint/MDM-FOR-AGENTS.md" target="_blank" rel="noopener noreferrer">MDM-to-Agents Matrix</a>
+        <a class="btn btn-primary" href="#guided-tour">Take the 60-Second Tour</a>
+        <a class="btn" href="#command-center">Jump to Live Demo</a>
+        <a class="btn" href="https://github.com/Hitesh-15/Cortex-AI-search" target="_blank" rel="noopener noreferrer">View Code on GitHub</a>
+        <a class="btn" href="https://github.com/Hitesh-15/Cortex-AI-search/blob/main/docs/blueprint/MDM-FOR-AGENTS.md" target="_blank" rel="noopener noreferrer">Read MDM-for-Agents Matrix</a>
+      </div>
+    </section>
+
+    <section class="section" id="guided-tour" aria-labelledby="tour-title">
+      <div class="section-header">
+        <h2 id="tour-title">Start Here: 60-Second Guided Tour</h2>
+        <span>Click any card to jump straight to that governance moment in the live demo below</span>
+      </div>
+      <div class="tour-grid">
+        <button class="tour-card" type="button" data-tour="dlp">
+          <span class="tour-step">Scenario 1 · Privacy Firewall</span>
+          <strong>Catch an Accidental Data Leak</strong>
+          <span class="tour-desc">Watch what happens when an AI agent tries to send customer PII disguised as "public data" to a paid cloud model.</span>
+          <span class="tour-cta">Run Leak Block Demo -&gt;</span>
+        </button>
+        <button class="tour-card" type="button" data-tour="lookahead">
+          <span class="tour-step">Scenario 2 · Quality &amp; Risk Gate</span>
+          <strong>Catch an AI Using Future Data</strong>
+          <span class="tour-desc">See an independent Red-Team checker reject an AI research memo built with look-ahead bias before it gets logged.</span>
+          <span class="tour-cta">Inspect Red-Team Veto -&gt;</span>
+        </button>
+        <button class="tour-card" type="button" data-tour="roi">
+          <span class="tour-step">Scenario 3 · CFO Accountability</span>
+          <strong>Prove Which AI Actually Pays Off</strong>
+          <span class="tour-desc">Compare a $0 simple rule, a $0 local model, paid cloud AI, and a human — and see noisy rules flagged for review.</span>
+          <span class="tour-cta">View Counterfactual ROI -&gt;</span>
+        </button>
       </div>
     </section>
 
     <section class="section" aria-labelledby="flywheel-title">
       <div class="section-header">
-        <h2 id="flywheel-title">1. Four-System MCP Governance Flywheel</h2>
-        <span>Click any subsystem to inspect its typed MCP boundary &amp; enterprise reuse</span>
+        <h2 id="flywheel-title">How the 4 Systems Work Together</h2>
+        <span>Click any step for a plain-English explanation (plus technical schema for engineers)</span>
       </div>
       <div class="flywheel-grid" id="flywheel-grid">
         <button class="node-card active" type="button" data-node="cortex_mcp">
-          <div class="node-tag">System 1 · cortex-core MCP</div>
-          <h3>Deterministic Evidence</h3>
-          <p>Code computes returns, SEC XBRL ratios, backtests &amp; local-only Vault citations (`null` over guesses).</p>
+          <div class="node-tag">Step 1 · Facts &amp; Math</div>
+          <h3>Cortex Core Engine</h3>
+          <p>Python code computes every number and citation; AI is never allowed to guess missing values.</p>
         </button>
         <button class="node-card" type="button" data-node="aegis">
-          <div class="node-tag">System 2 · aegis-gateway MCP</div>
-          <h3>MDM Policy &amp; FinOps Gate</h3>
-          <p>YAML agent enrollment, private-to-local DLP firewall, rate/dollar caps, kill switches &amp; audit log.</p>
-        </button>
-        <button class="node-card" type="button" data-node="proofledger">
-          <div class="node-tag">System 3 · proofledger MCP</div>
-          <h3>Counterfactual ROI Engine</h3>
-          <p>Scores Rule vs. Local vs. Cloud vs. Human against SPY/B2B baselines; drafts &gt;50% noise proposals.</p>
+          <div class="node-tag">Step 2 · MDM for Agents</div>
+          <h3>Aegis Policy Gateway</h3>
+          <p>Checks who the agent is, protects private data locally, enforces dollar caps, and logs every allow or block.</p>
         </button>
         <button class="node-card" type="button" data-node="intel_desk">
-          <div class="node-tag">System 4 · Intelligence Desk</div>
-          <h3>4-Agent B2B + Markets Desk</h3>
-          <p>Scout -&gt; Analyst -&gt; Red-Team -&gt; Self-Review running over MCP only with zero direct DB access.</p>
+          <div class="node-tag">Step 3 · Maker + Checker</div>
+          <h3>Intelligence Desk</h3>
+          <p>4-agent research team (Scout, Analyst, Red-Team, Weekly Review) reading only approved public tools.</p>
+        </button>
+        <button class="node-card" type="button" data-node="proofledger">
+          <div class="node-tag">Step 4 · ROI Ledger</div>
+          <h3>ProofLedger Evaluator</h3>
+          <p>Tamper-proof ledger comparing AI vs. simple baselines and drafting human-reviewed cleanup proposals.</p>
         </button>
       </div>
-      <div class="inspector-box" id="flywheel-inspector">Loading system contract...</div>
+      <div class="inspector-box" id="flywheel-inspector">Loading plain-English explanation...</div>
     </section>
 
     <section class="section" id="command-center" aria-labelledby="demo-title">
       <div class="section-header">
-        <h2 id="demo-title">2. Interactive Governance Command Center (Synthetic In-Memory Run)</h2>
+        <h2 id="demo-title">Interactive Sandbox (Running on Synthetic Sample Data)</h2>
         <span id="meta-stamp">Loading synthetic telemetry...</span>
       </div>
 
       <div class="tabs" role="tablist" aria-label="Showcase Panels">
-        <button class="tab-btn active" type="button" role="tab" aria-selected="true" data-tab="health">1. Health &amp; Local Runtime</button>
-        <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="scorecard">2. B2B Desk &amp; Scorecard</button>
-        <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="attribution">3. Attribution &amp; ROI</button>
-        <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="savings">4. Aegis Policy &amp; Savings</button>
-        <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="charts">5. Charts &amp; Macro</button>
+        <button class="tab-btn active" type="button" role="tab" aria-selected="true" data-tab="health">1. Safety &amp; Local Speed</button>
+        <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="scorecard">2. B2B Agent Trace</button>
+        <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="attribution">3. ROI &amp; Governance</button>
+        <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="savings">4. Privacy &amp; Cost Savings</button>
+        <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="charts">5. Sample Chart &amp; Macro</button>
       </div>
 
       <div class="panel active" id="panel-health" role="tabpanel"></div>
@@ -76,9 +120,12 @@
       <div class="panel" id="panel-attribution" role="tabpanel"></div>
       <div class="panel" id="panel-savings" role="tabpanel"></div>
       <div class="panel" id="panel-charts" role="tabpanel">
+        <div class="callout-explain">
+          <strong>What you're looking at:</strong> Deterministic market triggers evaluate hard price moves alongside US economic data before AI ever runs — keeping background scanning at $0.00.
+        </div>
         <div class="section-header">
-          <h3 style="margin:0;">Synthetic Asset vs. SPY Baseline + Trigger Markers</h3>
-          <span id="chart-caption">Pure HTML5 Canvas (synthetic normalized series)</span>
+          <h3 style="margin:0;">Sample Tech Stock vs. S&amp;P 500 (SPY) — Normalized to 100</h3>
+          <span id="chart-caption">Pure browser Canvas chart (synthetic sample series)</span>
         </div>
         <canvas class="chart-canvas" id="showcase-chart" width="1000" height="290"></canvas>
         <div class="kpi-grid" id="macro-cards" style="margin-top:1rem;"></div>
@@ -87,48 +134,48 @@
 
     <section class="section" aria-labelledby="adr-title">
       <div class="section-header">
-        <h2 id="adr-title">3. Architecture Decision Records (Verified Case Studies)</h2>
-        <span>Grounded strictly in measured benchmarks &amp; automated test runs</span>
+        <h2 id="adr-title">Deep-Dive Case Studies (Architecture Decision Records)</h2>
+        <span>Four concise one-pagers backed strictly by measured numbers</span>
       </div>
       <div class="adr-grid">
         <article class="adr-card">
           <div>
-            <span class="badge badge-good">ADR-0001</span>
-            <h3>Deterministic-First, $0.00-Background Hybrid AI</h3>
-            <p>Why overnight cloud escalation was killed in favor of deterministic triggers, local Ollama, and manual-only capped cloud calls.</p>
+            <span class="badge badge-good">Case Study 0001</span>
+            <h3>Why We Eliminated Automatic Cloud Spend</h3>
+            <p>How deterministic triggers, local models, and manual-only cloud escalation eliminate overnight billing surprises.</p>
           </div>
-          <a class="btn" href="https://github.com/Hitesh-15/Cortex-AI-search/blob/main/docs/adr/0001-deterministic-first-zero-dollar-hybrid-ai.md" target="_blank" rel="noopener noreferrer">Read ADR-0001</a>
+          <a class="btn" href="https://github.com/Hitesh-15/Cortex-AI-search/blob/main/docs/adr/0001-deterministic-first-zero-dollar-hybrid-ai.md" target="_blank" rel="noopener noreferrer">Read Case Study 0001</a>
         </article>
         <article class="adr-card">
           <div>
-            <span class="badge badge-info">ADR-0002</span>
-            <h3>Immutable Counterfactual Attribution Ledger</h3>
-            <p>SQLite ABORT triggers, 4-variant counterfactual scoring, anti-look-ahead SEC filing dates, and proposal-only noise pruning.</p>
+            <span class="badge badge-info">Case Study 0002</span>
+            <h3>Proving Whether AI Beats a Simple Rule</h3>
+            <p>Inside the tamper-proof ledger that measures incremental lift per AI dollar and stops noisy rules before alert fatigue sets in.</p>
           </div>
-          <a class="btn" href="https://github.com/Hitesh-15/Cortex-AI-search/blob/main/docs/adr/0002-immutable-counterfactual-attribution-ledger.md" target="_blank" rel="noopener noreferrer">Read ADR-0002</a>
+          <a class="btn" href="https://github.com/Hitesh-15/Cortex-AI-search/blob/main/docs/adr/0002-immutable-counterfactual-attribution-ledger.md" target="_blank" rel="noopener noreferrer">Read Case Study 0002</a>
         </article>
         <article class="adr-card">
           <div>
-            <span class="badge badge-warn">ADR-0003</span>
-            <h3>Local MoE Selection on 32 GB CPU RAM</h3>
-            <p>12-run benchmark proving why disabling hidden thinking turns 3/3 180s timeouts into 33.3s–39.0s warm structured JSON at $0.00.</p>
+            <span class="badge badge-warn">Case Study 0003</span>
+            <h3>Tuning Local AI on a 32 GB Laptop Without GPUs</h3>
+            <p>Empirical 12-run benchmark showing how disabling hidden scratchpad thinking cut 3/3 timeouts down to 33–39s at $0.00.</p>
           </div>
-          <a class="btn" href="https://github.com/Hitesh-15/Cortex-AI-search/blob/main/docs/adr/0003-local-model-32gb-ram-benchmarks.md" target="_blank" rel="noopener noreferrer">Read ADR-0003</a>
+          <a class="btn" href="https://github.com/Hitesh-15/Cortex-AI-search/blob/main/docs/adr/0003-local-model-32gb-ram-benchmarks.md" target="_blank" rel="noopener noreferrer">Read Case Study 0003</a>
         </article>
         <article class="adr-card">
           <div>
-            <span class="badge badge-info">ADR-0004</span>
-            <h3>Multi-Agent Engineering With Teeth</h3>
-            <p>Planner -&gt; Builder -&gt; parallel Reviewer + Spend Auditor SDLC gate preventing silent look-ahead and safety regressions.</p>
+            <span class="badge badge-info">Case Study 0004</span>
+            <h3>Multi-Agent Engineering With Real Guardrails</h3>
+            <p>Separating Planner, Builder, Code Reviewer, and Spend Auditor so autonomous coding catches edge cases before merge.</p>
           </div>
-          <a class="btn" href="https://github.com/Hitesh-15/Cortex-AI-search/blob/main/docs/adr/0004-multi-agent-engineering-with-teeth.md" target="_blank" rel="noopener noreferrer">Read ADR-0004</a>
+          <a class="btn" href="https://github.com/Hitesh-15/Cortex-AI-search/blob/main/docs/adr/0004-multi-agent-engineering-with-teeth.md" target="_blank" rel="noopener noreferrer">Read Case Study 0004</a>
         </article>
       </div>
     </section>
 
     <footer>
-      <span>Cortex AI Operating System · Prepared for <strong>lab.ambulkar.com</strong> (Private Tailscale instance isolated separately)</span>
-      <span>MIT / Apache-2.0 / PSF Open-Source Stack · Zero real data or live credentials</span>
+      <span>Cortex AI Governance Lab · Prepared for <strong>lab.ambulkar.com</strong> (Private Tailscale workspace stays completely offline &amp; separate)</span>
+      <span>100% Open-Source Stack (MIT / Apache-2.0 / PSF) · Safe Synthetic Sample Data Only</span>
     </footer>
   </main>
 
