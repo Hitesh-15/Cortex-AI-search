@@ -1,0 +1,8 @@
+{
+  "demo_mode": true,
+  "synthetic_only": true,
+  "public_hostname": "lab.ambulkar.com",
+  "sqlite_target": ":memory:",
+  "cloud_enabled": true,
+  "notes": "Isolated public showcase configuration. Never loads .env, data/cortex_private.db, or private Tailscale hosts."
+}
