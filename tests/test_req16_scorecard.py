@@ -13,6 +13,7 @@ import requests
 from cortex_server import start_server
 from private_assistant.config import AppConfig
 from private_assistant.db import ensure_user
+from private_assistant.markets.attribution import record_signal_event
 from private_assistant.scorecard import (
     evaluate_due_calls,
     get_scorecard_dashboard,
@@ -101,11 +102,29 @@ class TestReq16Scorecard(unittest.TestCase):
         # NVDA +25%, SPY +10% => Alpha +15%, dollar impact $2500 x 3 horizons (since each horizon recorded independent benchmark snapshot)
         self.assertAlmostEqual(dash["avg_alpha_vs_spy_pct"], 15.0, places=2)
 
-        # Dashboard HTML renders 200
+        # Seed one signal for local-owner and one for other-user to assert isolation on /scorecard
+        ensure_user(self.ctx.conn, "other-user", "other@example.com")
+        record_signal_event(
+            self.ctx.conn, "local-owner", "AAPL", "value_drawdown_watch", "7.4.0", "buy_watch",
+            190.0, "Stooq EoD CSV", "2026-07-19", 550.0, "complete", {}, "confirm", "gpt-oss:20b",
+            {"verdict": "confirm", "observation": "AAPL drawdown setup", "plain_language_context": "Plain context.", "buffett_way_8_tests": {"score": "7/8"}},
+        )
+        record_signal_event(
+            self.ctx.conn, "other-user", "SECRETCO", "value_drawdown_watch", "7.4.0", "buy_watch",
+            50.0, "Stooq", "2026-07-19", 550.0, "complete", {}, "wait", "gpt-oss:20b", {},
+        )
+
+        # Dashboard HTML renders 200 with Glassmorphism layout, guide, calls & user-scoped Markets signals
         page = requests.get(f"{self.base_url}/scorecard", timeout=5)
         self.assertEqual(page.status_code, 200)
         self.assertIn("Prove-It Scorecard", page.text)
+        self.assertIn("What Is the Prove-It Scorecard", page.text)
+        self.assertIn("Record Call", page.text)
+        self.assertIn("Evaluate Due Calls", page.text)
+        self.assertIn('name="viewport"', page.text)
         self.assertIn("NVDA", page.text)
+        self.assertIn("AAPL", page.text)
+        self.assertNotIn("SECRETCO", page.text)
 
         # Monthly Discord summary uses /items/<id> deep link
         hooks = []

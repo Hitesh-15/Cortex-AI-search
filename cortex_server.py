@@ -566,7 +566,13 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                 )
                 return
             dash = get_scorecard_dashboard(self.ctx.conn, user["user_id"])
-            self._send_html(200, render_scorecard_html(dash), extra_headers=self._maybe_sliding_cookie_headers(user))
+            sig_list = list_signal_events(self.ctx.conn, user["user_id"], limit=25)
+            sig_attr = evaluate_attribution_outcomes(self.ctx.conn, user["user_id"])
+            self._send_html(
+                200,
+                render_scorecard_html(dash, markets_signals=sig_list, markets_attribution=sig_attr),
+                extra_headers=self._maybe_sliding_cookie_headers(user),
+            )
             return
 
         if path.startswith("/items/"):
