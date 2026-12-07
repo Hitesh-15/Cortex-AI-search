@@ -1,7 +1,7 @@
 # A2. Cortex AI Operating System — Four Connected MCP Systems
 
-> **Core Thesis:** *"I spent years governing device fleets. Now I govern AI agent fleets."*  
-> Managing enterprise AI agents mirrors Mobile Device Management (MDM): enrollment, cryptographic identity, policy profiles, compliance gates, spend caps, remote kill switches, and immutable audit trails applied to autonomous software agents.
+> **Core Thesis:** *"After years leading enterprise platforms, I build and govern AI agent fleets."*  
+> Managing enterprise AI agents mirrors enterprise control-plane governance: enrollment, cryptographic identity, policy profiles, compliance gates, spend caps, remote kill switches, and immutable audit trails applied to autonomous software agents.
 
 ---
 
@@ -10,7 +10,7 @@
 ```mermaid
 flowchart LR
     S1["1. Cortex Core MCP\n(Deterministic Evidence Engine:\nSEC, FRED, Prices, Backtest, Vault)"]
-    S2["2. Aegis Policy & Spend MCP\n(MDM for Agents:\nEnrollment, Scope Gate, Budget Caps, Kill Switch)"]
+    S2["2. Aegis Policy & Spend MCP\n(Agent Control Plane:\nEnrollment, Scope Gate, Budget Caps, Kill Switch)"]
     S3["3. ProofLedger Eval MCP\n(Immutable Attribution:\nRule vs Local vs Cloud vs Human ROI)"]
     S4["4. Intelligence Desk\n(Scout -> Analyst -> Red-Team -> Self-Review\nPrimary: B2B Comp Intel | Secondary: Markets)"]
 
@@ -43,7 +43,7 @@ flowchart LR
 
 ## 2. Aegis Policy & Spend Gateway (`aegis/` — Phase C)
 
-- **Purpose:** "MDM for Agents" — central policy enforcement, data-classification firewall, model router, and FinOps circuit breaker governing every agent across all domains.
+- **Purpose:** "Policy Control Plane for Agents" — central policy enforcement, data-classification firewall, model router, and FinOps circuit breaker governing every agent across all domains.
 - **Typed MCP Tools:**
   - `enroll_agent(agent_id, policy_path)`: Registers an agent identity against a declarative `aegis/policies/*.yaml` profile.
   - `authorize_call(agent_id, tool_name, payload_meta, estimated_cost_usd)`: Classifies data sensitivity (`private`/`regulated` vs. `public`), checks allowlisted tools, verifies remaining budget & rate limits, checks agent kill switch, and returns `{allowed, routed_model_tier, reason, audit_id}`.

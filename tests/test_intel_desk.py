@@ -156,10 +156,10 @@ class IntelligenceDeskE2ETest(unittest.TestCase):
             },
             {
                 "source_type": "job_posting",
-                "title": "14 Enterprise MDM Solutions Architect Openings",
-                "summary": "Hiring surge targeting regulated healthcare & financial fleet deployments.",
+                "title": "14 Enterprise AI Governance Architect Openings",
+                "summary": "Hiring surge targeting regulated healthcare & financial deployments.",
                 "published_at": "2026-11-25",
-                "source_url": "https://careers.acmecloud.example/enterprise-mdm",
+                "source_url": "https://careers.acmecloud.example/enterprise-governance",
                 "signal_tag": "enterprise_hiring",
                 "metric_delta": "14 enterprise roles",
             },

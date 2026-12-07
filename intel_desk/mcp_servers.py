@@ -59,7 +59,7 @@ def create_aegis_mcp_server(gateway: AegisGateway) -> MCPServer:
     """Expose Aegis policy authorization and FinOps savings reports over official MCPServer."""
     server = MCPServer(
         name="aegis-gateway",
-        instructions="MDM-for-agents policy, DLP scope firewall, rate/budget enforcement, and FinOps savings MCP server.",
+        instructions="Agent policy gateway, DLP scope firewall, rate/budget enforcement, and FinOps savings MCP server.",
     )
 
     @server.tool(

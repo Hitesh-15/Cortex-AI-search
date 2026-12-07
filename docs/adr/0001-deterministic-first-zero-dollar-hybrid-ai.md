@@ -29,7 +29,7 @@ Early design explored permitting limited automatic background cloud escalation (
 
 ## Measured Evidence & Verification
 - **Local Production Memo Verification (`2026-12-06`, `$0.00` offline):** Running `synthesize_local_decision_memo` on `gemma4:26b` (`format_json=True`, `think=False`) on local hardware (`83SE`, Intel Core Ultra 7 355, 31.52 GB RAM, Ollama `0.40.20`) produced **`11/11` required structured JSON keys** cleanly in **`123.11s` cold** (`520` compact chars, `fallback_reason=null`), followed by **`33.28s` and `38.95s` warm** across repeated runs in [local-llm.md](../benchmarks/local-llm.md).
-- **Simulated Aegis Hybrid FinOps Verification (`tests/test_aegis_gateway.py`):** Across `3` allowed synthetic calls (`2` local `$0.00` + `1` `cheap_cloud` `$0.054`) and `1` blocked private-to-cloud leak attempt (`300k` prompt / `60k` completion tokens), actual spend was **`$0.054`** vs. **`$2.400`** naive all-frontier-cloud baseline (**`$2.346` / `97.75%` savings**).
+- **Aegis Hybrid FinOps Test (`tests/test_aegis_gateway.py`, simulated on synthetic data):** Across `3` allowed synthetic calls (`2` local `$0.00` + `1` `cheap_cloud` `$0.054`) and `1` blocked private-to-cloud leak attempt (`300k` prompt / `60k` completion tokens), simulated spend was **`$0.054`** vs. **`$2.400`** naive all-frontier-cloud baseline (**`$2.346` / `97.75%` savings, simulated on synthetic data**).
 - **Regression Verification (`$0.00` mocked):** Verified across `55/55` core backend (`test_req*.py`), `29/29` Markets (`test_markets_*.py`), `9/9` MCP (`test_mcp_*.py`), `12/12` Aegis (`test_aegis_*.py`), `8/8` ProofLedger (`test_proofledger*.py`), and `8/8` Intel Desk (`test_intel_desk*.py`) unit tests (`121/121` passing, `0` JS errors).
 
 ---

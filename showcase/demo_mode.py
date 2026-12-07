@@ -383,7 +383,7 @@ def generate_showcase_bundle(
                 "private_data_touched": False,
                 "public_hostname": str(config["public_hostname"]),
                 "generated_at": "2026-12-06T12:00:00Z",
-                "thesis": "I spent years governing device fleets. Now I govern AI agent fleets.",
+                "thesis": "After years leading enterprise platforms, I build and govern AI agent fleets.",
             },
             "health": {
                 "synthetic_sample": True,

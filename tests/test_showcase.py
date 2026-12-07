@@ -57,7 +57,7 @@ class ShowcaseIsolationAndHubTest(unittest.TestCase):
             assert_strict_demo_isolation(config=base_cfg, env={}, hostname="localhost")
 
         with self.assertRaises(ShowcaseIsolationError):
-            assert_strict_demo_isolation(config=base_cfg, env={}, hostname="ambulkar.tail2c7788.ts.net")
+            assert_strict_demo_isolation(config=base_cfg, env={}, hostname="example-tailnet.ts.net")
 
         bad_cfg = {**base_cfg, "demo_mode": False}
         with self.assertRaises(ShowcaseIsolationError):
@@ -106,7 +106,7 @@ class ShowcaseIsolationAndHubTest(unittest.TestCase):
         css_txt = (SHOWCASE_SITE / "styles.css").read_text(encoding="utf-8")
         self.assertGreater(len(css_txt), 500)
 
-        self.assertIn("I spent years governing device fleets. Now I govern AI agent fleets.", html_txt)
+        self.assertIn("After years leading enterprise platforms, I build and govern AI agent fleets.", html_txt)
         self.assertIn("SYNTHETIC DEMO SANDBOX", html_txt)
         for adr_num in ("0001", "0002", "0003", "0004"):
             self.assertIn(adr_num, html_txt)
