@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import sqlite3
+import sys
 import tempfile
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -56,10 +57,14 @@ def assert_strict_demo_isolation(
     db_path: str | Path = ":memory:",
     env_path: str | Path | None = None,
     hostname: str | None = None,
+    runtime_dir: str | Path | None = None,
 ) -> None:
     """Fail closed if showcase mode sees real credentials, real SQLite DB, .env, or private Tailscale host."""
     if not bool(config.get("demo_mode")) or not bool(config.get("synthetic_only")):
         raise ShowcaseIsolationError("Showcase refuses to run unless demo_mode=true and synthetic_only=true.")
+
+    if str(config.get("sqlite_target") or "").strip() != ":memory:":
+        raise ShowcaseIsolationError("Showcase demo_config.json sqlite_target must strictly equal `:memory:`.")
 
     eff_db = str(db_path if db_path is not None else config.get("sqlite_target") or ":memory:").strip()
     if eff_db != ":memory:":
@@ -68,9 +73,36 @@ def assert_strict_demo_isolation(
             raise ShowcaseIsolationError(f"Showcase refused real/private database path `{eff_db}`.")
         if Path(eff_db).exists():
             raise ShowcaseIsolationError(f"Showcase refuses existing on-disk database `{eff_db}`; only :memory: is permitted.")
+        raise ShowcaseIsolationError(f"Showcase permits only `:memory:` SQLite target; refused `{eff_db}`.")
 
     if env_path is not None and str(env_path).strip():
         raise ShowcaseIsolationError(f"Showcase refuses loading `.env` file `{env_path}`.")
+
+    if runtime_dir is not None and str(runtime_dir).strip():
+        root = Path(runtime_dir).resolve()
+        if not root.exists() or not root.is_dir():
+            raise ShowcaseIsolationError(f"Showcase runtime_dir does not exist or is not a directory: `{root}`.")
+        forbidden_names = {".env", ".env.local", ".env.prod", ".env.production", "cortex_private.db"}
+        direct_targets = [
+            root / ".env",
+            root / ".env.local",
+            root / "cortex_private.db",
+            root / "data" / "cortex_private.db",
+        ]
+        for candidate in direct_targets:
+            if candidate.exists():
+                raise ShowcaseIsolationError(
+                    f"Showcase refused to start because private asset `{candidate.name}` is visible at `{candidate}`."
+                )
+        for child in root.iterdir():
+            if child.name in (".git", "__pycache__", ".venv"):
+                continue
+            if child.is_file() and child.name.lower() in forbidden_names:
+                raise ShowcaseIsolationError(f"Showcase refused to start; visible forbidden file `{child}`.")
+            if child.is_dir():
+                for grandchild in child.iterdir():
+                    if grandchild.is_file() and grandchild.name.lower() in forbidden_names:
+                        raise ShowcaseIsolationError(f"Showcase refused to start; visible forbidden file `{grandchild}`.")
 
     eff_env = env if env is not None else os.environ
     for key in sorted(FORBIDDEN_SECRET_ENV_VARS):
@@ -88,6 +120,26 @@ def assert_strict_demo_isolation(
         raise ShowcaseIsolationError(f"Showcase refused private/Tailscale host `{host_check}`.")
     if host_check != "lab.ambulkar.com":
         raise ShowcaseIsolationError(f"Showcase only permits dedicated target hostname `lab.ambulkar.com`, got `{host_check}`.")
+
+
+def assert_demo_runtime_isolated(
+    runtime_dir: str | Path = ".",
+    *,
+    config_path: Path | str | None = None,
+    env: Mapping[str, str] | None = None,
+    db_path: str | Path = ":memory:",
+    hostname: str | None = None,
+) -> dict[str, Any]:
+    """Fail-closed startup guard validating config, environment variables, and visible files on disk."""
+    config = load_demo_config(config_path)
+    assert_strict_demo_isolation(
+        config=config,
+        env=env if env is not None else os.environ,
+        db_path=db_path,
+        hostname=hostname,
+        runtime_dir=runtime_dir,
+    )
+    return config
 
 
 def _build_synthetic_comp_intel_data() -> dict[str, list[dict[str, Any]]]:
@@ -454,7 +506,29 @@ def export_static_demo_json(output_path: Path | str, *, config_path: Path | str 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Export isolated synthetic showcase bundle (never reads .env).")
     parser.add_argument("--export", default="", help="Output JSON path (e.g. showcase/site/demo-data.json)")
+    parser.add_argument(
+        "--check-startup",
+        action="store_true",
+        help="Fail closed (exit code 2) if runtime directory or environment exposes .env, private DB, or secrets.",
+    )
+    parser.add_argument("--runtime-dir", default=".", help="Directory checked for visible .env or cortex_private.db files.")
     args = parser.parse_args()
+    if args.check_startup:
+        try:
+            cfg = assert_demo_runtime_isolated(args.runtime_dir, env=os.environ)
+        except ShowcaseIsolationError as exc:
+            print(f"STARTUP_REFUSED: {exc}", file=sys.stderr)
+            return 2
+        print(
+            json.dumps(
+                {
+                    "ok": True,
+                    "mode": "synthetic_isolated",
+                    "public_hostname": cfg.get("public_hostname"),
+                }
+            )
+        )
+        return 0
     if args.export:
         target = export_static_demo_json(args.export)
         print(f"Exported synthetic showcase JSON to {target}")
