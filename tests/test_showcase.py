@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 from showcase import (
     FORBIDDEN_SECRET_ENV_VARS,
     ShowcaseIsolationError,
+    assert_demo_runtime_isolated,
     assert_strict_demo_isolation,
     generate_showcase_bundle,
     load_demo_config,
@@ -62,6 +67,90 @@ class ShowcaseIsolationAndHubTest(unittest.TestCase):
         bad_cfg = {**base_cfg, "demo_mode": False}
         with self.assertRaises(ShowcaseIsolationError):
             assert_strict_demo_isolation(config=bad_cfg, env={})
+
+    def test_public_demo_refuses_to_start_if_real_db_or_env_visible(self) -> None:
+        base_cfg = load_demo_config()
+        clean_env = {
+            k: v
+            for k, v in os.environ.items()
+            if k not in FORBIDDEN_SECRET_ENV_VARS and k != "CORTEX_DB_PATH"
+        }
+        existing_pp = clean_env.get("PYTHONPATH", "")
+        clean_env["PYTHONPATH"] = (
+            f"{REPO_ROOT}{os.pathsep}{existing_pp}" if existing_pp else str(REPO_ROOT)
+        )
+
+        def _run_startup_check(runtime_dir: Path, extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+            run_env = dict(clean_env)
+            if extra_env:
+                run_env.update(extra_env)
+            return subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "showcase.demo_mode",
+                    "--check-startup",
+                    "--runtime-dir",
+                    str(runtime_dir),
+                ],
+                cwd=str(REPO_ROOT),
+                env=run_env,
+                capture_output=True,
+                text=True,
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            clean_dir = Path(tmp)
+            # Clean synthetic workspace with zero .env / real DB starts cleanly
+            cfg = assert_demo_runtime_isolated(clean_dir, env={})
+            self.assertEqual(cfg["public_hostname"], "lab.ambulkar.com")
+            ok_proc = _run_startup_check(clean_dir)
+            self.assertEqual(ok_proc.returncode, 0, ok_proc.stderr)
+            self.assertIn("synthetic_isolated", ok_proc.stdout)
+
+            # Subcase A: visible .env file -> refuses to start
+            dotenv_file = clean_dir / ".env"
+            dotenv_file.write_text("MARKETS_ENABLED=false\n", encoding="utf-8")
+            with self.assertRaises(ShowcaseIsolationError):
+                assert_demo_runtime_isolated(clean_dir, env={})
+            refused_env = _run_startup_check(clean_dir)
+            self.assertEqual(refused_env.returncode, 2)
+            self.assertIn("STARTUP_REFUSED", refused_env.stderr)
+            dotenv_file.unlink()
+
+            # Subcase B: visible data/cortex_private.db -> refuses to start
+            data_dir = clean_dir / "data"
+            data_dir.mkdir(parents=True, exist_ok=True)
+            real_db = data_dir / "cortex_private.db"
+            real_db.write_bytes(b"")
+            with self.assertRaises(ShowcaseIsolationError):
+                assert_demo_runtime_isolated(clean_dir, env={})
+            refused_data_db = _run_startup_check(clean_dir)
+            self.assertEqual(refused_data_db.returncode, 2)
+            self.assertIn("STARTUP_REFUSED", refused_data_db.stderr)
+            real_db.unlink()
+
+            # Subcase C: visible root cortex_private.db -> refuses to start
+            root_db = clean_dir / "cortex_private.db"
+            root_db.write_bytes(b"")
+            with self.assertRaises(ShowcaseIsolationError):
+                assert_demo_runtime_isolated(clean_dir, env={})
+            refused_root_db = _run_startup_check(clean_dir)
+            self.assertEqual(refused_root_db.returncode, 2)
+            root_db.unlink()
+
+            # Subcase D: CORTEX_DB_PATH or secret env var injected -> refuses to start
+            refused_db_env = _run_startup_check(clean_dir, {"CORTEX_DB_PATH": "data/cortex_private.db"})
+            self.assertEqual(refused_db_env.returncode, 2)
+            refused_secret_env = _run_startup_check(clean_dir, {"OPENROUTER_API_KEY": "sk-or-dummy-test"})
+            self.assertEqual(refused_secret_env.returncode, 2)
+
+            # Subcase E: non-:memory: sqlite target or db_path rejected unconditionally
+            with self.assertRaises(ShowcaseIsolationError):
+                assert_strict_demo_isolation(config=base_cfg, env={}, db_path="temp.db")
+            bad_target_cfg = {**base_cfg, "sqlite_target": "temp.db"}
+            with self.assertRaises(ShowcaseIsolationError):
+                assert_strict_demo_isolation(config=bad_target_cfg, env={})
 
     def test_generate_showcase_bundle_and_static_export_match(self) -> None:
         bundle = generate_showcase_bundle(env={}, db_path=":memory:")
