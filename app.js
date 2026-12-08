@@ -5231,6 +5231,23 @@ function isRefusalOrDeficient(txt) {
            lower.includes("as of my last reliable knowledge");
 }
 
+function enforceBrowserCloudSpendCap(provider, model, promptText, maxOutputTokens = 1400) {
+    const guard = typeof window !== "undefined" ? window.CortexBrowserSpendGuard : null;
+    if (!guard || typeof guard.checkAndReserve !== "function") {
+        return {
+            allowed: false,
+            code: "BROWSER_SPEND_GUARD_MISSING",
+            error: "Browser spend guard is unavailable; direct cloud call blocked fail-closed."
+        };
+    }
+    return guard.checkAndReserve({
+        provider,
+        model,
+        promptChars: String(promptText || "").length,
+        maxOutputTokens
+    });
+}
+
 // Ultra-Fast OpenRouter Gateway with Real-Time SSE Token Streaming
 async function callOpenRouterProvider(query, sources, model, key, onStreamChunk = null) {
     const cleanKey = (key || "").trim();
@@ -5239,6 +5256,17 @@ async function callOpenRouterProvider(query, sources, model, key, onStreamChunk 
         return {
             html: (fallback && fallback.html) ? fallback.html : generateLocalSynthesizedAnswer(query, sources, appState.activeFocusMode, appState.activeEffortLevel),
             modelUsed: fallback?.modelName || "Cortex Local Engine"
+        };
+    }
+    const spendCheck = enforceBrowserCloudSpendCap("openrouter", model || "openrouter/auto", query, 1400);
+    if (!spendCheck.allowed) {
+        const msg = spendCheck.error || "Direct browser OpenRouter call blocked by spend guard.";
+        const fallbackHtml = generateLocalSynthesizedAnswer(query, sources, appState.activeFocusMode, appState.activeEffortLevel);
+        return {
+            html: `<div class="api-limit-error-banner"><div class="api-limit-header"><strong>OpenRouter Spend Guard:</strong></div><div class="api-limit-desc">${escapeHTML(msg)}</div></div>${fallbackHtml}`,
+            modelUsed: "Blocked by Browser Spend Guard",
+            blocked: true,
+            error: msg
         };
     }
 
@@ -8495,6 +8523,20 @@ document.addEventListener('mouseout', (e) => {
 
 async function callOpenAIProvider(query, sources, model, apiKey) {
     const liveTime = cortexTemporal.getCurrentTime();
+    const spendCheck = enforceBrowserCloudSpendCap("openai", model || "openai/gpt-4o-mini", query, 1400);
+    if (!spendCheck.allowed) {
+        return `
+            <div class="api-limit-error-banner">
+                <div class="api-limit-header">
+                    <i class="fa-solid fa-triangle-exclamation text-amber" style="color: #f59e0b;"></i>
+                    <strong style="color: #fde047;">OpenAI Spend Guard (${liveTime}):</strong>
+                </div>
+                <div class="api-limit-desc">
+                    ${escapeHTML(spendCheck.error || "Direct browser OpenAI call blocked by spend guard.")}
+                </div>
+            </div>
+        ` + generateLocalSynthesizedAnswer(query, sources, appState.activeFocusMode, appState.activeEffortLevel);
+    }
     try {
         const sourceContext = sources.map(s => `[${s.num}] ${s.title}: ${s.snippet}`).join('\n');
         const res = await fetch("https://api.openai.com/v1/chat/completions", {
@@ -8535,6 +8577,20 @@ async function callOpenAIProvider(query, sources, model, apiKey) {
 
 async function callClaudeProvider(query, sources, model, apiKey) {
     const liveTime = cortexTemporal.getCurrentTime();
+    const spendCheck = enforceBrowserCloudSpendCap("claude", model || "anthropic/claude-sonnet", query, 1500);
+    if (!spendCheck.allowed) {
+        return `
+            <div class="api-limit-error-banner">
+                <div class="api-limit-header">
+                    <i class="fa-solid fa-triangle-exclamation text-amber" style="color: #f59e0b;"></i>
+                    <strong style="color: #fde047;">Anthropic Claude Spend Guard (${liveTime}):</strong>
+                </div>
+                <div class="api-limit-desc">
+                    ${escapeHTML(spendCheck.error || "Direct browser Claude call blocked by spend guard.")}
+                </div>
+            </div>
+        ` + generateLocalSynthesizedAnswer(query, sources, appState.activeFocusMode, appState.activeEffortLevel);
+    }
     try {
         const sourceContext = sources.map(s => `[${s.num}] ${s.title}: ${s.snippet}`).join('\n');
         const res = await fetch("https://api.anthropic.com/v1/messages", {

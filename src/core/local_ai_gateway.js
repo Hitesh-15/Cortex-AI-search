@@ -23,7 +23,8 @@ class CortexLocalAIGatewayEngine {
             enabled: false,
             endpoint: 'http://localhost:11434',
             model: '',
-            allowOpenRouterFallback: false
+            allowOpenRouterFallback: false,
+            allowDirectBrowserCloud: false
         };
         try {
             const raw = localStorage.getItem(this.STORAGE_KEY);
@@ -33,7 +34,8 @@ class CortexLocalAIGatewayEngine {
                     enabled: Boolean(parsed.enabled),
                     endpoint: String(parsed.endpoint || defaults.endpoint).replace(/\/+$/, ''),
                     model: String(parsed.model || '').trim(),
-                    allowOpenRouterFallback: Boolean(parsed.allowOpenRouterFallback)
+                    allowOpenRouterFallback: Boolean(parsed.allowOpenRouterFallback),
+                    allowDirectBrowserCloud: Boolean(parsed.allowDirectBrowserCloud)
                 };
             }
         } catch (e) {
@@ -51,6 +53,7 @@ class CortexLocalAIGatewayEngine {
         this.config.model = String(this.config.model || '').trim();
         this.config.enabled = Boolean(this.config.enabled);
         this.config.allowOpenRouterFallback = Boolean(this.config.allowOpenRouterFallback);
+        this.config.allowDirectBrowserCloud = Boolean(this.config.allowDirectBrowserCloud);
 
         try {
             localStorage.setItem(this.STORAGE_KEY, JSON.stringify(this.config));
@@ -354,6 +357,31 @@ class CortexLocalAIGatewayEngine {
                 error: 'Personal data is strictly blocked from leaving your laptop to any cloud provider.'
             };
         }
+        const guard = typeof window !== 'undefined' ? window.CortexBrowserSpendGuard : null;
+        if (!guard || typeof guard.checkAndReserve !== 'function') {
+            return {
+                success: false,
+                text: '',
+                modelUsed: '',
+                cloudBlocked: true,
+                error: 'Browser spend guard is unavailable — cloud call blocked fail-closed.'
+            };
+        }
+        const guardRes = guard.checkAndReserve({
+            provider: 'openrouter',
+            model: 'openrouter/auto',
+            promptChars: String(systemPrompt || '').length + String(userPrompt || '').length,
+            maxOutputTokens: 1200
+        });
+        if (!guardRes.allowed) {
+            return {
+                success: false,
+                text: '',
+                modelUsed: '',
+                cloudBlocked: true,
+                error: guardRes.error || 'Direct browser OpenRouter call blocked by spend guard.'
+            };
+        }
         const key = this.readDeviceOpenRouterKey();
         const valid = window.CortexDeviceKey
             ? window.CortexDeviceKey.looksLikeProviderKey(key)
@@ -546,16 +574,46 @@ class CortexLocalAIGatewayEngine {
         };
     }
 
+    decidePublicCloudRoute({
+        hasBackend = false,
+        openRouterConfiguredInEnv = false,
+        hasBrowserCloudKey = false,
+        allowDirectBrowserCloud = false
+    } = {}) {
+        // Default: ALWAYS route public cloud chats through the capped server /api/public/chat
+        // even when a browser key is stored, unless user explicitly opts into direct browser calls.
+        if (hasBackend && !allowDirectBrowserCloud) {
+            return {
+                route: openRouterConfiguredInEnv ? 'server' : 'local_or_extractive',
+                skipServerCap: false
+            };
+        }
+        if (hasBrowserCloudKey && (allowDirectBrowserCloud || !hasBackend)) {
+            return {
+                route: 'browser_direct',
+                skipServerCap: false
+            };
+        }
+        return {
+            route: 'local_or_extractive',
+            skipServerCap: false
+        };
+    }
+
     /**
      * Desk routing:
      * - Personal data ALWAYS stays on local Ollama (never cloud/OpenRouter).
-     * - Public web searches & live trends use OpenRouter (browser key or server .env) when configured,
-     *   local Ollama only if explicitly enabled without OpenRouter, or instant extractive synthesis otherwise.
+     * - Public cloud chats ALWAYS route through the capped server /api/public/chat by default
+     *   (never skipping server limits just because a browser key is present).
+     *   Direct browser calls are strictly opt-in and still capped by CortexBrowserSpendGuard.
      */
     async tryDeskAnswer(query, sources, onStreamChunk, options = {}) {
         const dataScope = (options && options.dataScope) || 'public';
         const isPersonalScope = this.classifyDataScope(dataScope) === 'personal';
         const hasBrowserCloudKey = Boolean(options && options.hasBrowserCloudKey);
+        const allowDirectBrowserCloud = Boolean(
+            (options && options.allowDirectBrowserCloud) || this.config.allowDirectBrowserCloud
+        );
         const onStatus = (options && typeof options.onStatus === 'function') ? options.onStatus : null;
         const pa = (typeof window !== 'undefined' && window.CortexPrivateAssistant) ? window.CortexPrivateAssistant : null;
         if (
@@ -618,11 +676,22 @@ class CortexLocalAIGatewayEngine {
         }
 
         // Public web search & live trends path
-        if (hasBrowserCloudKey) {
+        const routeDecision = this.decidePublicCloudRoute({
+            hasBackend,
+            openRouterConfiguredInEnv: Boolean(pa && pa.openRouterConfiguredInEnv),
+            hasBrowserCloudKey,
+            allowDirectBrowserCloud
+        });
+
+        if (routeDecision.route === 'browser_direct') {
             return { active: false, allowCloud: true };
         }
 
-        if (hasBackend && pa.openRouterConfiguredInEnv && typeof pa.askPublicOpenRouter === 'function') {
+        if (
+            routeDecision.route === 'server' &&
+            hasBackend &&
+            typeof pa.askPublicOpenRouter === 'function'
+        ) {
             const explicitModel = (options && options.explicitModel) ? String(options.explicitModel).trim() : '';
             if (onStatus) onStatus(`Searching live web & synthesizing (${explicitModel || 'auto'})...`);
             const { systemPrompt, userPrompt } = this.buildDeskPrompts(query, sources, { liveWebSearch: true });
@@ -691,7 +760,19 @@ class CortexLocalAIGatewayEngine {
         }
 
         if (!this.isEnabled()) {
-            return { active: false, allowCloud: true };
+            // When backend is present without explicit direct-browser opt-in, fail closed instead of bypassing server caps.
+            if (hasBackend && !allowDirectBrowserCloud) {
+                return {
+                    active: false,
+                    allowCloud: false,
+                    useExtractive: true,
+                    isOpenRouterNotice: true,
+                    modelUsed: 'Extractive Fallback (Server Cap / Local Default)',
+                    costUSD: 0,
+                    error: 'Direct browser cloud calls are disabled when connected to the server. Enable OpenRouter on the server or opt in explicitly.'
+                };
+            }
+            return { active: false, allowCloud: hasBrowserCloudKey && allowDirectBrowserCloud };
         }
 
         if (hasBackend) {
