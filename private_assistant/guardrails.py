@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import threading
 import time
 from collections import defaultdict, deque
@@ -28,6 +29,21 @@ PUBLIC_AI_AND_MARKET_HOSTS = frozenset({
     "data.sec.gov",
     "api.stlouisfed.org",
 })
+
+
+CLOUD_LLM_HOSTS = frozenset({
+    "openrouter.ai",
+    "api.openai.com",
+    "api.anthropic.com",
+    "generativelanguage.googleapis.com",
+})
+
+
+def is_cloud_calls_enabled(override: bool | None = None) -> bool:
+    """Return True only when the global CLOUD_CALLS_ENABLED kill switch allows cloud LLM calls."""
+    if override is not None:
+        return bool(override)
+    return os.environ.get("CLOUD_CALLS_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on")
 
 
 class GuardrailBlockedError(PermissionError):
@@ -64,7 +80,13 @@ class OutboundGuard:
     """Strict allowlist validator for every outbound HTTP request."""
 
     @staticmethod
-    def validate_url(url: str, purpose: str = "ollama", data_scope: str = "personal", method: str = "GET") -> str:
+    def validate_url(
+        url: str,
+        purpose: str = "ollama",
+        data_scope: str = "personal",
+        method: str = "GET",
+        cloud_calls_enabled: bool | None = None,
+    ) -> str:
         parsed = urlparse((url or "").strip())
         host = (parsed.hostname or "").lower()
         scheme = (parsed.scheme or "").lower()
@@ -107,6 +129,21 @@ class OutboundGuard:
             return url
 
         if host in FIREBASE_AUTH_HOSTS:
+            return url
+
+        if host in CLOUD_LLM_HOSTS:
+            if not is_cloud_calls_enabled(cloud_calls_enabled):
+                raise GuardrailBlockedError(
+                    f"Blocked cloud LLM call to `{host}`: CLOUD_CALLS_ENABLED is false.",
+                    "Set CLOUD_CALLS_ENABLED=true in .env to allow public cloud LLM calls, or use free Local Ollama.",
+                    code="CLOUD_CALLS_DISABLED",
+                )
+            if (data_scope or "personal").strip().lower() != "public":
+                raise GuardrailBlockedError(
+                    f"Blocked sending personal data to external domain `{host}`.",
+                    "Keep personal email, notes, threads, vault, and holdings on local Ollama only.",
+                    code="PERSONAL_DATA_CLOUD_BLOCKED",
+                )
             return url
 
         if host in PUBLIC_AI_AND_MARKET_HOSTS:

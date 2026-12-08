@@ -9,16 +9,43 @@
                 typeof document !== 'undefined' && document.querySelector('meta[name="cortex-backend"]')
             );
             this.openRouterConfiguredInEnv = false;
+            this.cloudCallsEnabled = false;
+            this.serverConfig = null;
             if (this.backendAvailable && typeof fetch === 'function') {
-                fetch('/health?format=json', { cache: 'no-store' })
-                    .then((r) => (r.ok ? r.json() : null))
-                    .then((h) => {
-                        if (h && h.components && h.components.openrouter) {
-                            this.openRouterConfiguredInEnv = Boolean(h.components.openrouter.configured_in_env);
-                        }
-                    })
-                    .catch(() => {});
+                this.loadServerConfig();
             }
+        }
+
+        async loadServerConfig() {
+            if (!this.backendAvailable || typeof fetch !== 'function') return null;
+            try {
+                const res = await fetch('/api/config', { cache: 'no-store' });
+                if (res.ok) {
+                    const cfg = await res.json().catch(() => null);
+                    if (cfg && cfg.ok) {
+                        this.serverConfig = cfg;
+                        this.cloudCallsEnabled = Boolean(cfg.cloud_calls_enabled);
+                        this.openRouterConfiguredInEnv = Boolean(cfg.openrouter_configured);
+                        if (window.CortexBrowserSpendGuard && typeof window.CortexBrowserSpendGuard.setServerConfig === 'function') {
+                            window.CortexBrowserSpendGuard.setServerConfig(cfg);
+                        }
+                        return cfg;
+                    }
+                }
+            } catch (e) {}
+            try {
+                const r = await fetch('/health?format=json', { cache: 'no-store' });
+                const h = r.ok ? await r.json() : null;
+                if (h && h.components && h.components.openrouter) {
+                    const orComp = h.components.openrouter;
+                    this.openRouterConfiguredInEnv = Boolean(orComp.configured_in_env);
+                    this.cloudCallsEnabled = Boolean(orComp.cloud_calls_enabled);
+                    if (window.CortexBrowserSpendGuard && typeof window.CortexBrowserSpendGuard.setServerConfig === 'function') {
+                        window.CortexBrowserSpendGuard.setServerConfig(orComp);
+                    }
+                }
+            } catch (e) {}
+            return null;
         }
 
         async headers(extra = {}) {
@@ -378,6 +405,10 @@
 
                 const apiStatus = document.getElementById('apiKeyStatusMessage');
                 this.openRouterConfiguredInEnv = Boolean(comp.openrouter && comp.openrouter.configured_in_env);
+                this.cloudCallsEnabled = Boolean(comp.openrouter && comp.openrouter.cloud_calls_enabled);
+                if (comp.openrouter && window.CortexBrowserSpendGuard && typeof window.CortexBrowserSpendGuard.setServerConfig === 'function') {
+                    window.CortexBrowserSpendGuard.setServerConfig(comp.openrouter);
+                }
                 if (this.openRouterConfiguredInEnv && apiStatus) {
                     apiStatus.style.color = '#34d399';
                     apiStatus.textContent = '✓ Public-only OpenRouter key configured via server .env (personal data stays 100% local).';

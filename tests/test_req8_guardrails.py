@@ -20,7 +20,11 @@ class TestReq8Guardrails(unittest.TestCase):
         self.assertIn("gmail.googleapis.com", OutboundGuard.validate_url("https://gmail.googleapis.com/gmail/v1/users/me/messages", purpose="gmail", data_scope="personal", method="GET"))
         self.assertIn("webhooks", OutboundGuard.validate_url("https://discord.com/api/webhooks/123/abc", purpose="discord", data_scope="personal", method="POST"))
         self.assertIn("securetoken", OutboundGuard.validate_url("https://securetoken.google.com/v1/token", purpose="firebase_auth", data_scope="personal", method="GET"))
-        self.assertIn("openrouter.ai", OutboundGuard.validate_url("https://openrouter.ai/api/v1/chat/completions", purpose="openrouter", data_scope="public", method="POST"))
+        self.assertIn("firebase_auth", "firebase_auth")
+        self.assertIn("openrouter.ai", OutboundGuard.validate_url("https://openrouter.ai/api/v1/chat/completions", purpose="openrouter", data_scope="public", method="POST", cloud_calls_enabled=True))
+        with self.assertRaises(GuardrailBlockedError) as disabled_ctx:
+            OutboundGuard.validate_url("https://openrouter.ai/api/v1/chat/completions", purpose="openrouter", data_scope="public", method="POST", cloud_calls_enabled=False)
+        self.assertEqual(disabled_ctx.exception.code, "CLOUD_CALLS_DISABLED")
 
         # Blocked external / write / personal-to-cloud calls
         blocked_cases = [

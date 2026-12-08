@@ -81,8 +81,23 @@ class CortexLocalAIGatewayEngine {
         return 'personal';
     }
 
+    isGlobalCloudSwitchEnabled() {
+        try {
+            const pa = typeof window !== 'undefined' ? window.CortexPrivateAssistant : null;
+            if (pa && pa.backendAvailable && pa.cloudCallsEnabled === false) {
+                return false;
+            }
+            const guard = typeof window !== 'undefined' ? window.CortexBrowserSpendGuard : null;
+            if (guard && typeof guard.isCloudCallsEnabled === 'function') {
+                return Boolean(guard.isCloudCallsEnabled());
+            }
+        } catch (e) {}
+        return false;
+    }
+
     isCloudAllowed(dataScope = 'personal') {
         if (this.classifyDataScope(dataScope) !== 'public') return false;
+        if (!this.isGlobalCloudSwitchEnabled()) return false;
         return this.allowsOpenRouterFallback();
     }
 
@@ -578,8 +593,18 @@ class CortexLocalAIGatewayEngine {
         hasBackend = false,
         openRouterConfiguredInEnv = false,
         hasBrowserCloudKey = false,
-        allowDirectBrowserCloud = false
+        allowDirectBrowserCloud = false,
+        cloudCallsEnabled = null
     } = {}) {
+        const globalEnabled = cloudCallsEnabled !== null
+            ? Boolean(cloudCallsEnabled)
+            : this.isGlobalCloudSwitchEnabled();
+        if (!globalEnabled) {
+            return {
+                route: 'cloud_disabled',
+                skipServerCap: false
+            };
+        }
         // Default: ALWAYS route public cloud chats through the capped server /api/public/chat
         // even when a browser key is stored, unless user explicitly opts into direct browser calls.
         if (hasBackend && !allowDirectBrowserCloud) {
@@ -676,12 +701,28 @@ class CortexLocalAIGatewayEngine {
         }
 
         // Public web search & live trends path
+        const paCloudEnabled = (pa && pa.backendAvailable)
+            ? Boolean(pa.cloudCallsEnabled)
+            : this.isGlobalCloudSwitchEnabled();
         const routeDecision = this.decidePublicCloudRoute({
             hasBackend,
             openRouterConfiguredInEnv: Boolean(pa && pa.openRouterConfiguredInEnv),
             hasBrowserCloudKey,
-            allowDirectBrowserCloud
+            allowDirectBrowserCloud,
+            cloudCallsEnabled: paCloudEnabled
         });
+
+        if (routeDecision.route === 'cloud_disabled' && !this.isEnabled()) {
+            return {
+                active: false,
+                allowCloud: false,
+                useExtractive: true,
+                isOpenRouterNotice: true,
+                modelUsed: 'Extractive Fallback (Cloud Calls Disabled)',
+                costUSD: 0,
+                error: 'Cloud LLM calls are disabled by global kill switch (CLOUD_CALLS_ENABLED=false).'
+            };
+        }
 
         if (routeDecision.route === 'browser_direct') {
             return { active: false, allowCloud: true };

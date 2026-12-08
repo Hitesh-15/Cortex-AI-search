@@ -13,7 +13,7 @@ from urllib.parse import urlparse
 import requests
 
 from private_assistant.db import _DB_LOCK, utc_now_iso
-from private_assistant.guardrails import OutboundGuard, format_error
+from private_assistant.guardrails import OutboundGuard, format_error, is_cloud_calls_enabled
 from private_assistant.ollama_client import classify_data_scope
 
 
@@ -237,6 +237,7 @@ def resolve_best_openrouter_model(
     http_get: Callable[..., Any] | None = None,
     force_refresh: bool = False,
     allowed_models: Sequence[str] | None = None,
+    cloud_calls_enabled: bool | None = None,
 ) -> dict[str, Any]:
     """Resolve either an explicitly pinned model or the best live cost-efficient OpenRouter model."""
     raw = (configured_default or "").strip()
@@ -276,6 +277,7 @@ def resolve_best_openrouter_model(
             purpose="openrouter_catalog",
             data_scope="public",
             method="GET",
+            cloud_calls_enabled=cloud_calls_enabled,
         )
         getter = http_get or requests.get
         resp = getter(
@@ -400,6 +402,7 @@ def fetch_openrouter_usage(
     api_key: str,
     budget_usd: float = 10.0,
     http_get: Callable[..., Any] | None = None,
+    cloud_calls_enabled: bool | None = None,
 ) -> dict[str, Any]:
     """Query OpenRouter key usage endpoint and compare against user's monthly budget."""
     budget = max(0.01, float(budget_usd or 10.0))
@@ -420,7 +423,13 @@ def fetch_openrouter_usage(
             "fetched_at": now,
         }
 
-    OutboundGuard.validate_url(OPENROUTER_KEY_INFO_URL, purpose="openrouter_usage", data_scope="public", method="GET")
+    OutboundGuard.validate_url(
+        OPENROUTER_KEY_INFO_URL,
+        purpose="openrouter_usage",
+        data_scope="public",
+        method="GET",
+        cloud_calls_enabled=cloud_calls_enabled,
+    )
     getter = http_get or requests.get
     try:
         resp = getter(
@@ -605,16 +614,28 @@ def check_openrouter_hard_limits(
     max_per_min: int = DEFAULT_MAX_OPENROUTER_REQUESTS_PER_MIN,
     max_per_day: int = DEFAULT_MAX_OPENROUTER_REQUESTS_PER_DAY,
     http_get: Callable[..., Any] | None = None,
+    cloud_calls_enabled: bool | None = None,
 ) -> dict[str, Any]:
     """
     Zero-lag hard circuit breaker for OpenRouter requests:
-    blocks immediately on per-minute velocity, daily call count, local SQLite MTD spend,
-    or remote OpenRouter /auth/key spend exceeding budget_usd.
+    blocks immediately on global CLOUD_CALLS_ENABLED kill switch, per-minute velocity,
+    daily call count, local SQLite MTD spend, or remote OpenRouter /auth/key spend.
     """
     budget = max(0.0001, float(budget_usd or 10.0))
     rpm_cap = max(1, int(max_per_min or DEFAULT_MAX_OPENROUTER_REQUESTS_PER_MIN))
     daily_cap = max(1, int(max_per_day or DEFAULT_MAX_OPENROUTER_REQUESTS_PER_DAY))
     summary = get_local_openrouter_spend_summary(conn)
+
+    if not is_cloud_calls_enabled(cloud_calls_enabled):
+        return {
+            "allowed": False,
+            "status": 403,
+            "code": "CLOUD_CALLS_DISABLED",
+            "error": "Cloud LLM calls are disabled by global kill switch CLOUD_CALLS_ENABLED=false.",
+            "next_step": "Set CLOUD_CALLS_ENABLED=true in .env to enable public cloud AI, or use free Local Ollama.",
+            **summary,
+            "budget_usd": round(budget, 4),
+        }
 
     if summary["calls_last_minute"] >= rpm_cap:
         return {
@@ -663,12 +684,12 @@ def check_openrouter_hard_limits(
                 if cached_entry and now_epoch < cached_entry[0]:
                     usage = dict(cached_entry[1])
             if usage is None:
-                usage = fetch_openrouter_usage(key, budget_usd=budget)
+                usage = fetch_openrouter_usage(key, budget_usd=budget, cloud_calls_enabled=cloud_calls_enabled)
                 if usage.get("ok"):
                     with _USAGE_CACHE_LOCK:
                         _USAGE_CACHE[key_hash] = (now_epoch + _REMOTE_USAGE_CHECK_TTL_SECONDS, dict(usage))
         else:
-            usage = fetch_openrouter_usage(key, budget_usd=budget, http_get=http_get)
+            usage = fetch_openrouter_usage(key, budget_usd=budget, http_get=http_get, cloud_calls_enabled=cloud_calls_enabled)
 
         if not usage or not usage.get("ok"):
             reason = str((usage or {}).get("error") or "OpenRouter usage verification failed.")
@@ -721,6 +742,7 @@ def reserve_openrouter_spend(
     http_get: Callable[..., Any] | None = None,
     prompt_tokens: int = 0,
     completion_tokens: int = 0,
+    cloud_calls_enabled: bool | None = None,
 ) -> dict[str, Any]:
     """Atomically verify hard limits (including projected spend) and insert a spend reservation row."""
     reserve_usd = max(0.0, round(float(estimated_usd or 0.0), 6))
@@ -732,6 +754,7 @@ def reserve_openrouter_spend(
             max_per_min=max_per_min,
             max_per_day=max_per_day,
             http_get=http_get,
+            cloud_calls_enabled=cloud_calls_enabled,
         )
         if not guard.get("allowed"):
             return guard

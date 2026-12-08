@@ -100,11 +100,13 @@ def collect_health(ctx: Any) -> dict[str, Any]:
     except Exception:
         latest_heartbeat = None
 
+    cloud_calls_enabled = bool(getattr(ctx.config, "cloud_calls_enabled", False))
     or_configured = bool((ctx.config.openrouter_api_key or "").strip())
     or_default = (ctx.config.openrouter_default_model or "auto").strip() or "auto"
     or_auto = is_auto_openrouter_model(or_default)
     spend_summary = get_local_openrouter_spend_summary(ctx.conn)
     or_health: dict[str, Any] = {
+        "cloud_calls_enabled": cloud_calls_enabled,
         "configured_in_env": or_configured,
         "default_model": or_default,
         "auto_selection": or_auto,
@@ -118,8 +120,8 @@ def collect_health(ctx: Any) -> dict[str, Any]:
         "local_mtd_usd": spend_summary["local_mtd_usd"],
         "calls_today": spend_summary["calls_today"],
     }
-    if or_configured:
-        resolved = resolve_best_openrouter_model(or_default)
+    if or_configured and cloud_calls_enabled:
+        resolved = resolve_best_openrouter_model(or_default, cloud_calls_enabled=cloud_calls_enabled)
         or_health["resolved_model"] = resolved.get("model")
         or_health["selection_mode"] = resolved.get("mode", or_health["selection_mode"])
         if "prompt_per_m" in resolved and "completion_per_m" in resolved:
@@ -189,6 +191,7 @@ def collect_health(ctx: Any) -> dict[str, Any]:
                 "tailscale_only": bind_safe,
                 "firebase_auth_configured": bool((getattr(ctx.config, "firebase_project_id", "") or "").strip()),
                 "cloud_personal_data_blocked": True,
+                "cloud_calls_enabled": cloud_calls_enabled,
                 "sec_ua_configured": bool((getattr(ctx.config, "sec_user_agent_email", "") or "").strip()),
                 "fred_key_configured": bool((getattr(ctx.config, "fred_api_key", "") or "").strip()),
             },

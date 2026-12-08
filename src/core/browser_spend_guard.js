@@ -17,6 +17,10 @@
     });
 
     let memoryFallbackState = null;
+    let cloudCallsEnabled = false;
+    let serverConfigLoaded = false;
+    let configuredMaxDailyCalls = HARD_MAX_DAILY_CALLS;
+    let configuredMaxMonthlyUsd = HARD_MAX_MONTHLY_USD;
 
     function utcDayKey(nowMs) {
         return new Date(nowMs).toISOString().slice(0, 10);
@@ -88,10 +92,46 @@
         HARD_MAX_MONTHLY_USD,
         estimateCallUsd,
 
+        setServerConfig(cfg = {}) {
+            if (!cfg || typeof cfg !== 'object') return;
+            serverConfigLoaded = true;
+            if ('cloud_calls_enabled' in cfg) {
+                cloudCallsEnabled = Boolean(cfg.cloud_calls_enabled);
+            } else if ('cloudCallsEnabled' in cfg) {
+                cloudCallsEnabled = Boolean(cfg.cloudCallsEnabled);
+            }
+            const dCap = Number(cfg.openrouter_max_daily_requests || cfg.maxDailyCalls || HARD_MAX_DAILY_CALLS);
+            if (Number.isFinite(dCap) && dCap > 0) {
+                configuredMaxDailyCalls = Math.min(HARD_MAX_DAILY_CALLS, dCap);
+            }
+            const mCap = Number(cfg.openrouter_monthly_budget_usd || cfg.maxMonthlyUsd || HARD_MAX_MONTHLY_USD);
+            if (Number.isFinite(mCap) && mCap > 0) {
+                configuredMaxMonthlyUsd = Math.min(HARD_MAX_MONTHLY_USD, mCap);
+            }
+        },
+
+        isCloudCallsEnabled() {
+            return Boolean(cloudCallsEnabled);
+        },
+
+        isServerConfigLoaded() {
+            return Boolean(serverConfigLoaded);
+        },
+
         checkAndReserve(options = {}) {
+            const forceDisabled = options.cloudCallsEnabled === false || (!cloudCallsEnabled && options.cloudCallsEnabled !== true);
+            if (forceDisabled) {
+                return {
+                    allowed: false,
+                    code: 'CLOUD_CALLS_DISABLED',
+                    callsToday: readState(Number(options.nowMs || Date.now())).callsToday,
+                    monthlyUsd: Number(readState(Number(options.nowMs || Date.now())).monthlyUsd.toFixed(6)),
+                    error: 'Cloud LLM calls are disabled by global kill switch (CLOUD_CALLS_ENABLED=false). Use free Local Ollama or enable CLOUD_CALLS_ENABLED=true.'
+                };
+            }
             const nowMs = Number(options.nowMs || Date.now());
-            const reqDaily = Number(options.maxDailyCalls || HARD_MAX_DAILY_CALLS);
-            const reqMonthly = Number(options.maxMonthlyUsd || HARD_MAX_MONTHLY_USD);
+            const reqDaily = Number(options.maxDailyCalls || configuredMaxDailyCalls || HARD_MAX_DAILY_CALLS);
+            const reqMonthly = Number(options.maxMonthlyUsd || configuredMaxMonthlyUsd || HARD_MAX_MONTHLY_USD);
             const effectiveDaily = Math.max(1, Math.min(HARD_MAX_DAILY_CALLS, Number.isFinite(reqDaily) ? reqDaily : HARD_MAX_DAILY_CALLS));
             const effectiveMonthly = Math.max(0.0001, Math.min(HARD_MAX_MONTHLY_USD, Number.isFinite(reqMonthly) ? reqMonthly : HARD_MAX_MONTHLY_USD));
 
@@ -143,6 +183,10 @@
 
         resetForTests() {
             memoryFallbackState = null;
+            cloudCallsEnabled = false;
+            serverConfigLoaded = false;
+            configuredMaxDailyCalls = HARD_MAX_DAILY_CALLS;
+            configuredMaxMonthlyUsd = HARD_MAX_MONTHLY_USD;
             try {
                 if (typeof localStorage !== 'undefined' && localStorage) {
                     localStorage.removeItem(STORAGE_KEY);

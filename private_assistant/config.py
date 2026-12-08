@@ -93,6 +93,7 @@ class AppConfig:
     openrouter_web_search_max_results: int = 3
     vault_dir: Path = field(default_factory=lambda: Path.home() / "Documents" / "Cortex-Vault")
     advisor_scan_interval_minutes: int = 60
+    cloud_calls_enabled: bool = False
     markets_enabled: bool = False
     mcp_enabled: bool = False
     aegis_enabled: bool = False
@@ -146,6 +147,7 @@ class AppConfig:
             openrouter_web_search_max_results=min(5, max(1, int(os.environ.get("OPENROUTER_WEB_SEARCH_MAX_RESULTS", "3") or "3"))),
             vault_dir=_expand_path(os.environ.get("CORTEX_VAULT_DIR", "~/Documents/Cortex-Vault")),
             advisor_scan_interval_minutes=max(5, int(os.environ.get("ADVISOR_SCAN_INTERVAL_MINUTES", "60") or "60")),
+            cloud_calls_enabled=os.environ.get("CLOUD_CALLS_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on"),
             markets_enabled=os.environ.get("MARKETS_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on"),
             mcp_enabled=os.environ.get("MCP_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on"),
             aegis_enabled=os.environ.get("AEGIS_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on"),

@@ -50,6 +50,7 @@ from private_assistant.cost_controls import (
     estimate_openrouter_call_cost_usd,
     extract_openrouter_citations,
     fetch_openrouter_usage,
+    get_local_openrouter_spend_summary,
     get_openrouter_model_rates,
     invalidate_openrouter_model_cache,
     is_auto_openrouter_model,
@@ -619,6 +620,20 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             self._send_json(200 if models_info.get("ok") else 503, models_info)
             return
 
+        if path == "/api/config":
+            self._send_json(
+                200,
+                {
+                    "ok": True,
+                    "cloud_calls_enabled": bool(getattr(self.ctx.config, "cloud_calls_enabled", False)),
+                    "openrouter_configured": bool((self.ctx.config.openrouter_api_key or "").strip()),
+                    "openrouter_monthly_budget_usd": round(float(self.ctx.config.openrouter_monthly_budget_usd), 2),
+                    "openrouter_max_daily_requests": int(self.ctx.config.openrouter_max_daily_requests),
+                    "openrouter_allowed_models": list(getattr(self.ctx.config, "openrouter_allowed_models", ()) or ()),
+                },
+            )
+            return
+
         if path == "/api/trending":
             qs = parse_qs(parsed.query)
             mode = ((qs.get("mode") or ["finance"])[0] or "finance").strip().lower()
@@ -784,7 +799,29 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
         if path == "/api/costs/summary":
             settings = get_user_settings(self.ctx.conn, uid)
             budget = float(settings.get("openrouter_budget_usd") or self.ctx.config.openrouter_monthly_budget_usd)
-            usage = fetch_openrouter_usage(self.ctx.config.openrouter_api_key, budget_usd=budget)
+            cloud_enabled = bool(getattr(self.ctx.config, "cloud_calls_enabled", False))
+            if not cloud_enabled:
+                local_summary = get_local_openrouter_spend_summary(self.ctx.conn)
+                usage = {
+                    "ok": True,
+                    "configured": bool((self.ctx.config.openrouter_api_key or "").strip()),
+                    "cloud_calls_enabled": False,
+                    "month_to_date_usd": local_summary["local_mtd_usd"],
+                    "calls_today": local_summary["calls_today"],
+                    "budget_usd": round(budget, 2),
+                    "pct_used": round((local_summary["local_mtd_usd"] / max(0.01, budget)) * 100.0, 1),
+                    "over_budget": local_summary["local_mtd_usd"] >= budget,
+                    "warning": "",
+                    "note": "Cloud LLM calls are disabled (CLOUD_CALLS_ENABLED=false).",
+                    "source": "local_sqlite",
+                }
+            else:
+                usage = fetch_openrouter_usage(
+                    self.ctx.config.openrouter_api_key,
+                    budget_usd=budget,
+                    cloud_calls_enabled=True,
+                )
+            usage["cloud_calls_enabled"] = cloud_enabled
             usage["public_route_default"] = route_model("public", user_settings=settings, local_default=self.ctx.ollama.default_model)
             usage["personal_route"] = route_model("personal", user_settings=settings, local_default=self.ctx.ollama.default_model)
             self._send_json(200 if usage.get("ok") else 502, usage)
@@ -992,6 +1029,25 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             if not prompt:
                 self._send_json(400, format_error("EMPTY_PROMPT", "Prompt cannot be empty.", "Enter a question or instruction."))
                 return
+            cloud_enabled = bool(getattr(self.ctx.config, "cloud_calls_enabled", False))
+            if not cloud_enabled:
+                log_action(
+                    self.ctx.conn,
+                    uid,
+                    uid,
+                    "cloud_calls_disabled",
+                    "blocked",
+                    "Blocked /api/public/chat call because CLOUD_CALLS_ENABLED=false.",
+                )
+                self._send_json(
+                    403,
+                    format_error(
+                        "CLOUD_CALLS_DISABLED",
+                        "Cloud LLM calls are disabled by global kill switch CLOUD_CALLS_ENABLED=false.",
+                        "Set CLOUD_CALLS_ENABLED=true in .env to enable public cloud AI, or use Local Ollama.",
+                    ),
+                )
+                return
             api_key = (self.ctx.config.openrouter_api_key or "").strip()
             if not api_key:
                 self._send_json(
@@ -1058,7 +1114,7 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                 chosen_model = str(chk["model"])
                 auto_selected = False
             else:
-                resolved_meta = resolve_best_openrouter_model("auto", allowed_models=allowed_models)
+                resolved_meta = resolve_best_openrouter_model("auto", allowed_models=allowed_models, cloud_calls_enabled=cloud_enabled)
                 chosen_model = str(resolved_meta.get("model") or "openrouter/auto").strip()
                 chk = validate_openrouter_model_allowlist(chosen_model, allowed_models)
                 if not chk.get("allowed"):
@@ -1110,6 +1166,7 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                 max_per_day=self.ctx.config.openrouter_max_daily_requests,
                 prompt_tokens=est_prompt_tokens,
                 completion_tokens=max_out_tokens,
+                cloud_calls_enabled=cloud_enabled,
             )
             if not guard.get("allowed"):
                 log_action(
@@ -1138,6 +1195,7 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                     purpose="openrouter_public_chat",
                     data_scope="public",
                     method="POST",
+                    cloud_calls_enabled=cloud_enabled,
                 )
                 or_headers = {
                     "Authorization": f"Bearer {api_key}",

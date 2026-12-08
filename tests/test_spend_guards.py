@@ -29,6 +29,7 @@ from private_assistant.cost_controls import (
     validate_openrouter_model_allowlist,
 )
 from private_assistant.db import get_connection, init_db
+from private_assistant.guardrails import GuardrailBlockedError, OutboundGuard
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -180,6 +181,7 @@ ctx.window = ctx;
 vm.runInNewContext(fs.readFileSync("src/core/local_ai_gateway.js", "utf8"), ctx);
 ctx.window.CortexPrivateAssistant = {
   backendAvailable: true,
+  cloudCallsEnabled: true,
   openRouterConfiguredInEnv: true,
   askLocalOllama: async () => ({ success: false }),
   askPublicOpenRouter: async () => {
@@ -231,12 +233,14 @@ ctx.window = ctx;
 vm.runInNewContext(fs.readFileSync("src/core/browser_spend_guard.js", "utf8"), ctx);
 const guard = ctx.window.CortexBrowserSpendGuard;
 guard.resetForTests();
+guard.setServerConfig({ cloud_calls_enabled: true });
 
 const dayOk = [];
 for (let i = 0; i < 151; i++) {
   dayOk.push(guard.checkAndReserve({ provider: "openrouter", model: "openai/gpt-4o-mini", estimatedUsd: 0.001, nowMs: 1733616000000 }));
 }
 guard.resetForTests();
+guard.setServerConfig({ cloud_calls_enabled: true });
 const m1 = guard.checkAndReserve({ provider: "openai", model: "openai/gpt-4o", estimatedUsd: 6.0, nowMs: 1733616000000 });
 const m2 = guard.checkAndReserve({ provider: "claude", model: "anthropic/claude-sonnet", estimatedUsd: 5.0, nowMs: 1733616000000 });
 console.log(JSON.stringify({
@@ -295,6 +299,7 @@ console.log(JSON.stringify({
                 db_path=Path(tmp) / "allowlist.db",
                 install_settings_path=Path(tmp) / "install.json",
                 openrouter_api_key="sk-or-dummy-testkey-placeholder99",
+                cloud_calls_enabled=True,
             )
             srv, ctx, _ = start_server(host="127.0.0.1", port=0, config=srv_cfg)
             base_url = f"http://127.0.0.1:{srv.server_address[1]}"
@@ -329,6 +334,7 @@ console.log(JSON.stringify({
                     "dummy_key",
                     budget_usd=10.0,
                     http_get=lambda *a, **k: _FailResp(),
+                    cloud_calls_enabled=True,
                 )
                 self.assertFalse(res_http_err["allowed"])
                 self.assertEqual(res_http_err["status"], 503)
@@ -341,6 +347,7 @@ console.log(JSON.stringify({
                     "dummy_key",
                     budget_usd=10.0,
                     http_get=_raise,
+                    cloud_calls_enabled=True,
                 )
                 self.assertFalse(res_exc["allowed"])
                 self.assertEqual(res_exc["status"], 503)
@@ -378,6 +385,7 @@ console.log(JSON.stringify({
                         max_per_min=50,
                         max_per_day=50,
                         http_get=lambda *a, **k: _OkUsage(),
+                        cloud_calls_enabled=True,
                     )
                     with res_lock:
                         results.append(r)
@@ -397,6 +405,118 @@ console.log(JSON.stringify({
                 self.assertAlmostEqual(summary["local_mtd_usd"], 0.80, places=4)
             finally:
                 conn.close()
+
+    def test_step4_global_kill_switch_blocks_all_server_cloud_paths_preserves_free_feeds(self) -> None:
+        cfg = AppConfig.from_env(Path(tempfile.gettempdir()) / "nonexistent_step4.env")
+        with patch.dict(os.environ, {"CLOUD_CALLS_ENABLED": "false"}):
+            cfg_env = AppConfig.from_env(Path(tempfile.gettempdir()) / "nonexistent_step4_2.env")
+            self.assertFalse(cfg_env.cloud_calls_enabled)
+
+            # 1. All cloud LLM provider hosts blocked by OutboundGuard
+            for llm_url in (
+                "https://openrouter.ai/api/v1/chat/completions",
+                "https://api.openai.com/v1/chat/completions",
+                "https://api.anthropic.com/v1/messages",
+                "https://generativelanguage.googleapis.com/v1beta/models",
+            ):
+                with self.assertRaises(GuardrailBlockedError) as ctx:
+                    OutboundGuard.validate_url(llm_url, purpose="cloud_test", data_scope="public", method="POST")
+                self.assertEqual(ctx.exception.code, "CLOUD_CALLS_DISABLED")
+
+            # 2. Free data feeds & Gmail are NOT affected
+            for free_url, scope in (
+                ("https://data.sec.gov/api/xbrl/companyfacts/CIK0000320193.json", "public"),
+                ("https://api.stlouisfed.org/fred/series/observations?series_id=DGS10", "public"),
+                ("https://stooq.com/q/d/l/?s=aapl.us&i=d", "public"),
+                ("https://gmail.googleapis.com/gmail/v1/users/me/messages", "personal"),
+            ):
+                self.assertEqual(OutboundGuard.validate_url(free_url, purpose="free_feed", data_scope=scope, method="GET"), free_url)
+
+        # 3. check_openrouter_hard_limits + /api/config + /api/public/chat enforce CLOUD_CALLS_ENABLED=false
+        invalidate_openrouter_usage_cache()
+        with tempfile.TemporaryDirectory() as tmp:
+            srv_cfg = AppConfig(
+                host="127.0.0.1",
+                port=0,
+                db_path=Path(tmp) / "killswitch.db",
+                install_settings_path=Path(tmp) / "install.json",
+                openrouter_api_key="sk-or-dummy-testkey-placeholder99",
+                cloud_calls_enabled=False,
+            )
+            srv, ctx, _ = start_server(host="127.0.0.1", port=0, config=srv_cfg)
+            base_url = f"http://127.0.0.1:{srv.server_address[1]}"
+            try:
+                cfg_resp = requests.get(f"{base_url}/api/config", timeout=5)
+                self.assertEqual(cfg_resp.status_code, 200)
+                self.assertFalse(cfg_resp.json()["cloud_calls_enabled"])
+
+                limit_res = check_openrouter_hard_limits(ctx.conn, "dummy_key", cloud_calls_enabled=False)
+                self.assertFalse(limit_res["allowed"])
+                self.assertEqual(limit_res["code"], "CLOUD_CALLS_DISABLED")
+
+                chat_resp = requests.post(
+                    f"{base_url}/api/public/chat",
+                    json={"prompt": "Test public prompt", "data_scope": "public"},
+                    timeout=5,
+                )
+                self.assertEqual(chat_resp.status_code, 403)
+                self.assertEqual(chat_resp.json()["code"], "CLOUD_CALLS_DISABLED")
+            finally:
+                srv.shutdown()
+                srv.server_close()
+                ctx.close()
+
+    def test_step4_global_kill_switch_blocks_browser_gateway_and_providers(self) -> None:
+        node_exe = _find_node_exe()
+        self.assertIsNotNone(node_exe, "Node.js is required for browser kill-switch test")
+        js_probe = r"""
+const fs = require("fs");
+const vm = require("vm");
+const ls = new Map();
+const ctx = {
+  localStorage: {
+    getItem: (k) => (ls.has(k) ? ls.get(k) : null),
+    setItem: (k, v) => ls.set(k, String(v)),
+    removeItem: (k) => ls.delete(k)
+  },
+  window: {},
+  document: { querySelector: () => null },
+  fetch: async () => { throw new Error("network call should never run when CLOUD_CALLS_ENABLED=false"); }
+};
+ctx.window = ctx;
+vm.runInNewContext(fs.readFileSync("src/core/browser_spend_guard.js", "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync("src/core/local_ai_gateway.js", "utf8"), ctx);
+
+(async () => {
+  const guard = ctx.window.CortexBrowserSpendGuard;
+  guard.resetForTests();
+  guard.setServerConfig({ cloud_calls_enabled: false });
+
+  const orGuard = guard.checkAndReserve({ provider: "openrouter", model: "openrouter/auto" });
+  const oaiGuard = guard.checkAndReserve({ provider: "openai", model: "openai/gpt-4o-mini" });
+  const claudeGuard = guard.checkAndReserve({ provider: "claude", model: "anthropic/claude-sonnet" });
+
+  const gw = ctx.window.CortexLocalAI;
+  const gwComplete = await gw.openRouterComplete("sys", "user", "public");
+  const deskRes = await gw.tryDeskAnswer("What is GDP?", [{ title: "BEA", url: "https://bea.gov", snippet: "GDP grew 2%" }], null, {
+    dataScope: "public",
+    hasBrowserCloudKey: true,
+    allowDirectBrowserCloud: true
+  });
+  console.log(JSON.stringify({ orGuard, oaiGuard, claudeGuard, gwComplete, deskRes, cloudAllowed: gw.isCloudAllowed("public") }));
+})();
+"""
+        res = subprocess.run([node_exe, "-e", js_probe], cwd=REPO_ROOT, capture_output=True, text=True, check=False)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        out = json.loads(res.stdout.strip())
+        self.assertFalse(out["orGuard"]["allowed"])
+        self.assertEqual(out["orGuard"]["code"], "CLOUD_CALLS_DISABLED")
+        self.assertFalse(out["oaiGuard"]["allowed"])
+        self.assertFalse(out["claudeGuard"]["allowed"])
+        self.assertFalse(out["gwComplete"]["success"])
+        self.assertTrue(out["gwComplete"]["cloudBlocked"])
+        self.assertFalse(out["deskRes"]["allowCloud"])
+        self.assertFalse(out["cloudAllowed"])
 
 
 if __name__ == "__main__":
