@@ -59,6 +59,42 @@ SAFE_EMAIL_DOMAINS: frozenset[str] = frozenset({
     "system.gserviceaccount.com",
 })
 
+BLOCKED_INTERNAL_DOMAINS: frozenset[str] = frozenset({
+    "".join(("nexus", ".", "ai")),
+})
+
+BLOCKED_DOMAIN_RE = re.compile(
+    r"\b" + re.escape("".join(("nexus", ".", "ai"))) + r"\b",
+    re.IGNORECASE,
+)
+
+LEGACY_TAILNET_TOKEN_RE = re.compile(
+    re.escape("".join(("tail", "2c7788"))),
+    re.IGNORECASE,
+)
+
+ALLOWED_TAILNET_HOSTS: frozenset[str] = frozenset({
+    "example-tailnet.ts.net",
+})
+
+TAILNET_HOST_RE = re.compile(
+    r"(?<![*])(?:\b[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+ts\.net\b",
+    re.IGNORECASE,
+)
+
+RULE8_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("Rule-8 term (abbr)", re.compile(r"\b" + "".join(("m", "d", "m")) + r"\b", re.IGNORECASE)),
+    (
+        "Rule-8 term (expanded platform phrase)",
+        re.compile(r"\b" + r"\s+".join(("mobile", "device", "management")) + r"\b", re.IGNORECASE),
+    ),
+    ("Rule-8 term (fleet phrase)", re.compile(r"\b" + r"\s+".join(("device", "fleets?")) + r"\b", re.IGNORECASE)),
+    ("Rule-8 term (OS enterprise phrase)", re.compile(r"\b" + r"\s+".join(("android", "enterprise")) + r"\b", re.IGNORECASE)),
+    ("Rule-8 term (scale metric)", re.compile(r"\b" + "".join(("750", "k")) + r"\b", re.IGNORECASE)),
+    ("Rule-8 term (employer name)", re.compile(r"\b" + r"\s+".join(("social", "mobile")) + r"\b", re.IGNORECASE)),
+    ("Rule-8 term (product mark)", re.compile(r"\b" + "".join(("n", "e", "x", "a")) + r"\b", re.IGNORECASE)),
+)
+
 SYNTHETIC_TEST_MARKERS: tuple[str, ...] = (
     "dummy",
     "testkey",
@@ -113,6 +149,26 @@ def load_blocked_emails(repo_root: Path, env: Mapping[str, str] | None = None) -
     return blocked
 
 
+def _normalize_rel_path(raw: str) -> str:
+    norm = raw.replace("\\", "/").strip()
+    while norm.startswith("./"):
+        norm = norm[2:]
+    return norm
+
+
+def load_allowlist(repo_root: Path, filename: str = ".hygiene-allowlist") -> set[str]:
+    """Load optional repo-relative allowlist paths for Rule-8/tailnet hygiene checks."""
+    allowlist_file = repo_root / filename
+    if not allowlist_file.exists() or not allowlist_file.is_file():
+        return set()
+    entries: set[str] = set()
+    for raw in allowlist_file.read_text(encoding="utf-8", errors="ignore").splitlines():
+        clean = _normalize_rel_path(raw.split("#", 1)[0])
+        if clean:
+            entries.add(clean)
+    return entries
+
+
 def _is_test_file(rel_path: str) -> bool:
     norm = rel_path.replace("\\", "/").lower()
     name = norm.rsplit("/", 1)[-1]
@@ -150,22 +206,30 @@ def check_staged_changes(
     staged_diff_text: str,
     git_user_email: str = "",
     blocked_emails: Iterable[str] = (),
+    allowlist_paths: Iterable[str] = (),
 ) -> list[str]:
     """Return human-readable blocking violations for staged files, added lines, and git author email."""
     violations: list[str] = []
     blocked_set = {e.strip().lower() for e in blocked_emails if e and "@" in e}
+    allow_set = {_normalize_rel_path(p) for p in allowlist_paths if p and p.strip()}
 
-    # 1. Check git commit author email
+    # 1. Check git commit author email (personal domains, .env blocked list, internal domains)
     author_email = git_user_email.strip().lower()
-    if _is_personal_email(author_email, blocked_set):
+    _, _, author_domain = author_email.partition("@")
+    if author_domain in BLOCKED_INTERNAL_DOMAINS:
+        violations.append(
+            f"Blocked internal git user.email (`{_mask_email(author_email)}`). "
+            "Set GitHub noreply email: git config user.email \"13958851+Hitesh-15@users.noreply.github.com\""
+        )
+    elif _is_personal_email(author_email, blocked_set):
         violations.append(
             f"Personal git user.email blocked (`{_mask_email(author_email)}`). "
             "Set GitHub noreply email: git config user.email \"13958851+Hitesh-15@users.noreply.github.com\""
         )
 
-    # 2. Check staged filenames (.env*, SQLite DBs)
+    # 2. Check staged filenames (.env*, SQLite DBs, blocked tailnet/Rule-8 filenames)
     for rel in staged_files:
-        norm = rel.replace("\\", "/").strip()
+        norm = _normalize_rel_path(rel)
         base = norm.rsplit("/", 1)[-1].lower()
         if base in ALLOWED_ENV_TEMPLATES:
             continue
@@ -173,11 +237,18 @@ def check_staged_changes(
             violations.append(f"Blocked forbidden secret/env file in commit: `{norm}`")
         elif base.endswith(FORBIDDEN_DB_SUFFIXES):
             violations.append(f"Blocked SQLite database binary in commit: `{norm}`")
+        elif norm not in allow_set:
+            if LEGACY_TAILNET_TOKEN_RE.search(norm):
+                violations.append(f"Blocked legacy tailnet identifier in filename: `{norm}`")
+            for label, rx in RULE8_PATTERNS:
+                if rx.search(norm.replace("-", " ").replace("_", " ")):
+                    violations.append(f"Blocked {label} in filename `{norm}`")
 
-    # 3. Scan staged added lines for live-looking API keys & personal emails
+    # 3. Scan staged added lines for live-looking API keys, personal emails, internal domains, tailnets, and Rule-8 terms
     for rel_path, line in _parse_staged_added_lines(staged_diff_text):
+        norm_rel = _normalize_rel_path(rel_path)
         low_line = line.lower()
-        in_test = _is_test_file(rel_path)
+        in_test = _is_test_file(norm_rel)
 
         for label, rx in SECRET_PATTERNS:
             for match in rx.finditer(line):
@@ -185,15 +256,35 @@ def check_staged_changes(
                 if in_test and has_synthetic_marker:
                     continue
                 violations.append(
-                    f"Blocked {label} ({_mask_secret(match.group(0))}) in staged file `{rel_path}`"
+                    f"Blocked {label} ({_mask_secret(match.group(0))}) in staged file `{norm_rel}`"
                 )
 
         if not in_test:
             for email_match in EMAIL_RE.findall(line):
                 if _is_personal_email(email_match, blocked_set):
                     violations.append(
-                        f"Blocked personal email ({_mask_email(email_match)}) in staged file `{rel_path}`"
+                        f"Blocked personal email ({_mask_email(email_match)}) in staged file `{norm_rel}`"
                     )
+
+        if norm_rel in allow_set:
+            continue
+
+        if BLOCKED_DOMAIN_RE.search(line):
+            violations.append(f"Blocked internal domain reference in staged file `{norm_rel}`")
+
+        if LEGACY_TAILNET_TOKEN_RE.search(line):
+            violations.append(f"Blocked legacy tailnet identifier in staged file `{norm_rel}`")
+
+        for host_match in TAILNET_HOST_RE.finditer(line):
+            host = host_match.group(0).lower()
+            if host not in ALLOWED_TAILNET_HOSTS:
+                violations.append(
+                    f"Blocked non-placeholder Tailscale hostname (`{host}`) in staged file `{norm_rel}`"
+                )
+
+        for label, rx in RULE8_PATTERNS:
+            if rx.search(line):
+                violations.append(f"Blocked {label} in staged file `{norm_rel}`")
 
     return violations
 
@@ -226,12 +317,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     diff_text = _git_stdout(repo_root, "diff", "--cached", "-U0")
     user_email = _git_stdout(repo_root, "config", "--get", "user.email").strip()
     blocked = load_blocked_emails(repo_root)
+    allowlist = load_allowlist(repo_root)
 
     violations = check_staged_changes(
         staged_files=staged_files,
         staged_diff_text=diff_text,
         git_user_email=user_email,
         blocked_emails=blocked,
+        allowlist_paths=allowlist,
     )
     if violations:
         print("PRE-COMMIT HYGIENE CHECK FAILED (Zero External Tools Needed):", file=sys.stderr)

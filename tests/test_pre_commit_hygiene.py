@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.pre_commit_hygiene import check_staged_changes, load_blocked_emails
+from scripts.pre_commit_hygiene import check_staged_changes, load_allowlist, load_blocked_emails
 
 
 class PreCommitHygieneTest(unittest.TestCase):
@@ -104,6 +104,88 @@ class PreCommitHygieneTest(unittest.TestCase):
             self.assertEqual(proc.returncode, 1)
             self.assertIn("PRE-COMMIT HYGIENE CHECK FAILED", proc.stderr)
             self.assertIn(".env", proc.stderr)
+
+    def test_blocks_internal_domain_in_author_and_diff(self) -> None:
+        internal_domain = "".join(("nexus", ".", "ai"))
+        bad_author = check_staged_changes(
+            staged_files=["README.md"],
+            staged_diff_text="+++ b/README.md\n+Clean line\n",
+            git_user_email=f"dev@{internal_domain}",
+        )
+        self.assertEqual(len(bad_author), 1)
+        self.assertIn("Blocked internal git user.email", bad_author[0])
+
+        bad_body = check_staged_changes(
+            staged_files=["docs/note.md"],
+            staged_diff_text=f"+++ b/docs/note.md\n+Contact host {internal_domain}\n",
+            git_user_email="13958851+Hitesh-15@users.noreply.github.com",
+        )
+        self.assertEqual(len(bad_body), 1)
+        self.assertIn("internal domain", bad_body[0])
+
+    def test_blocks_real_and_legacy_tailnets_but_allows_placeholder_and_wildcard(self) -> None:
+        legacy_token = "".join(("tail", "2c7788"))
+        ts_suffix = "".join(("ts", ".", "net"))
+        ok_lines = "\n".join([
+            "+++ b/docs/setup.md",
+            f"+Example URL: https://example-tailnet.{ts_suffix}",
+            f"+Wildcard pattern: *.{ts_suffix}",
+        ])
+        self.assertEqual(
+            check_staged_changes(
+                staged_files=["docs/setup.md"],
+                staged_diff_text=ok_lines,
+                git_user_email="13958851+Hitesh-15@users.noreply.github.com",
+            ),
+            [],
+        )
+
+        bad_legacy = check_staged_changes(
+            staged_files=["tests/test_sample.py"],
+            staged_diff_text=f'+++ b/tests/test_sample.py\n+HOST = "{legacy_token}.{ts_suffix}"\n',
+            git_user_email="13958851+Hitesh-15@users.noreply.github.com",
+        )
+        self.assertGreaterEqual(len(bad_legacy), 2)
+
+        bad_arbitrary = check_staged_changes(
+            staged_files=["README.md"],
+            staged_diff_text=f"+++ b/README.md\n+URL: https://corp-node-42.{ts_suffix}\n",
+            git_user_email="13958851+Hitesh-15@users.noreply.github.com",
+        )
+        self.assertEqual(len(bad_arbitrary), 1)
+        self.assertIn("Tailscale hostname", bad_arbitrary[0])
+
+    def test_blocks_rule8_terms_and_respects_explicit_allowlist(self) -> None:
+        terms = [
+            "".join(("m", "d", "m")).upper(),
+            " ".join(("mobile", "device", "management")),
+            " ".join(("device", "fleet")),
+            " ".join(("android", "enterprise")),
+            "".join(("750", "k")),
+            " ".join(("Social", "Mobile")),
+            "".join(("N", "E", "X", "A")),
+        ]
+        for term in terms:
+            hits = check_staged_changes(
+                staged_files=["docs/note.md"],
+                staged_diff_text=f"+++ b/docs/note.md\n+Sample text referencing {term}\n",
+                git_user_email="13958851+Hitesh-15@users.noreply.github.com",
+            )
+            self.assertGreaterEqual(len(hits), 1, f"Expected Rule-8 block for {term!r}")
+
+        # Explicit allowlist permits a specific path for hygiene terms (but never secrets/.env)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / ".hygiene-allowlist").write_text("# comment\ndocs/allowlisted.md\n", encoding="utf-8")
+            allowed = load_allowlist(root)
+            self.assertEqual(allowed, {"docs/allowlisted.md"})
+            ok = check_staged_changes(
+                staged_files=["docs/allowlisted.md"],
+                staged_diff_text=f"+++ b/docs/allowlisted.md\n+Permitted note {terms[0]}\n",
+                git_user_email="13958851+Hitesh-15@users.noreply.github.com",
+                allowlist_paths=allowed,
+            )
+            self.assertEqual(ok, [])
 
 
 if __name__ == "__main__":
