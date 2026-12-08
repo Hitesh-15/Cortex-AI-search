@@ -207,8 +207,9 @@ class ShowcaseIsolationAndHubTest(unittest.TestCase):
             self.assertIn(fn_name, js_txt)
         self.assertIn("lab-theme-toggle", html_txt)
         self.assertIn("What you're looking at:", js_txt)
-        for eco_url in ("https://ambulkar.com", "https://ai.ambulkar.com", "https://wealth.ambulkar.com"):
+        for eco_url in ("https://ambulkar.com", "https://ai.ambulkar.com"):
             self.assertIn(eco_url, html_txt)
+        self.assertNotIn("wealth.ambulkar.com", html_txt)
 
         # Static site must NEVER contain secrets, real DB paths, Tailscale hosts, or stale URLs
         for static_file in (SHOWCASE_SITE / "index.html", SHOWCASE_SITE / "app.js", SHOWCASE_SITE / "demo-data.json"):
