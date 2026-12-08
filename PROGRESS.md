@@ -23,7 +23,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | **Phase A — A1 Audit** | Existing 4-system codebase audit (`docs/blueprint/AUDIT-EXISTING.md`) | TESTED | `feature/caio-blueprint` | Verified via AST scan + full test suite (`55/55` core + `29/29` Markets + `0` JS errors + secret scan) |
 | **Phase A — A2 Architecture** | Four connected MCP systems & enterprise reuse (`docs/blueprint/AI-OPERATING-SYSTEM.md`) | TESTED | `feature/caio-blueprint` | Docs-only + verified tool & guardrail alignment |
-| **Phase A — A3 MDM Mapping** | 8-row MDM-to-Agent-Fleet mapping (`docs/blueprint/MDM-FOR-AGENTS.md`) | TESTED | `feature/caio-blueprint` | Verified existing Cortex/Aegis symbols + planned targets |
+| **Phase A — A3 Control-Plane Mapping** | 8-row Enterprise Control-Plane to Agent-Fleet mapping (`docs/blueprint/AGENT-CONTROL-PLANE.md`) | TESTED | `feature/caio-blueprint` | Verified existing Cortex/Aegis symbols + planned targets |
 | **Phase A — A4 Benchmarks & ADRs** | 12-run `32 GB` CPU benchmark (`docs/benchmarks/local-llm.md`) & 4 ADR outlines (`docs/adr/0001..0004`) | TESTED | `feature/caio-blueprint` | Measured live `2026-12-06` (`gpt-oss:20b` & `gemma4:26b`, think on vs. off × 3) |
 | **Phase A — A5 Roadmap** | Phases B–F scope, acceptance criteria, `$0` cost & risks (`docs/blueprint/ROADMAP.md`) | TESTED | `feature/caio-blueprint` | Docs-only; zero code or auto-schedule added |
 | **Phase A — A6 Showcase Plan** | 90-day timeline, `lab.ambulkar.com` hub outline, posts & adoption metrics (`docs/blueprint/SHOWCASE-PLAN.md`) | TESTED | `feature/caio-blueprint` (`28b57c7`) | Docs-only; zero deployment performed |
