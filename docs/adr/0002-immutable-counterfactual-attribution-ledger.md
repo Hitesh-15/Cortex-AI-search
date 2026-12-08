@@ -32,8 +32,8 @@ Enterprise AI rollouts frequently degrade into **"AI theater"**: teams count pro
 
 ## Measured Verification (`tests/test_proofledger.py` & `tests/test_intel_desk.py`, `$0.00` Synthetic Fixtures)
 - **Trigger Immutability Verified:** `UPDATE` and `DELETE` on `proof_predictions` and `proof_outcomes` raise `sqlite3.DatabaseError` in automated tests (`8/8` passing in `0.596s`).
-- **Markets Counterfactual Math Verified:** On `6` events per variant against `SPY`, `+2.0%` incremental alpha over `rule_only` on `$300.0` AI spend yields **`$4.0000` incremental value per `$1.00` AI spend**; `-1.5%` incremental alpha cleanly emits a `downgrade_cloud_to_local` governance advisory.
-- **Competitive Intel & Proposal Gate Verified:** Local model (`80%` actionable vs. `40%` baseline = `+40.0pp` lift, `$1,200.0` net analyst value at `$0.00` spend); noisy rule at **`66.67%` noise** (`4/6`) triggers `proposal-<domain>-<date>.md`, while `50.0%` exact boundary (`3/6`), `16.67%` (`1/6`), and low-N (`2/2 < 5`) do not trigger false alarms.
+- **Markets Counterfactual Math Verified (`$0.00` synthetic fixtures):** On `6` synthetic events per variant against `SPY`, `+2.0%` incremental alpha over `rule_only` on `$300.0` AI spend yields **`$4.0000` incremental value per `$1.00` AI spend (simulated on synthetic data)**; `-1.5%` incremental alpha cleanly emits a `downgrade_cloud_to_local` governance advisory.
+- **Competitive Intel & Proposal Gate Verified (`$0.00` synthetic fixtures):** Local model (`80%` actionable vs. `40%` baseline = `+40.0pp` lift, `$1,200.0` net analyst value at `$0.00` spend, simulated on synthetic data); noisy rule at **`66.67%` noise (simulated on synthetic data, `4/6`)** triggers `proposal-<domain>-<date>.md`, while `50.0%` exact boundary (`3/6`), `16.67%` (`1/6`), and low-N (`2/2 < 5`) do not trigger false alarms.
 - **MCP Look-Ahead Rejection Verified:** Future-dated 10-K (`2026-12-20` vs. `as_of_date = 2026-12-06`) was rejected by Red-Team with `0` predictions written to SQLite (`tests/test_intel_desk.py`, `8/8` passing in `0.529s`).
 
 ---

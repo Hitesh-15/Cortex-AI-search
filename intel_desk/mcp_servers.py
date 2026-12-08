@@ -59,7 +59,7 @@ def create_aegis_mcp_server(gateway: AegisGateway) -> MCPServer:
     """Expose Aegis policy authorization and FinOps savings reports over official MCPServer."""
     server = MCPServer(
         name="aegis-gateway",
-        instructions="MDM-for-agents policy, DLP scope firewall, rate/budget enforcement, and FinOps savings MCP server.",
+        instructions="Agent policy gateway, DLP scope firewall, rate/budget enforcement, and FinOps savings MCP server.",
     )
 
     @server.tool(
@@ -93,7 +93,7 @@ def create_aegis_mcp_server(gateway: AegisGateway) -> MCPServer:
 
     @server.tool(
         name="get_savings_report",
-        description="Return Aegis FinOps savings comparing naive all-cloud cost vs real logged hybrid spend.",
+        description="Return Aegis FinOps savings comparing naive all-cloud cost vs logged hybrid spend (simulated on synthetic fixture data in offline demos).",
         annotations=_read_only_hints(),
         structured_output=True,
     )

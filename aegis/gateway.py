@@ -1,4 +1,4 @@
-"""Aegis enforcement gateway: classify payload, check MDM agent policy, route/block, audit."""
+"""Aegis enforcement gateway: classify payload, check declarative agent policy, route/block, audit."""
 
 from __future__ import annotations
 

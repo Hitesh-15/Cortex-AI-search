@@ -1,0 +1,3 @@
+#!/bin/sh
+# Cortex repository pre-commit hygiene hook (Python stdlib only — zero third-party deps)
+python scripts/pre_commit_hygiene.py

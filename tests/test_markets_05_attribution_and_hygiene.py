@@ -35,7 +35,7 @@ class TestMarkets05AttributionAndHygiene(unittest.TestCase):
         self.cfg = AppConfig(
             host="127.0.0.1",
             port=8080,
-            tailscale_base_url="https://ambulkar.tail2c7788.ts.net",
+            tailscale_base_url="https://example-tailnet.ts.net",
             db_path=Path(self.tmpdir.name) / "m5.db",
             discord_webhook_url="https://discord.com/api/webhooks/111/mock_hook",
         )

@@ -14,7 +14,7 @@
       },
     },
     aegis: {
-      title: "Step 2 · Aegis Policy Gateway (MDM for AI Agents)",
+      title: "Step 2 · Aegis Policy Gateway (Agent Control Plane)",
       what_it_does: "Enrolls every autonomous agent with a declarative YAML policy, scans payloads for sensitive PII/keys, routes private tasks to local AI, and enforces monthly dollar caps.",
       risk_prevented: "Stops confidential data leakage to third-party APIs and prevents runaway background cloud spend.",
       enterprise_reuse: "Zero-dependency AI DLP & FinOps proxy giving CISOs policy enforcement and CFOs per-team dollar circuit breakers.",
@@ -230,8 +230,8 @@
     const cf = roi.counterfactual_vs_rule || {};
     const prop = pl.weekly_proposal || {};
     const domainExplainer = state.roiDomain === "competitive_intel"
-      ? "Measuring B2B Competitive Intelligence against a 40% keyword-alert baseline ($100/hr analyst value). Notice Paid Cloud AI underperformed the free Local AI and was automatically flagged for downgrade."
-      : "Measuring Stock Research triggers against the S&P 500 (SPY) benchmark on a $10,000 synthetic position size.";
+      ? "All attribution and ROI figures below are simulated on synthetic data against a 40% keyword-alert baseline ($100/hr analyst value). Notice Paid Cloud AI underperformed free Local AI and was flagged for downgrade."
+      : "All attribution and ROI figures below are simulated on synthetic data against the S&P 500 (SPY) benchmark on a $10,000 synthetic position size.";
 
     const rows = Object.entries(variants).map(([vName, st]) => {
       const c = cf[vName] || {};
@@ -259,7 +259,7 @@
       </div>
       <table>
         <thead>
-          <tr><th>Approach</th><th>Sample Size</th><th>Avg Lift vs Baseline</th><th>AI Cost</th><th>Extra Lift vs Rule</th><th>ROI per $1 Spent</th><th>System Recommendation</th></tr>
+          <tr><th>Approach</th><th>Sample Size</th><th>Avg Lift vs Baseline</th><th>AI Cost</th><th>Extra Lift vs Rule</th><th>ROI per $1 Spent (Simulated)</th><th>System Recommendation</th></tr>
         </thead>
         <tbody>${rows}</tbody>
       </table>
@@ -299,14 +299,15 @@
 
     document.getElementById("panel-savings").innerHTML = `
       <div class="callout-explain">
-        <strong>What you're looking at:</strong> Just like Enterprise MDM controls corporate devices, <strong>Aegis</strong> sits in front of every AI agent — blocking sensitive data leaks to external clouds and cutting AI bills by routing routine work locally at $0.00.
+        <strong>What you're looking at:</strong> Just like enterprise infrastructure control planes govern production endpoints, <strong>Aegis</strong> sits in front of every AI agent — blocking sensitive data leaks to external clouds and routing routine work locally at $0.00. All cost &amp; savings metrics below are simulated on synthetic data.
       </div>
       <div class="kpi-grid">
-        <div class="kpi-card"><div class="kpi-label">Actual Hybrid AI Spend</div><div class="kpi-val">$${escapeHtml(Number(sav.actual_routed_cost_usd || 0).toFixed(4))}</div></div>
-        <div class="kpi-card"><div class="kpi-label">If All Requests Used Paid Cloud</div><div class="kpi-val">$${escapeHtml(Number(sav.naive_all_cloud_cost_usd || 0).toFixed(4))}</div></div>
-        <div class="kpi-card"><div class="kpi-label">Verified Cost Reduction</div><div class="kpi-val">${escapeHtml(sav.savings_pct != null ? `${sav.savings_pct}% Saved` : "N/A")}</div></div>
-        <div class="kpi-card"><div class="kpi-label">Data Leaks Stopped by Policy</div><div class="kpi-val">${escapeHtml(sav.private_cloud_blocks)} Blocked</div></div>
+        <div class="kpi-card"><div class="kpi-label">Hybrid AI Spend (Simulated)</div><div class="kpi-val">$${escapeHtml(Number(sav.actual_routed_cost_usd || 0).toFixed(4))}</div></div>
+        <div class="kpi-card"><div class="kpi-label">Naive All-Cloud Spend (Simulated)</div><div class="kpi-val">$${escapeHtml(Number(sav.naive_all_cloud_cost_usd || 0).toFixed(4))}</div></div>
+        <div class="kpi-card"><div class="kpi-label">Cost Reduction (Simulated on Synthetic Data)</div><div class="kpi-val">${escapeHtml(sav.savings_pct != null ? `${sav.savings_pct}% (simulated on synthetic data)` : "N/A")}</div></div>
+        <div class="kpi-card"><div class="kpi-label">DLP Blocks (Simulated on Synthetic Data)</div><div class="kpi-val">${escapeHtml(sav.private_cloud_blocks)} Blocked</div></div>
       </div>
+      ${sav.simulation_note ? `<div class="inspector-box" style="margin:0.65rem 0 0.85rem;font-size:0.8rem;"><strong>Synthetic Fixture Note:</strong> ${escapeHtml(sav.simulation_note)}</div>` : ""}
       <div class="cta-row" style="margin-bottom:0.85rem;">
         <button class="btn" type="button" id="sim-public">Test Safe: Public 10-K -&gt; Free Local AI</button>
         <button class="btn btn-primary" type="button" id="sim-dlp">Test Leak: Sneak Customer SSN -&gt; Paid Cloud</button>

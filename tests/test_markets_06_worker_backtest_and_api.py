@@ -79,7 +79,7 @@ class TestMarkets06WorkerBacktestAndApi(unittest.TestCase):
             host="127.0.0.1",
             port=0,
             db_path=db_path,
-            tailscale_base_url="https://ambulkar.tail2c7788.ts.net",
+            tailscale_base_url="https://example-tailnet.ts.net",
             discord_webhook_url="https://discord.com/api/webhooks/111/mock_hook",
             markets_enabled=True,
             markets_watchlist_path=self.wl_path,

@@ -33,4 +33,4 @@ Institutionalize a **5-role separation-of-duties SDLC workflow** enforced across
 ## Trade-offs & Enterprise Transferability
 - **Consequence (+):** Catches real correctness, financial-math, and security flaws before merge without slowing down automated test execution (`121+` mocked tests running in ~`40s` total at `$0.00`).
 - **Consequence (-):** Requires two parallel read-only audit passes per milestone; amortized cleanly by keeping phases modular on short-lived feature branches.
-- **Enterprise CAIO Pattern:** Separates code synthesis from independent compliance and FinOps attestation—the software engineering counterpart to MDM/Red-Team governance in production AI fleets.
+- **Enterprise CAIO Pattern:** Separates code synthesis from independent compliance and FinOps attestation—the software engineering counterpart to policy-gateway/Red-Team governance in production AI fleets.

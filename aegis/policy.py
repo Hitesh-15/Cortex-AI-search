@@ -120,7 +120,7 @@ def parse_simple_yaml(text: str) -> dict[str, Any]:
 
 @dataclass(frozen=True)
 class AgentPolicy:
-    """MDM-style enrollment policy governing an autonomous AI agent."""
+    """Control-plane enrollment policy governing an autonomous AI agent."""
 
     id: str
     owner: str
