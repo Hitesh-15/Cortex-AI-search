@@ -93,7 +93,7 @@ def create_aegis_mcp_server(gateway: AegisGateway) -> MCPServer:
 
     @server.tool(
         name="get_savings_report",
-        description="Return Aegis FinOps savings comparing naive all-cloud cost vs real logged hybrid spend.",
+        description="Return Aegis FinOps savings comparing naive all-cloud cost vs logged hybrid spend (simulated on synthetic fixture data in offline demos).",
         annotations=_read_only_hints(),
         structured_output=True,
     )

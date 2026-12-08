@@ -330,6 +330,13 @@ def generate_showcase_bundle(
             completion_tokens=16_000,
         )
         savings_report = generate_savings_report(conn, window_days=30)
+        savings_report["simulation_note"] = (
+            "All cost and savings figures are simulated on synthetic fixture data. "
+            "This 9-call interactive showcase trace yields 97.33% simulated savings "
+            "($0.0432 routed vs. $1.6166 naive all-cloud), whereas the standalone 3-call "
+            "unit-test fixture in tests/test_aegis_gateway.py yields 97.75% simulated savings "
+            "($0.0540 routed vs. $2.4000 naive all-cloud)."
+        )
         recent_audits = query_audit_events(conn, limit=12)
 
         # 4. Simulate ProofLedger counterfactual ROI (B2B CompIntel + Markets) & Weekly Proposal
@@ -392,6 +399,10 @@ def generate_showcase_bundle(
             proposal_markdown = ""
             if weekly_review.get("proposal_path"):
                 proposal_markdown = Path(weekly_review["proposal_path"]).read_text(encoding="utf-8")
+                proposal_markdown = proposal_markdown.replace(
+                    "- **STATUS:** `PENDING_HUMAN_APPROVAL`\n",
+                    "- **STATUS:** `PENDING_HUMAN_APPROVAL`\n- **DATASET:** `SIMULATED_ON_SYNTHETIC_DATA` (`$0.00` offline fixture trace)\n",
+                ).replace("**66.67%**", "**66.67%** *(simulated on synthetic data)*")
 
         comp_roi = weekly_review["roi_summary"]
 

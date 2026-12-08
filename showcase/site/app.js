@@ -304,9 +304,10 @@
       <div class="kpi-grid">
         <div class="kpi-card"><div class="kpi-label">Hybrid AI Spend (Simulated)</div><div class="kpi-val">$${escapeHtml(Number(sav.actual_routed_cost_usd || 0).toFixed(4))}</div></div>
         <div class="kpi-card"><div class="kpi-label">Naive All-Cloud Spend (Simulated)</div><div class="kpi-val">$${escapeHtml(Number(sav.naive_all_cloud_cost_usd || 0).toFixed(4))}</div></div>
-        <div class="kpi-card"><div class="kpi-label">Cost Reduction (Simulated on Synthetic Data)</div><div class="kpi-val">${escapeHtml(sav.savings_pct != null ? `${sav.savings_pct}% (simulated)` : "N/A")}</div></div>
+        <div class="kpi-card"><div class="kpi-label">Cost Reduction (Simulated on Synthetic Data)</div><div class="kpi-val">${escapeHtml(sav.savings_pct != null ? `${sav.savings_pct}% (simulated on synthetic data)` : "N/A")}</div></div>
         <div class="kpi-card"><div class="kpi-label">DLP Blocks (Simulated on Synthetic Data)</div><div class="kpi-val">${escapeHtml(sav.private_cloud_blocks)} Blocked</div></div>
       </div>
+      ${sav.simulation_note ? `<div class="inspector-box" style="margin:0.65rem 0 0.85rem;font-size:0.8rem;"><strong>Synthetic Fixture Note:</strong> ${escapeHtml(sav.simulation_note)}</div>` : ""}
       <div class="cta-row" style="margin-bottom:0.85rem;">
         <button class="btn" type="button" id="sim-public">Test Safe: Public 10-K -&gt; Free Local AI</button>
         <button class="btn btn-primary" type="button" id="sim-dlp">Test Leak: Sneak Customer SSN -&gt; Paid Cloud</button>

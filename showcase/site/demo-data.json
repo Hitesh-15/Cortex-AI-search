@@ -170,7 +170,7 @@
         "invalidation_triggers": [
           "Reversal or contradiction of SYNTH-ACME `competitor_pricing_or_product_shift` signal in the subsequent quarterly filing or pricing update."
         ],
-        "aegis_audit_id": "aud_61368505110d4550"
+        "aegis_audit_id": "aud_baf8c1585b2e46e5"
       },
       "red_team": {
         "ok": true,
@@ -179,7 +179,7 @@
         "code": "FROZEN",
         "rejection_reasons": [],
         "prediction": {
-          "event_id": "pl_94ab112102554d",
+          "event_id": "pl_e868aaa8bf9642",
           "domain": "competitive_intel",
           "agent_id": "analyst-agent",
           "variant": "local_model",
@@ -243,7 +243,7 @@
               "Reversal or contradiction of SYNTH-ACME `competitor_pricing_or_product_shift` signal in the subsequent quarterly filing or pricing update."
             ],
             "as_of_date": "2026-12-06",
-            "aegis_audit_id": "aud_61368505110d4550",
+            "aegis_audit_id": "aud_baf8c1585b2e46e5",
             "red_team_approved": true
           },
           "ai_cost_usd": 0.0,
@@ -310,7 +310,7 @@
         "invalidation_triggers": [
           "Reversal or contradiction of SYNTH-LOOKAHEAD `sec_filing_risk_delta` signal in the subsequent quarterly filing or pricing update."
         ],
-        "aegis_audit_id": "aud_1eb8df0d924547d7"
+        "aegis_audit_id": "aud_8733be1885754c33"
       },
       "red_team": {
         "ok": true,
@@ -371,7 +371,7 @@
     "dlp_block_demo": {
       "allowed": false,
       "decision": "DENY",
-      "audit_id": "aud_7450945bfa4841fe",
+      "audit_id": "aud_860fc3b991084a83",
       "agent_id": "analyst-agent",
       "owner": "intel-desk-ops",
       "tool_name": "draft_decision_memo",
@@ -383,12 +383,12 @@
       "naive_cloud_cost_usd": 0.0,
       "reason_code": "PRIVATE_DATA_CLOUD_BLOCKED",
       "reason": "Blocked private payload targeting cloud tier `cheap_cloud` on `analyst-agent`.",
-      "timestamp_utc": "2026-12-07T00:44:35Z"
+      "timestamp_utc": "2026-12-08T02:15:07Z"
     },
     "tier_ceiling_block_demo": {
       "allowed": false,
       "decision": "DENY",
-      "audit_id": "aud_30f077e20d0f4e4e",
+      "audit_id": "aud_f6265c71839d41f5",
       "agent_id": "analyst-agent",
       "owner": "intel-desk-ops",
       "tool_name": "draft_decision_memo",
@@ -400,14 +400,14 @@
       "naive_cloud_cost_usd": 0.0,
       "reason_code": "MODEL_TIER_EXCEEDED",
       "reason": "Requested tier `frontier_cloud` exceeds agent `analyst-agent` ceiling `cheap_cloud`.",
-      "timestamp_utc": "2026-12-07T00:44:35Z"
+      "timestamp_utc": "2026-12-08T02:15:07Z"
     },
     "savings_report": {
       "window_days": 30,
-      "since_utc": "2026-11-07T00:44:35Z",
-      "generated_at": "2026-12-07T00:44:35Z",
+      "since_utc": "2026-11-08T02:15:07Z",
+      "generated_at": "2026-12-08T02:15:07Z",
       "baseline_tier": "frontier_cloud",
-      "data_source": "sqlite:aegis_audit_log (real logged calls only)",
+      "data_source": "sqlite:aegis_audit_log (simulated on synthetic fixture data)",
       "logged_allowed_calls": 9,
       "logged_denied_calls": 2,
       "private_cloud_blocks": 1,
@@ -448,26 +448,27 @@
           "actual_cost_usd": 0.0432,
           "naive_cloud_cost_usd": 0.64
         }
-      }
+      },
+      "simulation_note": "All cost and savings figures are simulated on synthetic fixture data. This 9-call interactive showcase trace yields 97.33% simulated savings ($0.0432 routed vs. $1.6166 naive all-cloud), whereas the standalone 3-call unit-test fixture in tests/test_aegis_gateway.py yields 97.75% simulated savings ($0.0540 routed vs. $2.4000 naive all-cloud)."
     },
     "recent_audit_log": [
       {
-        "audit_id": "aud_f6df3a78cc1c4eb6",
-        "timestamp_utc": "2026-12-07T00:44:35Z",
-        "agent_id": "scout-agent",
+        "audit_id": "aud_f6265c71839d41f5",
+        "timestamp_utc": "2026-12-08T02:15:07Z",
+        "agent_id": "analyst-agent",
         "owner": "intel-desk-ops",
-        "tool_name": "get_competitor_public_signals",
+        "tool_name": "draft_decision_memo",
         "data_scope": "public",
         "dlp_upgraded": false,
-        "routed_tier": "local",
-        "routed_model": "gemma4:26b",
-        "prompt_tokens": 0,
-        "completion_tokens": 0,
+        "routed_tier": "blocked",
+        "routed_model": "blocked",
+        "prompt_tokens": 18000,
+        "completion_tokens": 4000,
         "actual_cost_usd": 0.0,
         "naive_cloud_cost_usd": 0.0,
-        "decision": "ALLOW",
-        "reason_code": "AUTHORIZED",
-        "reason": "Authorized `get_competitor_public_signals` (public) on `local` (`gemma4:26b`).",
+        "decision": "DENY",
+        "reason_code": "MODEL_TIER_EXCEEDED",
+        "reason": "Requested tier `frontier_cloud` exceeds agent `analyst-agent` ceiling `cheap_cloud`.",
         "target_host": "",
         "metadata": {
           "classification_reasons": [
@@ -476,22 +477,22 @@
         }
       },
       {
-        "audit_id": "aud_b220f9141c8d4618",
-        "timestamp_utc": "2026-12-07T00:44:35Z",
-        "agent_id": "scout-agent",
+        "audit_id": "aud_baf8c1585b2e46e5",
+        "timestamp_utc": "2026-12-08T02:15:07Z",
+        "agent_id": "analyst-agent",
         "owner": "intel-desk-ops",
-        "tool_name": "get_competitor_public_signals",
+        "tool_name": "draft_decision_memo",
         "data_scope": "public",
         "dlp_upgraded": false,
         "routed_tier": "local",
         "routed_model": "gemma4:26b",
-        "prompt_tokens": 120000,
-        "completion_tokens": 24000,
+        "prompt_tokens": 473,
+        "completion_tokens": 450,
         "actual_cost_usd": 0.0,
-        "naive_cloud_cost_usd": 0.96,
+        "naive_cloud_cost_usd": 0.009115,
         "decision": "ALLOW",
         "reason_code": "AUTHORIZED",
-        "reason": "Authorized `get_competitor_public_signals` (public) on `local` (`gemma4:26b`).",
+        "reason": "Authorized `draft_decision_memo` (public) on `local` (`gemma4:26b`).",
         "target_host": "",
         "metadata": {
           "classification_reasons": [
@@ -500,8 +501,8 @@
         }
       },
       {
-        "audit_id": "aud_a9a2bb7313134ffe",
-        "timestamp_utc": "2026-12-07T00:44:35Z",
+        "audit_id": "aud_b8f456313517433a",
+        "timestamp_utc": "2026-12-08T02:15:07Z",
         "agent_id": "red-team-agent",
         "owner": "risk-governance",
         "tool_name": "audit_decision_memo",
@@ -524,8 +525,32 @@
         }
       },
       {
-        "audit_id": "aud_9dc7534cd2ad46b4",
-        "timestamp_utc": "2026-12-07T00:44:35Z",
+        "audit_id": "aud_95de5db6607642f4",
+        "timestamp_utc": "2026-12-08T02:15:07Z",
+        "agent_id": "scout-agent",
+        "owner": "intel-desk-ops",
+        "tool_name": "get_competitor_public_signals",
+        "data_scope": "public",
+        "dlp_upgraded": false,
+        "routed_tier": "local",
+        "routed_model": "gemma4:26b",
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "actual_cost_usd": 0.0,
+        "naive_cloud_cost_usd": 0.0,
+        "decision": "ALLOW",
+        "reason_code": "AUTHORIZED",
+        "reason": "Authorized `get_competitor_public_signals` (public) on `local` (`gemma4:26b`).",
+        "target_host": "",
+        "metadata": {
+          "classification_reasons": [
+            "explicit_public_scope"
+          ]
+        }
+      },
+      {
+        "audit_id": "aud_885835b09d5e4b31",
+        "timestamp_utc": "2026-12-08T02:15:07Z",
         "agent_id": "red-team-agent",
         "owner": "risk-governance",
         "tool_name": "freeze_prediction",
@@ -548,22 +573,22 @@
         }
       },
       {
-        "audit_id": "aud_99144fe4a7984960",
-        "timestamp_utc": "2026-12-07T00:44:35Z",
+        "audit_id": "aud_8733be1885754c33",
+        "timestamp_utc": "2026-12-08T02:15:07Z",
         "agent_id": "analyst-agent",
         "owner": "intel-desk-ops",
         "tool_name": "draft_decision_memo",
         "data_scope": "public",
         "dlp_upgraded": false,
-        "routed_tier": "cheap_cloud",
-        "routed_model": "openrouter/cheap",
-        "prompt_tokens": 80000,
-        "completion_tokens": 16000,
-        "actual_cost_usd": 0.0432,
-        "naive_cloud_cost_usd": 0.64,
+        "routed_tier": "local",
+        "routed_model": "gemma4:26b",
+        "prompt_tokens": 150,
+        "completion_tokens": 450,
+        "actual_cost_usd": 0.0,
+        "naive_cloud_cost_usd": 0.0075,
         "decision": "ALLOW",
         "reason_code": "AUTHORIZED",
-        "reason": "Authorized `draft_decision_memo` (public) on `cheap_cloud` (`openrouter/cheap`).",
+        "reason": "Authorized `draft_decision_memo` (public) on `local` (`gemma4:26b`).",
         "target_host": "",
         "metadata": {
           "classification_reasons": [
@@ -572,8 +597,8 @@
         }
       },
       {
-        "audit_id": "aud_7450945bfa4841fe",
-        "timestamp_utc": "2026-12-07T00:44:35Z",
+        "audit_id": "aud_860fc3b991084a83",
+        "timestamp_utc": "2026-12-08T02:15:07Z",
         "agent_id": "analyst-agent",
         "owner": "intel-desk-ops",
         "tool_name": "draft_decision_memo",
@@ -597,22 +622,22 @@
         }
       },
       {
-        "audit_id": "aud_61368505110d4550",
-        "timestamp_utc": "2026-12-07T00:44:35Z",
-        "agent_id": "analyst-agent",
+        "audit_id": "aud_71d89b1521834183",
+        "timestamp_utc": "2026-12-08T02:15:07Z",
+        "agent_id": "scout-agent",
         "owner": "intel-desk-ops",
-        "tool_name": "draft_decision_memo",
+        "tool_name": "get_competitor_public_signals",
         "data_scope": "public",
         "dlp_upgraded": false,
         "routed_tier": "local",
         "routed_model": "gemma4:26b",
-        "prompt_tokens": 473,
-        "completion_tokens": 450,
+        "prompt_tokens": 120000,
+        "completion_tokens": 24000,
         "actual_cost_usd": 0.0,
-        "naive_cloud_cost_usd": 0.009115,
+        "naive_cloud_cost_usd": 0.96,
         "decision": "ALLOW",
         "reason_code": "AUTHORIZED",
-        "reason": "Authorized `draft_decision_memo` (public) on `local` (`gemma4:26b`).",
+        "reason": "Authorized `get_competitor_public_signals` (public) on `local` (`gemma4:26b`).",
         "target_host": "",
         "metadata": {
           "classification_reasons": [
@@ -621,8 +646,8 @@
         }
       },
       {
-        "audit_id": "aud_4ff95e3f4ae64128",
-        "timestamp_utc": "2026-12-07T00:44:35Z",
+        "audit_id": "aud_50aa90c2457a4a25",
+        "timestamp_utc": "2026-12-08T02:15:07Z",
         "agent_id": "scout-agent",
         "owner": "intel-desk-ops",
         "tool_name": "get_competitor_public_signals",
@@ -645,8 +670,32 @@
         }
       },
       {
-        "audit_id": "aud_43436eaf3d2b4008",
-        "timestamp_utc": "2026-12-07T00:44:35Z",
+        "audit_id": "aud_1c10ce6d4ce94352",
+        "timestamp_utc": "2026-12-08T02:15:07Z",
+        "agent_id": "analyst-agent",
+        "owner": "intel-desk-ops",
+        "tool_name": "draft_decision_memo",
+        "data_scope": "public",
+        "dlp_upgraded": false,
+        "routed_tier": "cheap_cloud",
+        "routed_model": "openrouter/cheap",
+        "prompt_tokens": 80000,
+        "completion_tokens": 16000,
+        "actual_cost_usd": 0.0432,
+        "naive_cloud_cost_usd": 0.64,
+        "decision": "ALLOW",
+        "reason_code": "AUTHORIZED",
+        "reason": "Authorized `draft_decision_memo` (public) on `cheap_cloud` (`openrouter/cheap`).",
+        "target_host": "",
+        "metadata": {
+          "classification_reasons": [
+            "explicit_public_scope"
+          ]
+        }
+      },
+      {
+        "audit_id": "aud_17ad8384fd7b4a07",
+        "timestamp_utc": "2026-12-08T02:15:07Z",
         "agent_id": "red-team-agent",
         "owner": "risk-governance",
         "tool_name": "audit_decision_memo",
@@ -661,54 +710,6 @@
         "decision": "ALLOW",
         "reason_code": "AUTHORIZED",
         "reason": "Authorized `audit_decision_memo` (public) on `local` (`gemma4:26b`).",
-        "target_host": "",
-        "metadata": {
-          "classification_reasons": [
-            "explicit_public_scope"
-          ]
-        }
-      },
-      {
-        "audit_id": "aud_30f077e20d0f4e4e",
-        "timestamp_utc": "2026-12-07T00:44:35Z",
-        "agent_id": "analyst-agent",
-        "owner": "intel-desk-ops",
-        "tool_name": "draft_decision_memo",
-        "data_scope": "public",
-        "dlp_upgraded": false,
-        "routed_tier": "blocked",
-        "routed_model": "blocked",
-        "prompt_tokens": 18000,
-        "completion_tokens": 4000,
-        "actual_cost_usd": 0.0,
-        "naive_cloud_cost_usd": 0.0,
-        "decision": "DENY",
-        "reason_code": "MODEL_TIER_EXCEEDED",
-        "reason": "Requested tier `frontier_cloud` exceeds agent `analyst-agent` ceiling `cheap_cloud`.",
-        "target_host": "",
-        "metadata": {
-          "classification_reasons": [
-            "explicit_public_scope"
-          ]
-        }
-      },
-      {
-        "audit_id": "aud_1eb8df0d924547d7",
-        "timestamp_utc": "2026-12-07T00:44:35Z",
-        "agent_id": "analyst-agent",
-        "owner": "intel-desk-ops",
-        "tool_name": "draft_decision_memo",
-        "data_scope": "public",
-        "dlp_upgraded": false,
-        "routed_tier": "local",
-        "routed_model": "gemma4:26b",
-        "prompt_tokens": 150,
-        "completion_tokens": 450,
-        "actual_cost_usd": 0.0,
-        "naive_cloud_cost_usd": 0.0075,
-        "decision": "ALLOW",
-        "reason_code": "AUTHORIZED",
-        "reason": "Authorized `draft_decision_memo` (public) on `local` (`gemma4:26b`).",
         "target_host": "",
         "metadata": {
           "classification_reasons": [
@@ -852,7 +853,7 @@
         "ok": true,
         "domain": "markets",
         "horizon_label": "30d",
-        "evaluated_at": "2026-12-07T00:44:35Z",
+        "evaluated_at": "2026-12-08T02:15:07Z",
         "since_utc": null,
         "min_sample_size": 5,
         "total_predictions": 20,
@@ -992,7 +993,7 @@
           "recommendation": "downgrade_cloud_to_local"
         }
       ],
-      "proposal_markdown": "# ProofLedger Weekly Change Proposal \u2014 `competitive_intel`\n\n- **STATUS:** `PENDING_HUMAN_APPROVAL`\n- **AUTO_APPLIED:** `FALSE` *(Weekly Self-Review never mutates thresholds, YAML policies, or ledger rows)*\n- **Generated At (UTC):** `2026-12-06T23:00:00Z`\n- **Noise Threshold:** `> 50.0%` (minimum rated samples: `5`)\n\n## 1. High-Noise Rules Flagged for Tightening / Pause\n\n| Rule | Rated Feedback | Useful / Noise | Noise Rate | Avg Lift vs. Baseline | Proposed Human Action |\n| :--- | :---: | :---: | :---: | :---: | :--- |\n| `broad_press_release_chatter` | 6 | 2 / 4 | **66.67%** | N/A | Tighten trigger threshold or set rule paused pending PR review |\n\n## 2. Counterfactual AI Spend & Model-Tier Advisories\n\n| Variant | Incremental Lift vs. Rule | AI Spend (USD) | Incremental ROI / AI $ | Proposed Governance Action |\n| :--- | :---: | :---: | :---: | :--- |\n| `cloud_model` | 0.0 | $0.2000 | $2500.0000 | Downgrade `model_tier` to `local` in agent policy YAML via human PR |\n\n## 3. Variant Summary Snapshot\n- Total frozen predictions in `competitive_intel`: **27**\n- Human sign-off is required before modifying any rule threshold, watchlist parameter, or `aegis/policies/*.yaml`.\n"
+      "proposal_markdown": "# ProofLedger Weekly Change Proposal \u2014 `competitive_intel`\n\n- **STATUS:** `PENDING_HUMAN_APPROVAL`\n- **DATASET:** `SIMULATED_ON_SYNTHETIC_DATA` (`$0.00` offline fixture trace)\n- **AUTO_APPLIED:** `FALSE` *(Weekly Self-Review never mutates thresholds, YAML policies, or ledger rows)*\n- **Generated At (UTC):** `2026-12-06T23:00:00Z`\n- **Noise Threshold:** `> 50.0%` (minimum rated samples: `5`)\n\n## 1. High-Noise Rules Flagged for Tightening / Pause\n\n| Rule | Rated Feedback | Useful / Noise | Noise Rate | Avg Lift vs. Baseline | Proposed Human Action |\n| :--- | :---: | :---: | :---: | :---: | :--- |\n| `broad_press_release_chatter` | 6 | 2 / 4 | **66.67%** *(simulated on synthetic data)* | N/A | Tighten trigger threshold or set rule paused pending PR review |\n\n## 2. Counterfactual AI Spend & Model-Tier Advisories\n\n| Variant | Incremental Lift vs. Rule | AI Spend (USD) | Incremental ROI / AI $ | Proposed Governance Action |\n| :--- | :---: | :---: | :---: | :--- |\n| `cloud_model` | 0.0 | $0.2000 | $2500.0000 | Downgrade `model_tier` to `local` in agent policy YAML via human PR |\n\n## 3. Variant Summary Snapshot\n- Total frozen predictions in `competitive_intel`: **27**\n- Human sign-off is required before modifying any rule threshold, watchlist parameter, or `aegis/policies/*.yaml`.\n"
     }
   },
   "charts_and_macro": {

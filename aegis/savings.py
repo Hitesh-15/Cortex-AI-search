@@ -1,4 +1,4 @@
-"""FinOps savings calculator: naive all-cloud baseline vs. real logged Aegis routed spend."""
+"""FinOps savings calculator: naive all-cloud baseline vs. logged Aegis routed spend."""
 
 from __future__ import annotations
 
@@ -18,8 +18,9 @@ def generate_savings_report(
     now_utc: datetime | None = None,
 ) -> dict[str, Any]:
     """
-    Compare actual logged hybrid spend against counterfactual naive all-cloud spend
-    strictly using real ALLOW rows recorded in `aegis_audit_log`.
+    Compare logged hybrid spend against counterfactual naive all-cloud spend
+    using ALLOW rows recorded in `aegis_audit_log`
+    (simulated on synthetic fixture data in offline tests and demos).
     """
     days = max(1, int(window_days))
     ref_dt = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
@@ -100,7 +101,7 @@ def generate_savings_report(
         "since_utc": cutoff_iso,
         "generated_at": utc_now_iso(ref_dt),
         "baseline_tier": norm_baseline,
-        "data_source": "sqlite:aegis_audit_log (real logged calls only)",
+        "data_source": "sqlite:aegis_audit_log (simulated on synthetic fixture data)",
         "logged_allowed_calls": allowed_calls,
         "logged_denied_calls": denied_calls,
         "private_cloud_blocks": private_cloud_blocks,
