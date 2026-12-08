@@ -61,7 +61,7 @@ class PreCommitHygieneTest(unittest.TestCase):
         bad_author = check_staged_changes(
             staged_files=["README.md"],
             staged_diff_text="+++ b/README.md\n+Clean line\n",
-            git_user_email="person@gmail.com",
+            git_user_email="fake-test-user-0000@gmail.com",  # Synthetic placeholder verifying gmail.com author block
         )
         self.assertEqual(len(bad_author), 1)
         self.assertIn("noreply.github.com", bad_author[0])
