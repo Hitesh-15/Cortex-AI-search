@@ -577,34 +577,61 @@ def set_gmail_schedule(conn: sqlite3.Connection, user_id: str, interval_minutes:
 
 
 class GmailScheduler:
-    """Periodic read-only background sync scheduler obeying per-user interval settings."""
+    """Periodic read-only background sync scheduler with exponential backoff on failed syncs."""
 
-    def __init__(self, conn: sqlite3.Connection, crypto: TokenCrypto, config: AppConfig, ollama: OllamaClient):
+    def __init__(
+        self,
+        conn: sqlite3.Connection,
+        crypto: TokenCrypto,
+        config: AppConfig,
+        ollama: OllamaClient,
+        *,
+        base_backoff_seconds: float = 60.0,
+        max_backoff_seconds: float = 1800.0,
+    ):
         self.conn = conn
         self.crypto = crypto
         self.config = config
         self.ollama = ollama
+        self.base_backoff_seconds = max(1.0, float(base_backoff_seconds))
+        self.max_backoff_seconds = max(self.base_backoff_seconds, float(max_backoff_seconds))
+        self._failure_counts: dict[str, int] = {}
+        self._next_retry_ts: dict[str, float] = {}
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
 
-    def run_once_for_due_users(self) -> list[dict[str, Any]]:
+    def run_once_for_due_users(self, now_ts: float | None = None) -> list[dict[str, Any]]:
         results = []
         rows = self.conn.execute("SELECT user_id, last_sync_at FROM gmail_tokens").fetchall()
-        now_ts = datetime.now().timestamp()
+        now = float(now_ts) if now_ts is not None else datetime.now().timestamp()
         for r in rows:
             uid = r["user_id"]
+            if now < self._next_retry_ts.get(uid, 0.0):
+                continue
             interval_sec = get_user_settings(self.conn, uid).get("gmail_interval_min", 15) * 60
             last_iso = r["last_sync_at"]
             due = True
             if last_iso:
                 try:
                     last_dt = datetime.fromisoformat(last_iso.replace("Z", "+00:00"))
-                    due = (now_ts - last_dt.timestamp()) >= interval_sec
+                    due = (now - last_dt.timestamp()) >= interval_sec
                 except Exception:
                     due = True
             if due:
-                res = sync_user_gmail(self.conn, self.crypto, self.config, uid, self.ollama)
-                results.append({"user_id": uid, **res})
+                try:
+                    res = sync_user_gmail(self.conn, self.crypto, self.config, uid, self.ollama)
+                except Exception as exc:
+                    res = {"ok": False, "code": "GMAIL_SYNC_EXCEPTION", "error": str(exc)}
+                if res.get("ok"):
+                    self._failure_counts.pop(uid, None)
+                    self._next_retry_ts.pop(uid, None)
+                    results.append({"user_id": uid, **res})
+                else:
+                    fails = self._failure_counts.get(uid, 0) + 1
+                    self._failure_counts[uid] = fails
+                    backoff = min(self.max_backoff_seconds, self.base_backoff_seconds * (2 ** (fails - 1)))
+                    self._next_retry_ts[uid] = now + backoff
+                    results.append({"user_id": uid, **res, "backoff_seconds": backoff, "failure_count": fails})
         return results
 
     def start(self, poll_seconds: float = 60.0) -> None:

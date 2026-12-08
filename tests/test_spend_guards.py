@@ -28,8 +28,10 @@ from private_assistant.cost_controls import (
     reserve_openrouter_spend,
     validate_openrouter_model_allowlist,
 )
-from private_assistant.db import get_connection, init_db
+from private_assistant.db import ensure_user, get_connection, init_db
+from private_assistant.gmail_service import GMAIL_READONLY_SCOPE, GmailScheduler, TokenCrypto, save_encrypted_gmail_token
 from private_assistant.guardrails import GuardrailBlockedError, OutboundGuard
+from private_assistant.ollama_client import OllamaClient
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -517,6 +519,79 @@ vm.runInNewContext(fs.readFileSync("src/core/local_ai_gateway.js", "utf8"), ctx)
         self.assertTrue(out["gwComplete"]["cloudBlocked"])
         self.assertFalse(out["deskRes"]["allowCloud"])
         self.assertFalse(out["cloudAllowed"])
+
+    def test_step5_gmail_scheduler_exponential_backoff_and_recovery(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = AppConfig(
+                host="127.0.0.1",
+                port=0,
+                db_path=Path(tmp) / "gmail_backoff.db",
+                install_settings_path=Path(tmp) / "install.json",
+            )
+            conn = get_connection(cfg.db_path)
+            try:
+                init_db(conn)
+                ensure_user(conn, "u_gmail", "user@example.com")
+                crypto = TokenCrypto(fallback_key_file=Path(tmp) / ".fernet.key")
+                save_encrypted_gmail_token(
+                    conn,
+                    crypto,
+                    "u_gmail",
+                    {"access_token": "tok", "scope": GMAIL_READONLY_SCOPE},
+                    email_address="user@example.com",
+                )
+                scheduler = GmailScheduler(
+                    conn,
+                    crypto,
+                    cfg,
+                    OllamaClient(base_url="http://127.0.0.1:59999"),
+                    base_backoff_seconds=60.0,
+                    max_backoff_seconds=1800.0,
+                )
+
+                calls = 0
+                should_succeed = False
+
+                def _mock_sync(*_args, **_kwargs):
+                    nonlocal calls
+                    calls += 1
+                    if should_succeed:
+                        return {"ok": True, "synced": 1}
+                    return {"ok": False, "code": "GMAIL_TEMP_FAIL"}
+
+                with patch("private_assistant.gmail_service.sync_user_gmail", side_effect=_mock_sync):
+                    # Consecutive failures scale: 60s -> 120s -> 240s -> ... -> capped at 1800s (30 min)
+                    r1 = scheduler.run_once_for_due_users(now_ts=1000.0)
+                    self.assertEqual(r1[0]["backoff_seconds"], 60.0)
+                    self.assertEqual(scheduler.run_once_for_due_users(now_ts=1030.0), [])  # skipped during backoff
+                    r2 = scheduler.run_once_for_due_users(now_ts=1060.0)
+                    self.assertEqual(r2[0]["backoff_seconds"], 120.0)
+                    self.assertEqual(scheduler.run_once_for_due_users(now_ts=1179.0), [])
+                    r3 = scheduler.run_once_for_due_users(now_ts=1180.0)
+                    self.assertEqual(r3[0]["backoff_seconds"], 240.0)
+                    r4 = scheduler.run_once_for_due_users(now_ts=1420.0)
+                    self.assertEqual(r4[0]["backoff_seconds"], 480.0)
+                    r5 = scheduler.run_once_for_due_users(now_ts=1900.0)
+                    self.assertEqual(r5[0]["backoff_seconds"], 960.0)
+                    r6 = scheduler.run_once_for_due_users(now_ts=2860.0)
+                    self.assertEqual(r6[0]["backoff_seconds"], 1800.0)
+                    r7 = scheduler.run_once_for_due_users(now_ts=4660.0)
+                    self.assertEqual(r7[0]["backoff_seconds"], 1800.0)
+                    self.assertEqual(calls, 7)
+
+                    # Recovery clears failure count & backoff state
+                    should_succeed = True
+                    ok_res = scheduler.run_once_for_due_users(now_ts=6460.0)
+                    self.assertTrue(ok_res[0]["ok"])
+                    self.assertEqual(scheduler._failure_counts, {})
+                    self.assertEqual(scheduler._next_retry_ts, {})
+            finally:
+                conn.close()
+
+    def test_step5_tests_never_load_real_dotenv(self) -> None:
+        for rel in ("tests/test_dogfood_e2e.py", "tests/test_req1_local_only.py"):
+            src = (REPO_ROOT / rel).read_text(encoding="utf-8")
+            self.assertNotIn("AppConfig.from_env()", src, f"{rel} must pass explicit nonexistent env_path")
 
 
 if __name__ == "__main__":
