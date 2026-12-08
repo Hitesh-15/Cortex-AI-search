@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from pathlib import Path
+import os
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from private_assistant.cost_controls import (
     DEFAULT_CHEAP_OPENROUTER_MODEL,
@@ -53,29 +55,30 @@ class TestReq13CostControls(unittest.TestCase):
         self.assertEqual(pub_prem["tier"], "premium")
 
     def test_openrouter_usage_tracking_and_monthly_budget_warning(self):
-        # Empty key -> clean $0.00 local status
-        empty_res = fetch_openrouter_usage("", budget_usd=10.0)
-        self.assertTrue(empty_res["ok"])
-        self.assertFalse(empty_res["configured"])
-        self.assertEqual(empty_res["month_to_date_usd"], 0.0)
+        with patch.dict(os.environ, {"CLOUD_CALLS_ENABLED": "true"}):
+            # Empty key -> clean $0.00 local status
+            empty_res = fetch_openrouter_usage("", budget_usd=10.0)
+            self.assertTrue(empty_res["ok"])
+            self.assertFalse(empty_res["configured"])
+            self.assertEqual(empty_res["month_to_date_usd"], 0.0)
 
-        # Approaching budget (8.50 / 10.00 -> 85% warning)
-        def mock_get_warn(url, headers=None, timeout=10):
-            return _DummyOpenRouterResp(200, {"data": {"usage_monthly": 8.5, "limit": 25.0}})
+            # Approaching budget (8.50 / 10.00 -> 85% warning)
+            def mock_get_warn(url, headers=None, timeout=10):
+                return _DummyOpenRouterResp(200, {"data": {"usage_monthly": 8.5, "limit": 25.0}})
 
-        warn_res = fetch_openrouter_usage("dummy_test_key", budget_usd=10.0, http_get=mock_get_warn)
-        self.assertTrue(warn_res["ok"])
-        self.assertEqual(warn_res["month_to_date_usd"], 8.5)
-        self.assertFalse(warn_res["over_budget"])
-        self.assertIn("Approaching monthly", warn_res["warning"])
+            warn_res = fetch_openrouter_usage("dummy_test_key", budget_usd=10.0, http_get=mock_get_warn)
+            self.assertTrue(warn_res["ok"])
+            self.assertEqual(warn_res["month_to_date_usd"], 8.5)
+            self.assertFalse(warn_res["over_budget"])
+            self.assertIn("Approaching monthly", warn_res["warning"])
 
-        # Over budget (12.00 / 10.00)
-        def mock_get_over(url, headers=None, timeout=10):
-            return _DummyOpenRouterResp(200, {"data": {"usage_monthly": 12.0, "limit": 25.0}})
+            # Over budget (12.00 / 10.00)
+            def mock_get_over(url, headers=None, timeout=10):
+                return _DummyOpenRouterResp(200, {"data": {"usage_monthly": 12.0, "limit": 25.0}})
 
-        over_res = fetch_openrouter_usage("dummy_test_key", budget_usd=10.0, http_get=mock_get_over)
-        self.assertTrue(over_res["over_budget"])
-        self.assertIn("exceeded", over_res["warning"])
+            over_res = fetch_openrouter_usage("dummy_test_key", budget_usd=10.0, http_get=mock_get_over)
+            self.assertTrue(over_res["over_budget"])
+            self.assertIn("exceeded", over_res["warning"])
 
     def test_resolve_best_openrouter_model_auto_and_pinned(self):
         invalidate_openrouter_model_cache()
@@ -143,10 +146,11 @@ class TestReq13CostControls(unittest.TestCase):
         def mock_get_catalog(url, headers=None, timeout=8):
             return _DummyOpenRouterResp(200, mock_catalog)
 
-        for sentinel in ("auto", "", "google/gemini-2.0-flash-lite-001"):
-            res = resolve_best_openrouter_model(sentinel, http_get=mock_get_catalog)
-            self.assertEqual(res["mode"], "auto")
-            self.assertEqual(res["model"], "qwen/qwen3.7-plus")
+        with patch.dict(os.environ, {"CLOUD_CALLS_ENABLED": "true"}):
+            for sentinel in ("auto", "", "google/gemini-2.0-flash-lite-001"):
+                res = resolve_best_openrouter_model(sentinel, http_get=mock_get_catalog)
+                self.assertEqual(res["mode"], "auto")
+                self.assertEqual(res["model"], "qwen/qwen3.7-plus")
 
         # Network error falls back cleanly to openrouter/auto
         def mock_get_fail(url, headers=None, timeout=8):
@@ -173,6 +177,7 @@ class TestReq13CostControls(unittest.TestCase):
                     max_per_min=3,
                     max_per_day=5,
                     http_get=mock_usage_zero,
+                    cloud_calls_enabled=True,
                 )
                 self.assertTrue(ok_res["allowed"])
 
@@ -186,6 +191,7 @@ class TestReq13CostControls(unittest.TestCase):
                     max_per_min=3,
                     max_per_day=50,
                     http_get=mock_usage_zero,
+                    cloud_calls_enabled=True,
                 )
                 self.assertFalse(rpm_block["allowed"])
                 self.assertEqual(rpm_block["code"], "OPENROUTER_RATE_LIMIT_MINUTE")
@@ -209,6 +215,7 @@ class TestReq13CostControls(unittest.TestCase):
                     max_per_min=100,
                     max_per_day=3,
                     http_get=mock_usage_zero,
+                    cloud_calls_enabled=True,
                 )
                 self.assertFalse(daily_block["allowed"])
                 self.assertEqual(daily_block["code"], "OPENROUTER_DAILY_CAP_REACHED")
@@ -222,6 +229,7 @@ class TestReq13CostControls(unittest.TestCase):
                     max_per_min=100,
                     max_per_day=100,
                     http_get=mock_usage_zero,
+                    cloud_calls_enabled=True,
                 )
                 self.assertFalse(local_budget_block["allowed"])
                 self.assertEqual(local_budget_block["code"], "OPENROUTER_BUDGET_EXCEEDED")
@@ -237,6 +245,7 @@ class TestReq13CostControls(unittest.TestCase):
                     max_per_min=100,
                     max_per_day=100,
                     http_get=mock_usage_over,
+                    cloud_calls_enabled=True,
                 )
                 self.assertFalse(remote_budget_block["allowed"])
                 self.assertEqual(remote_budget_block["code"], "OPENROUTER_BUDGET_EXCEEDED")

@@ -286,14 +286,30 @@ class TestReq6MultiUserQueue(unittest.TestCase):
         self.assertEqual(blocked.status_code, 403)
         self.assertEqual(blocked.json()["code"], "PERSONAL_DATA_CLOUD_BLOCKED")
 
-        missing_key = requests.post(
+        # Global kill switch defaults to false (blocks before missing-key check)
+        kill_off = requests.post(
             f"{self.base_url}/api/public/chat",
             headers=admin_h,
             json={"prompt": "Summarize Fed rate path", "data_scope": "public"},
             timeout=5,
         )
-        self.assertEqual(missing_key.status_code, 503)
-        self.assertEqual(missing_key.json()["code"], "OPENROUTER_NOT_CONFIGURED")
+        self.assertEqual(kill_off.status_code, 403)
+        self.assertEqual(kill_off.json()["code"], "CLOUD_CALLS_DISABLED")
+
+        # When kill switch is enabled, missing OPENROUTER_API_KEY reports 503
+        prev_flag = self.ctx.config.cloud_calls_enabled
+        self.ctx.config.cloud_calls_enabled = True
+        try:
+            missing_key = requests.post(
+                f"{self.base_url}/api/public/chat",
+                headers=admin_h,
+                json={"prompt": "Summarize Fed rate path", "data_scope": "public"},
+                timeout=5,
+            )
+            self.assertEqual(missing_key.status_code, 503)
+            self.assertEqual(missing_key.json()["code"], "OPENROUTER_NOT_CONFIGURED")
+        finally:
+            self.ctx.config.cloud_calls_enabled = prev_flag
 
     def test_30_day_session_cookie_https_secure_flag_and_next_redirect(self):
         from private_assistant.auth import DEFAULT_SESSION_MAX_AGE_SECONDS

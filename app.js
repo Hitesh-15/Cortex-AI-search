@@ -5231,6 +5231,23 @@ function isRefusalOrDeficient(txt) {
            lower.includes("as of my last reliable knowledge");
 }
 
+function enforceBrowserCloudSpendCap(provider, model, promptText, maxOutputTokens = 1400) {
+    const guard = typeof window !== "undefined" ? window.CortexBrowserSpendGuard : null;
+    if (!guard || typeof guard.checkAndReserve !== "function") {
+        return {
+            allowed: false,
+            code: "BROWSER_SPEND_GUARD_MISSING",
+            error: "Browser spend guard is unavailable; direct cloud call blocked fail-closed."
+        };
+    }
+    return guard.checkAndReserve({
+        provider,
+        model,
+        promptChars: String(promptText || "").length,
+        maxOutputTokens
+    });
+}
+
 // Ultra-Fast OpenRouter Gateway with Real-Time SSE Token Streaming
 async function callOpenRouterProvider(query, sources, model, key, onStreamChunk = null) {
     const cleanKey = (key || "").trim();
@@ -5239,6 +5256,17 @@ async function callOpenRouterProvider(query, sources, model, key, onStreamChunk 
         return {
             html: (fallback && fallback.html) ? fallback.html : generateLocalSynthesizedAnswer(query, sources, appState.activeFocusMode, appState.activeEffortLevel),
             modelUsed: fallback?.modelName || "Cortex Local Engine"
+        };
+    }
+    const spendCheck = enforceBrowserCloudSpendCap("openrouter", model || "openrouter/auto", query, 1400);
+    if (!spendCheck.allowed) {
+        const msg = spendCheck.error || "Direct browser OpenRouter call blocked by spend guard.";
+        const fallbackHtml = generateLocalSynthesizedAnswer(query, sources, appState.activeFocusMode, appState.activeEffortLevel);
+        return {
+            html: `<div class="api-limit-error-banner"><div class="api-limit-header"><strong>OpenRouter Spend Guard:</strong></div><div class="api-limit-desc">${escapeHTML(msg)}</div></div>${fallbackHtml}`,
+            modelUsed: "Blocked by Browser Spend Guard",
+            blocked: true,
+            error: msg
         };
     }
 
@@ -8495,6 +8523,20 @@ document.addEventListener('mouseout', (e) => {
 
 async function callOpenAIProvider(query, sources, model, apiKey) {
     const liveTime = cortexTemporal.getCurrentTime();
+    const spendCheck = enforceBrowserCloudSpendCap("openai", model || "openai/gpt-4o-mini", query, 1400);
+    if (!spendCheck.allowed) {
+        return `
+            <div class="api-limit-error-banner">
+                <div class="api-limit-header">
+                    <i class="fa-solid fa-triangle-exclamation text-amber" style="color: #f59e0b;"></i>
+                    <strong style="color: #fde047;">OpenAI Spend Guard (${liveTime}):</strong>
+                </div>
+                <div class="api-limit-desc">
+                    ${escapeHTML(spendCheck.error || "Direct browser OpenAI call blocked by spend guard.")}
+                </div>
+            </div>
+        ` + generateLocalSynthesizedAnswer(query, sources, appState.activeFocusMode, appState.activeEffortLevel);
+    }
     try {
         const sourceContext = sources.map(s => `[${s.num}] ${s.title}: ${s.snippet}`).join('\n');
         const res = await fetch("https://api.openai.com/v1/chat/completions", {
@@ -8535,6 +8577,20 @@ async function callOpenAIProvider(query, sources, model, apiKey) {
 
 async function callClaudeProvider(query, sources, model, apiKey) {
     const liveTime = cortexTemporal.getCurrentTime();
+    const spendCheck = enforceBrowserCloudSpendCap("claude", model || "anthropic/claude-sonnet", query, 1500);
+    if (!spendCheck.allowed) {
+        return `
+            <div class="api-limit-error-banner">
+                <div class="api-limit-header">
+                    <i class="fa-solid fa-triangle-exclamation text-amber" style="color: #f59e0b;"></i>
+                    <strong style="color: #fde047;">Anthropic Claude Spend Guard (${liveTime}):</strong>
+                </div>
+                <div class="api-limit-desc">
+                    ${escapeHTML(spendCheck.error || "Direct browser Claude call blocked by spend guard.")}
+                </div>
+            </div>
+        ` + generateLocalSynthesizedAnswer(query, sources, appState.activeFocusMode, appState.activeEffortLevel);
+    }
     try {
         const sourceContext = sources.map(s => `[${s.num}] ${s.title}: ${s.snippet}`).join('\n');
         const res = await fetch("https://api.anthropic.com/v1/messages", {
@@ -9742,6 +9798,15 @@ var CortexAuthVault = {
     STORAGE_KEY: "cortex_encrypted_vault_v1",
     SESSION_KEY: "cortex_session_unlocked_key",
     REMEMBER_KEY: "cortex_remember_vault_key",
+    LEGACY_REMEMBER_KEY: "cortex_auth_remembered_key",
+
+    purgePlaintextStorage() {
+        const legacyKeys = [this.REMEMBER_KEY, this.SESSION_KEY, this.LEGACY_REMEMBER_KEY];
+        for (const k of legacyKeys) {
+            try { localStorage.removeItem(k); } catch (e) {}
+            try { sessionStorage.removeItem(k); } catch (e) {}
+        }
+    },
 
     // Encrypt raw API Key with Master Password/PIN
     async encrypt(plaintext, password) {
@@ -9831,8 +9896,6 @@ var CortexAuthVault = {
     deviceKeySources() {
         return [
             appState?.auth?.activeKey,
-            localStorage.getItem(this.REMEMBER_KEY),
-            sessionStorage.getItem(this.SESSION_KEY),
             appState?.settings?.apiKeys?.openrouter,
             localStorage.getItem("ambu_key_openrouter")
         ];
@@ -9890,13 +9953,8 @@ var CortexAuthVault = {
         appState.auth.activeKey = decryptedKey;
         appState.settings.apiKeys.openrouter = decryptedKey;
 
-        if (rememberMe) {
-            localStorage.setItem(this.REMEMBER_KEY, decryptedKey);
-            sessionStorage.removeItem(this.SESSION_KEY);
-        } else {
-            sessionStorage.setItem(this.SESSION_KEY, decryptedKey);
-            localStorage.removeItem(this.REMEMBER_KEY);
-        }
+        // Keep decrypted keys strictly in memory (encrypted ciphertext stays in STORAGE_KEY).
+        this.purgePlaintextStorage();
         localStorage.setItem("cortex_is_authenticated", "true");
 
         this.updateAuthUI();
@@ -9914,8 +9972,7 @@ var CortexAuthVault = {
         appState.auth.activeKey = null;
         appState.settings.apiKeys.openrouter = "";
 
-        localStorage.removeItem(this.REMEMBER_KEY);
-        sessionStorage.removeItem(this.SESSION_KEY);
+        this.purgePlaintextStorage();
         localStorage.removeItem("cortex_is_authenticated");
         localStorage.removeItem("ambu_key_openrouter");
         localStorage.removeItem("openrouter_api_key");
@@ -9939,6 +9996,9 @@ var CortexAuthVault = {
 
     // Restore persistent session or incoming cross-device sync hash on page load
     init() {
+        // One-time migration: delete any legacy plaintext copies left in browser storage.
+        this.purgePlaintextStorage();
+
         // 1. Check for incoming cross-device sync URL hash (#sync=... or #vault=...)
         if (window.location.hash && (window.location.hash.startsWith("#sync=") || window.location.hash.startsWith("#vault="))) {
             try {
@@ -10082,6 +10142,7 @@ var CortexAuthVault = {
    ========================================================================== */
 var CortexLiveSyncEngine = {
     STORAGE_ROOM_KEY: "cortex_sync_room_id",
+    RELAY_DISABLED: true,
     syncTimer: null,
     pollInterval: null,
     isSyncing: false,
@@ -10089,15 +10150,18 @@ var CortexLiveSyncEngine = {
     rateLimitUntil: 0,
 
     getRelayTopic(roomId) {
-        const clean = (roomId || "").replace(/[^a-zA-Z0-9]/g, '');
-        return `cortex_sync_${clean || 'default'}`;
+        return "";
     },
 
     getRoomId() {
         let roomId = localStorage.getItem(this.STORAGE_ROOM_KEY);
-        if (!roomId) {
-            const rand = Math.floor(100000 + Math.random() * 900000);
-            roomId = `CTX-${rand}`;
+        if (!roomId || /^CTX-\d{6}$/i.test(roomId)) {
+            const bytes = new Uint8Array(12);
+            if (typeof crypto !== "undefined" && crypto.getRandomValues) {
+                crypto.getRandomValues(bytes);
+            }
+            const hex = Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("") || String(Date.now());
+            roomId = `local-${hex}`;
             localStorage.setItem(this.STORAGE_ROOM_KEY, roomId);
         }
         return roomId;
@@ -10105,31 +10169,16 @@ var CortexLiveSyncEngine = {
 
     setRoomId(newId) {
         if (!newId) return;
-        const clean = newId.trim().toUpperCase();
+        const clean = newId.trim();
         localStorage.setItem(this.STORAGE_ROOM_KEY, clean);
-        localStorage.setItem("cortex_legacy_relay_enabled", "true");
+        localStorage.removeItem("cortex_legacy_relay_enabled");
         this.updateUI();
         this.pullSync(true);
     },
 
     init() {
+        localStorage.removeItem("cortex_legacy_relay_enabled");
         this.updateUI();
-        // Strictly opt-in: never poll or broadcast to external relay unless user explicitly connected a room
-        if (localStorage.getItem("cortex_legacy_relay_enabled") !== "true") return;
-        if (!this.pollInterval) {
-            this.pollInterval = setInterval(() => {
-                this.pullSync(false);
-            }, 8000);
-        }
-        window.addEventListener("focus", () => {
-            if (localStorage.getItem("cortex_legacy_relay_enabled") === "true") this.pullSync(true);
-        });
-        document.addEventListener("visibilitychange", () => {
-            if (document.visibilityState === "visible" && localStorage.getItem("cortex_legacy_relay_enabled") === "true") {
-                this.pullSync(true);
-            }
-        });
-        setTimeout(() => this.pullSync(true), 600);
     },
 
     updateUI() {
@@ -10140,12 +10189,29 @@ var CortexLiveSyncEngine = {
         const title = document.getElementById("cloudSyncStatusTitle");
 
         if (badge) badge.textContent = roomId;
-        if (displayCode) displayCode.textContent = roomId;
+        if (displayCode) displayCode.textContent = "Relay Disabled";
         if (dot) {
-            dot.style.background = "#34d399";
-            dot.style.boxShadow = "0 0 10px #34d399";
+            dot.style.background = "#94a3b8";
+            dot.style.boxShadow = "none";
         }
-        if (title) title.textContent = "Live Auto-Sync Active";
+        if (title) title.textContent = "Public Relay Disabled (Local Tab Sync Only)";
+    },
+
+    buildSyncPayload(roomId, validThreads, clearedAt, deletedThreadIds, isClearAll = false) {
+        return {
+            version: "5.1.0",
+            roomId: roomId,
+            updatedAt: Date.now(),
+            clearAll: Boolean(isClearAll),
+            clearedAt: clearedAt,
+            deletedThreadIds: deletedThreadIds,
+            threads: validThreads,
+            settings: {
+                provider: appState.settings?.provider || "openrouter",
+                model: appState.settings?.model || "openrouter/auto",
+                costRouting: appState.settings?.costRouting || "min_cost"
+            }
+        };
     },
 
     getDeletedThreadIds() {
@@ -10176,39 +10242,12 @@ var CortexLiveSyncEngine = {
         appState.activeThreadId = null;
 
         const roomId = this.getRoomId();
-        const activeKey = (typeof CortexAuthVault !== "undefined" && CortexAuthVault.getActiveKey) 
-            ? CortexAuthVault.getActiveKey() 
-            : (localStorage.getItem("cortex_auth_remembered_key") || localStorage.getItem("ambu_key_openrouter") || "");
+        const payload = this.buildSyncPayload(roomId, [], now, [], true);
 
-        const payload = {
-            version: "5.0.0",
-            roomId: roomId,
-            updatedAt: now,
-            clearAll: true,
-            clearedAt: now,
-            deletedThreadIds: [],
-            threads: [],
-            activeKey: activeKey,
-            isAuthenticated: Boolean(activeKey && activeKey.length > 15),
-            settings: {
-                provider: appState.settings?.provider || "openrouter",
-                model: appState.settings?.model || "openrouter/auto",
-                costRouting: appState.settings?.costRouting || "min_cost",
-                apiKeys: {
-                    openrouter: activeKey || appState.settings?.apiKeys?.openrouter || "",
-                    gemini: appState.settings?.apiKeys?.gemini || "",
-                    openai: appState.settings?.apiKeys?.openai || "",
-                    claude: appState.settings?.apiKeys?.claude || ""
-                }
-            },
-            vault: (typeof CortexAuthVault !== "undefined" && CortexAuthVault.getVaultPayload) ? CortexAuthVault.getVaultPayload() : null
-        };
-
-        // Immediately overwrite snapshot with empty state
+        // Immediately overwrite snapshot with empty state (never stores key material)
         localStorage.setItem(`cortex_cloud_snapshot_${roomId}`, JSON.stringify(payload));
         this.lastSyncedTime = now;
 
-        // Broadcast clear event to cloud relay immediately
         this.pushSync(true, true);
 
         renderThreadHistory();
@@ -10230,62 +10269,14 @@ var CortexLiveSyncEngine = {
         if (this.isSyncing) return;
         const roomId = this.getRoomId();
         const validThreads = isClearAll ? [] : (appState.threads || []).filter(t => t.steps && t.steps.length > 0);
-        const activeKey = (typeof CortexAuthVault !== "undefined" && CortexAuthVault.getActiveKey) 
-            ? CortexAuthVault.getActiveKey() 
-            : (localStorage.getItem("cortex_auth_remembered_key") || localStorage.getItem("ambu_key_openrouter") || "");
-
         const clearedAt = parseInt(localStorage.getItem("cortex_history_cleared_at") || "0", 10);
         const deletedThreadIds = isClearAll ? [] : Array.from(this.getDeletedThreadIds());
-
-        const payload = {
-            version: "5.0.0",
-            roomId: roomId,
-            updatedAt: Date.now(),
-            clearAll: isClearAll || false,
-            clearedAt: clearedAt,
-            deletedThreadIds: deletedThreadIds,
-            threads: validThreads,
-            activeKey: activeKey,
-            isAuthenticated: Boolean(activeKey && activeKey.length > 15),
-            settings: {
-                provider: appState.settings?.provider || "openrouter",
-                model: appState.settings?.model || "openrouter/auto",
-                costRouting: appState.settings?.costRouting || "min_cost",
-                apiKeys: {
-                    openrouter: activeKey || appState.settings?.apiKeys?.openrouter || "",
-                    gemini: appState.settings?.apiKeys?.gemini || "",
-                    openai: appState.settings?.apiKeys?.openai || "",
-                    claude: appState.settings?.apiKeys?.claude || ""
-                }
-            },
-            vault: (typeof CortexAuthVault !== "undefined" && CortexAuthVault.getVaultPayload) ? CortexAuthVault.getVaultPayload() : null
-        };
+        const payload = this.buildSyncPayload(roomId, validThreads, clearedAt, deletedThreadIds, isClearAll);
 
         try {
-            // Local snapshot cache for instant cross-tab sync
+            // Local same-origin snapshot cache only; legacy external relay is permanently disabled.
             localStorage.setItem(`cortex_cloud_snapshot_${roomId}`, JSON.stringify(payload));
             this.lastSyncedTime = payload.updatedAt;
-
-            if (localStorage.getItem("cortex_legacy_relay_enabled") !== "true") return;
-            // Broadcast to multi-device cloud relay (only when user explicitly opts in)
-            if (this.rateLimitUntil && Date.now() < this.rateLimitUntil) return;
-            const topic = this.getRelayTopic(roomId);
-            const res = await fetch(`https://ntfy.sh/${topic}`, {
-                method: "POST",
-                headers: {
-                    "Title": "CortexLiveSync",
-                    "Tags": "sync",
-                    "Priority": "high"
-                },
-                body: JSON.stringify(payload)
-            });
-            if (res.status === 429) {
-                this.rateLimitUntil = Date.now() + 30000;
-                return;
-            }
-            if (res.ok) {
-                this.updateUI();
-            }
         } catch (e) {}
     },
 
@@ -10296,8 +10287,6 @@ var CortexLiveSyncEngine = {
 
         try {
             this.isSyncing = true;
-            
-            // 1. Check local snapshot first
             const localSnapshot = localStorage.getItem(`cortex_cloud_snapshot_${roomId}`);
             if (localSnapshot) {
                 try {
@@ -10306,66 +10295,6 @@ var CortexLiveSyncEngine = {
                         appliedResult = this.applySyncedPayload(parsed);
                     }
                 } catch (e) {}
-            }
-
-            // 2. Fetch from live cloud relay (cross-device sync)
-            if (this.rateLimitUntil && Date.now() < this.rateLimitUntil) {
-                return appliedResult;
-            }
-            const topic = this.getRelayTopic(roomId);
-            const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 4000);
-
-            const res = await fetch(`https://ntfy.sh/${topic}/json?poll=1`, { signal: controller.signal });
-            clearTimeout(timeoutId);
-
-            if (res.status === 429) {
-                this.rateLimitUntil = Date.now() + 30000;
-                return appliedResult;
-            }
-
-            if (res.ok) {
-                const raw = await res.text();
-                const lines = raw.trim().split("\n");
-                let latestAttachmentUrl = null;
-                let latestDirectPayload = null;
-                let maxTime = 0;
-
-                for (const line of lines) {
-                    if (!line.trim()) continue;
-                    try {
-                        const item = JSON.parse(line.trim());
-                        if (item.event === "message") {
-                            const itemTime = (item.time ? item.time * 1000 : 0);
-                            if (item.attachment && item.attachment.url) {
-                                if (itemTime >= maxTime) {
-                                    maxTime = itemTime;
-                                    latestAttachmentUrl = item.attachment.url;
-                                }
-                            } else if (item.message && item.message.startsWith("{")) {
-                                const d = JSON.parse(item.message);
-                                if (d && d.updatedAt && d.updatedAt >= maxTime) {
-                                    maxTime = d.updatedAt;
-                                    latestDirectPayload = d;
-                                }
-                            }
-                        }
-                    } catch (e) {}
-                }
-
-                let finalPayload = latestDirectPayload;
-                if (latestAttachmentUrl) {
-                    try {
-                        const attachRes = await fetch(latestAttachmentUrl);
-                        if (attachRes.ok) {
-                            finalPayload = await attachRes.json();
-                        }
-                    } catch (e) {}
-                }
-
-                if (finalPayload && (finalPayload.updatedAt > this.lastSyncedTime || force)) {
-                    appliedResult = this.applySyncedPayload(finalPayload);
-                }
             }
         } catch (e) {
         } finally {
@@ -10443,33 +10372,8 @@ var CortexLiveSyncEngine = {
             }
         }
 
-        // 2. Synchronize Vault & API Key (Unlocks Pro Frontier AI on Mobile)
-        const incomingKey = payload.activeKey || payload.settings?.apiKeys?.openrouter || "";
-        if (incomingKey && incomingKey.trim().length > 15) {
-            const cleanKey = incomingKey.trim();
-            appState.settings = appState.settings || {};
-            appState.settings.apiKeys = appState.settings.apiKeys || {};
-            appState.settings.apiKeys.openrouter = cleanKey;
-
-            localStorage.setItem("ambu_key_openrouter", cleanKey);
-            localStorage.setItem("cortex_auth_remembered_key", cleanKey);
-            localStorage.setItem("cortex_is_authenticated", "true");
-
-            appState.auth = appState.auth || {};
-            appState.auth.isLoggedIn = true;
-            appState.auth.activeKey = cleanKey;
-
-            if (payload.vault && typeof CortexAuthVault !== "undefined") {
-                localStorage.setItem(CortexAuthVault.STORAGE_KEY, typeof payload.vault === "string" ? payload.vault : JSON.stringify(payload.vault));
-            }
-
-            if (typeof CortexAuthVault !== "undefined" && CortexAuthVault.updateAuthUI) {
-                CortexAuthVault.updateAuthUI();
-            }
-            updateGatewayStatusBadge();
-            updateHeaderModelLabel();
-            keyRestored = true;
-        }
+        // Sync payloads never import or store plaintext API keys.
+        keyRestored = false;
 
         // 3. Synchronize Settings
         if (payload.settings) {
@@ -10506,35 +10410,23 @@ var CortexLiveSyncEngine = {
     },
 
     generateNewRoom() {
-        const rand = Math.floor(100000 + Math.random() * 900000);
-        const newRoomId = `CTX-${rand}`;
-        this.setRoomId(newRoomId);
-        this.pushSync();
-        alert(`🎉 New Sync Room generated: ${newRoomId}\nThis device is now broadcasting live auto-sync!`);
+        const bytes = new Uint8Array(12);
+        if (typeof crypto !== "undefined" && crypto.getRandomValues) {
+            crypto.getRandomValues(bytes);
+        }
+        const hex = Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("") || String(Date.now());
+        this.setRoomId(`local-${hex}`);
+        alert("Legacy public relay sync is disabled for key safety. Local account/Firebase sync handles multi-device state without transmitting API keys.");
     },
 
     async joinSyncRoom() {
-        const input = document.getElementById("joinSyncCodeInput");
-        if (!input || !input.value.trim()) {
-            alert("Please enter a valid 6-digit Sync Code (e.g. CTX-849204).");
-            return;
-        }
-        const code = input.value.trim().toUpperCase();
-        this.setRoomId(code);
-        input.value = "";
-
-        const result = await this.pullSync(true);
-        if (result.threadsCount > 0 || result.keyRestored) {
-            alert(`🎉 Connected to Sync Room: ${code}!\nSynchronized ${result.threadsCount} research threads and unlocked Pro Frontier AI!`);
-        } else {
-            alert(`🔗 Connected to Sync Room: ${code}!\nAll threads and API keys will now sync automatically across all linked devices.`);
-        }
+        alert("Legacy public relay sync has been disabled for key safety. Sign in with Firebase Auth + local Cortex backend instead.");
     },
 
     async triggerManualSync() {
         await this.pushSync();
-        const res = await this.pullSync(true);
-        alert(`🔄 Live Cloud Sync completed! All threads and settings are in sync.`);
+        await this.pullSync(true);
+        alert("Local tab snapshot refreshed. Public relay sync is disabled for key safety.");
     }
 };
 
@@ -10777,8 +10669,8 @@ async function handleAuthSetupSubmit(e) {
             appState.auth.isLoggedIn = true;
             appState.auth.activeKey = apiKey;
             appState.settings.apiKeys.openrouter = apiKey;
-            localStorage.setItem("ambu_key_openrouter", apiKey);
-            localStorage.setItem(CortexAuthVault.REMEMBER_KEY, apiKey);
+            // Session-only in memory unless user configures an encrypted vault password.
+            CortexAuthVault.purgePlaintextStorage();
             localStorage.setItem("cortex_is_authenticated", "true");
             CortexAuthVault.updateAuthUI();
             updateGatewayStatusBadge();

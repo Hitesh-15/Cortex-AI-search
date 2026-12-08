@@ -75,7 +75,7 @@ class TestDogfoodE2E(unittest.TestCase):
                 ctx.close()
 
             # 2. Live local Ollama end-to-end check against http://localhost:11434 (if running)
-            live_cfg = AppConfig.from_env()
+            live_cfg = AppConfig.from_env(env_path=Path(tmpdir.name) / "nonexistent.env")
             live_ollama = OllamaClient(base_url=live_cfg.ollama_base_url, default_model=live_cfg.ollama_default_model)
             tags = live_ollama.list_models(timeout=3.0)
             if tags["reachable"] and tags["models"]:

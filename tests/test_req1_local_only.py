@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import socketserver
+import tempfile
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler
@@ -143,7 +144,8 @@ class TestReq1LocalOnly(unittest.TestCase):
             server.server_close()
 
     def test_live_ollama_if_running(self):
-        cfg = AppConfig.from_env()
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = AppConfig.from_env(env_path=Path(tmp) / "nonexistent.env")
         client = OllamaClient(base_url=cfg.ollama_base_url, default_model=cfg.ollama_default_model)
         tags = client.list_models(timeout=3.0)
         if not tags["reachable"]:

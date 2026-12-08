@@ -35,6 +35,26 @@ def load_dotenv(env_path: Path | str | None = None, override: bool = False) -> d
     return loaded
 
 
+OPENROUTER_DEFAULT_ALLOWLIST: tuple[str, ...] = (
+    "openrouter/auto",
+    "google/gemini-2.5-flash",
+    "openai/gpt-4o-mini",
+)
+
+
+def _parse_allowed_models(raw: str | None) -> tuple[str, ...]:
+    if not raw or not raw.strip():
+        return OPENROUTER_DEFAULT_ALLOWLIST
+    seen: list[str] = []
+    for part in raw.split(","):
+        cleaned = part.strip()
+        if cleaned.lower() == "auto":
+            cleaned = "openrouter/auto"
+        if cleaned and cleaned not in seen:
+            seen.append(cleaned)
+    return tuple(seen) if seen else OPENROUTER_DEFAULT_ALLOWLIST
+
+
 def _expand_path(raw: str, base_dir: Path | None = None) -> Path:
     expanded = os.path.expanduser(raw)
     p = Path(expanded)
@@ -65,6 +85,7 @@ class AppConfig:
     discord_webhook_url: str = ""
     openrouter_api_key: str = ""
     openrouter_default_model: str = "auto"
+    openrouter_allowed_models: tuple[str, ...] = OPENROUTER_DEFAULT_ALLOWLIST
     openrouter_monthly_budget_usd: float = 10.0
     openrouter_max_daily_requests: int = 150
     openrouter_max_output_tokens: int = 1400
@@ -72,6 +93,7 @@ class AppConfig:
     openrouter_web_search_max_results: int = 3
     vault_dir: Path = field(default_factory=lambda: Path.home() / "Documents" / "Cortex-Vault")
     advisor_scan_interval_minutes: int = 60
+    cloud_calls_enabled: bool = False
     markets_enabled: bool = False
     mcp_enabled: bool = False
     aegis_enabled: bool = False
@@ -117,6 +139,7 @@ class AppConfig:
             discord_webhook_url=os.environ.get("DISCORD_WEBHOOK_URL", "").strip(),
             openrouter_api_key=os.environ.get("OPENROUTER_API_KEY", "").strip(),
             openrouter_default_model=os.environ.get("OPENROUTER_DEFAULT_MODEL", "auto").strip() or "auto",
+            openrouter_allowed_models=_parse_allowed_models(os.environ.get("OPENROUTER_ALLOWED_MODELS", "")),
             openrouter_monthly_budget_usd=float(os.environ.get("OPENROUTER_MONTHLY_BUDGET_USD", "10.0") or "10.0"),
             openrouter_max_daily_requests=max(1, int(os.environ.get("OPENROUTER_MAX_DAILY_REQUESTS", "150") or "150")),
             openrouter_max_output_tokens=min(2048, max(128, int(os.environ.get("OPENROUTER_MAX_OUTPUT_TOKENS", "1400") or "1400"))),
@@ -124,6 +147,7 @@ class AppConfig:
             openrouter_web_search_max_results=min(5, max(1, int(os.environ.get("OPENROUTER_WEB_SEARCH_MAX_RESULTS", "3") or "3"))),
             vault_dir=_expand_path(os.environ.get("CORTEX_VAULT_DIR", "~/Documents/Cortex-Vault")),
             advisor_scan_interval_minutes=max(5, int(os.environ.get("ADVISOR_SCAN_INTERVAL_MINUTES", "60") or "60")),
+            cloud_calls_enabled=os.environ.get("CLOUD_CALLS_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on"),
             markets_enabled=os.environ.get("MARKETS_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on"),
             mcp_enabled=os.environ.get("MCP_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on"),
             aegis_enabled=os.environ.get("AEGIS_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on"),
