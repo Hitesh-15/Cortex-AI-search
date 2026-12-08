@@ -7,8 +7,28 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
+import threading
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+
+import requests
+
+from cortex_server import start_server
+from private_assistant.config import AppConfig
+from private_assistant.cost_controls import (
+    DEFAULT_OPENROUTER_MODEL_ALLOWLIST,
+    WORST_CASE_COMPLETION_PER_M,
+    WORST_CASE_PROMPT_PER_M,
+    check_openrouter_hard_limits,
+    estimate_openrouter_call_cost_usd,
+    get_local_openrouter_spend_summary,
+    invalidate_openrouter_usage_cache,
+    reserve_openrouter_spend,
+    validate_openrouter_model_allowlist,
+)
+from private_assistant.db import get_connection, init_db
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -246,6 +266,137 @@ console.log(JSON.stringify({
         or_match = re.search(r"async openRouterComplete\(.*?https://openrouter\.ai", gw_src, re.DOTALL)
         self.assertIsNotNone(or_match)
         self.assertIn("CortexBrowserSpendGuard", or_match.group(0))
+
+    def test_step3_unlisted_model_rejected_and_allowlisted_priced_accurately(self) -> None:
+        cfg = AppConfig.from_env(Path(tempfile.gettempdir()) / "nonexistent_spend_guards.env")
+        self.assertEqual(cfg.openrouter_allowed_models, DEFAULT_OPENROUTER_MODEL_ALLOWLIST)
+        self.assertLessEqual(len(cfg.openrouter_allowed_models), 3)
+
+        bad = validate_openrouter_model_allowlist("anthropic/claude-opus-4", cfg.openrouter_allowed_models)
+        self.assertFalse(bad["allowed"])
+        self.assertEqual(bad["code"], "OPENROUTER_MODEL_NOT_ALLOWED")
+
+        good = validate_openrouter_model_allowlist("google/gemini-2.5-flash", cfg.openrouter_allowed_models)
+        self.assertTrue(good["allowed"])
+
+        # Cheap model uses its real pricing instead of fixed $1.50/$6.00
+        flash_cost = estimate_openrouter_call_cost_usd(1_000_000, 1_000_000, model="google/gemini-2.5-flash")
+        self.assertAlmostEqual(flash_cost, 2.80, places=4)
+
+        # Unpriced / auto model uses worst-case pricing ($15/$75 per M) instead of fixed $1.50/$6.00
+        worst_cost = estimate_openrouter_call_cost_usd(1_000_000, 1_000_000, model="openrouter/auto")
+        self.assertAlmostEqual(worst_cost, WORST_CASE_PROMPT_PER_M + WORST_CASE_COMPLETION_PER_M, places=4)
+
+        # /api/public/chat HTTP endpoint rejects unlisted models before making any upstream call
+        with tempfile.TemporaryDirectory() as tmp:
+            srv_cfg = AppConfig(
+                host="127.0.0.1",
+                port=0,
+                db_path=Path(tmp) / "allowlist.db",
+                install_settings_path=Path(tmp) / "install.json",
+                openrouter_api_key="sk-or-dummy-testkey-placeholder99",
+            )
+            srv, ctx, _ = start_server(host="127.0.0.1", port=0, config=srv_cfg)
+            base_url = f"http://127.0.0.1:{srv.server_address[1]}"
+            try:
+                resp = requests.post(
+                    f"{base_url}/api/public/chat",
+                    json={"prompt": "Summarize CPI release", "data_scope": "public", "model": "anthropic/claude-opus-4"},
+                    timeout=5,
+                )
+                self.assertEqual(resp.status_code, 400)
+                self.assertEqual(resp.json()["code"], "OPENROUTER_MODEL_NOT_ALLOWED")
+            finally:
+                srv.shutdown()
+                srv.server_close()
+                ctx.close()
+
+    def test_step3_failed_openrouter_usage_check_blocks_fail_closed(self) -> None:
+        invalidate_openrouter_usage_cache()
+        with tempfile.TemporaryDirectory() as tmp:
+            conn = get_connection(Path(tmp) / "usage_fail.db")
+            try:
+                init_db(conn)
+
+                class _FailResp:
+                    status_code = 502
+
+                    def json(self):
+                        return {}
+
+                res_http_err = check_openrouter_hard_limits(
+                    conn,
+                    "dummy_key",
+                    budget_usd=10.0,
+                    http_get=lambda *a, **k: _FailResp(),
+                )
+                self.assertFalse(res_http_err["allowed"])
+                self.assertEqual(res_http_err["status"], 503)
+
+                def _raise(*_args, **_kwargs):
+                    raise requests.Timeout("timed out")
+
+                res_exc = check_openrouter_hard_limits(
+                    conn,
+                    "dummy_key",
+                    budget_usd=10.0,
+                    http_get=_raise,
+                )
+                self.assertFalse(res_exc["allowed"])
+                self.assertEqual(res_exc["status"], 503)
+                self.assertEqual(res_exc["code"], "OPENROUTER_UNREACHABLE")
+            finally:
+                conn.close()
+
+    def test_step3_concurrent_spend_reservations_cannot_overshoot_cap(self) -> None:
+        invalidate_openrouter_usage_cache()
+        with tempfile.TemporaryDirectory() as tmp:
+            conn = get_connection(Path(tmp) / "concurrent.db")
+            try:
+                init_db(conn)
+
+                class _OkUsage:
+                    status_code = 200
+
+                    def json(self):
+                        return {"data": {"usage_monthly": 0.0, "limit": 10.0}}
+
+                # Budget $1.00, each reservation $0.40 -> at most 2 of 8 concurrent threads may succeed
+                results: list[dict] = []
+                res_lock = threading.Lock()
+                barrier = threading.Barrier(8)
+
+                def _worker(idx: int) -> None:
+                    barrier.wait(timeout=5)
+                    r = reserve_openrouter_spend(
+                        conn,
+                        f"u{idx}",
+                        "dummy_key",
+                        "openrouter/auto",
+                        0.40,
+                        budget_usd=1.00,
+                        max_per_min=50,
+                        max_per_day=50,
+                        http_get=lambda *a, **k: _OkUsage(),
+                    )
+                    with res_lock:
+                        results.append(r)
+
+                threads = [threading.Thread(target=_worker, args=(i,)) for i in range(8)]
+                for t in threads:
+                    t.start()
+                for t in threads:
+                    t.join(timeout=10)
+
+                allowed_count = sum(1 for r in results if r.get("allowed"))
+                blocked_count = sum(1 for r in results if not r.get("allowed"))
+                self.assertEqual(allowed_count, 2)
+                self.assertEqual(blocked_count, 6)
+                summary = get_local_openrouter_spend_summary(conn)
+                self.assertLessEqual(summary["local_mtd_usd"], 1.00)
+                self.assertAlmostEqual(summary["local_mtd_usd"], 0.80, places=4)
+            finally:
+                conn.close()
 
 
 if __name__ == "__main__":

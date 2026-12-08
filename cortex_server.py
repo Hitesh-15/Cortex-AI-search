@@ -50,11 +50,15 @@ from private_assistant.cost_controls import (
     estimate_openrouter_call_cost_usd,
     extract_openrouter_citations,
     fetch_openrouter_usage,
+    get_openrouter_model_rates,
     invalidate_openrouter_model_cache,
     is_auto_openrouter_model,
     record_openrouter_spend,
+    reserve_openrouter_spend,
     resolve_best_openrouter_model,
     route_model,
+    settle_openrouter_spend,
+    validate_openrouter_model_allowlist,
 )
 from private_assistant.db import (
     _DB_LOCK,
@@ -1000,59 +1004,66 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                 )
                 return
             settings = get_user_settings(self.ctx.conn, uid)
-            effective_budget = min(
-                float(settings.get("openrouter_budget_usd") or self.ctx.config.openrouter_monthly_budget_usd),
-                float(self.ctx.config.openrouter_monthly_budget_usd),
-            )
-            guard = check_openrouter_hard_limits(
-                self.ctx.conn,
-                api_key,
-                budget_usd=effective_budget,
-                max_per_day=self.ctx.config.openrouter_max_daily_requests,
-            )
-            if not guard.get("allowed"):
-                log_action(
-                    self.ctx.conn,
-                    uid,
-                    uid,
-                    "openrouter_blocked",
-                    "blocked",
-                    str(guard.get("error") or "OpenRouter spend cap reached."),
-                    details={"code": guard.get("code"), "local_mtd_usd": guard.get("local_mtd_usd"), "calls_today": guard.get("calls_today")},
-                )
-                self._send_json(
-                    int(guard.get("status") or 429),
-                    format_error(
-                        str(guard.get("code") or "OPENROUTER_BUDGET_EXCEEDED"),
-                        str(guard.get("error") or "OpenRouter spend cap exceeded."),
-                        str(guard.get("next_step") or "Use Local Ollama or adjust budget in .env."),
-                    ),
-                )
-                return
-
             explicit_model = str(body.get("model") or "").strip() or None
-            routed = route_model(
-                "public",
-                requested_tier="premium" if explicit_model else "default",
-                explicit_premium_model=explicit_model,
-                user_settings=settings,
-                local_default=self.ctx.ollama.default_model,
-            )
             user_model = str(settings.get("openrouter_model") or "").strip()
             env_model = str(self.ctx.config.openrouter_default_model or "").strip()
+            allowed_models = tuple(getattr(self.ctx.config, "openrouter_allowed_models", ()) or ())
             resolved_meta: dict[str, Any] = {}
             if explicit_model:
-                chosen_model = explicit_model
-                auto_selected = False
+                chk = validate_openrouter_model_allowlist(explicit_model, allowed_models)
+                if not chk.get("allowed"):
+                    log_action(
+                        self.ctx.conn,
+                        uid,
+                        uid,
+                        "openrouter_model_blocked",
+                        "blocked",
+                        str(chk.get("error") or "Model not in allowlist."),
+                        details={"code": chk.get("code"), "model": explicit_model},
+                    )
+                    self._send_json(400, format_error(str(chk["code"]), str(chk["error"]), str(chk["next_step"])))
+                    return
+                chosen_model = str(chk["model"])
+                auto_selected = is_auto_openrouter_model(chosen_model)
             elif not is_auto_openrouter_model(user_model):
-                chosen_model = user_model
+                chk = validate_openrouter_model_allowlist(user_model, allowed_models)
+                if not chk.get("allowed"):
+                    log_action(
+                        self.ctx.conn,
+                        uid,
+                        uid,
+                        "openrouter_model_blocked",
+                        "blocked",
+                        str(chk.get("error") or "Model not in allowlist."),
+                        details={"code": chk.get("code"), "model": user_model},
+                    )
+                    self._send_json(400, format_error(str(chk["code"]), str(chk["error"]), str(chk["next_step"])))
+                    return
+                chosen_model = str(chk["model"])
                 auto_selected = False
             elif not is_auto_openrouter_model(env_model):
-                chosen_model = env_model
+                chk = validate_openrouter_model_allowlist(env_model, allowed_models)
+                if not chk.get("allowed"):
+                    log_action(
+                        self.ctx.conn,
+                        uid,
+                        uid,
+                        "openrouter_model_blocked",
+                        "blocked",
+                        str(chk.get("error") or "Model not in allowlist."),
+                        details={"code": chk.get("code"), "model": env_model},
+                    )
+                    self._send_json(400, format_error(str(chk["code"]), str(chk["error"]), str(chk["next_step"])))
+                    return
+                chosen_model = str(chk["model"])
                 auto_selected = False
             else:
-                resolved_meta = resolve_best_openrouter_model("auto")
+                resolved_meta = resolve_best_openrouter_model("auto", allowed_models=allowed_models)
                 chosen_model = str(resolved_meta.get("model") or "openrouter/auto").strip()
+                chk = validate_openrouter_model_allowlist(chosen_model, allowed_models)
+                if not chk.get("allowed"):
+                    chosen_model = "openrouter/auto"
+                    resolved_meta = {}
                 auto_selected = True
             system_prompt = str(body.get("system_prompt") or "")
             max_prompt_chars = DEFAULT_MAX_OPENROUTER_INPUT_CHARS
@@ -1073,6 +1084,54 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             )
             web_max_results = min(5, max(1, int(getattr(self.ctx.config, "openrouter_web_search_max_results", 3) or 3)))
             used_web_plugin = web_search_enabled
+
+            est_prompt_tokens = max(1, (len(system_prompt) + len(prompt)) // 4)
+            prompt_rate, completion_rate = get_openrouter_model_rates(chosen_model, resolved_meta)
+            reserved_usd = estimate_openrouter_call_cost_usd(
+                est_prompt_tokens,
+                max_out_tokens,
+                prompt_per_m=prompt_rate,
+                completion_per_m=completion_rate,
+                web_search_results=(web_max_results if used_web_plugin else 0),
+                model=chosen_model,
+                catalog_meta=resolved_meta,
+            )
+            effective_budget = min(
+                float(settings.get("openrouter_budget_usd") or self.ctx.config.openrouter_monthly_budget_usd),
+                float(self.ctx.config.openrouter_monthly_budget_usd),
+            )
+            guard = reserve_openrouter_spend(
+                self.ctx.conn,
+                uid,
+                api_key,
+                chosen_model,
+                reserved_usd,
+                budget_usd=effective_budget,
+                max_per_day=self.ctx.config.openrouter_max_daily_requests,
+                prompt_tokens=est_prompt_tokens,
+                completion_tokens=max_out_tokens,
+            )
+            if not guard.get("allowed"):
+                log_action(
+                    self.ctx.conn,
+                    uid,
+                    uid,
+                    "openrouter_blocked",
+                    "blocked",
+                    str(guard.get("error") or "OpenRouter spend cap reached."),
+                    details={"code": guard.get("code"), "local_mtd_usd": guard.get("local_mtd_usd"), "calls_today": guard.get("calls_today")},
+                )
+                self._send_json(
+                    int(guard.get("status") or 429),
+                    format_error(
+                        str(guard.get("code") or "OPENROUTER_BUDGET_EXCEEDED"),
+                        str(guard.get("error") or "OpenRouter spend cap exceeded."),
+                        str(guard.get("next_step") or "Use Local Ollama or adjust budget in .env."),
+                    ),
+                )
+                return
+            reservation_id = int(guard.get("reservation_id") or 0)
+            settled = False
             try:
                 or_url = OutboundGuard.validate_url(
                     "https://openrouter.ai/api/v1/chat/completions",
@@ -1119,6 +1178,8 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                         timeout=30,
                     )
                 if resp.status_code != 200:
+                    settle_openrouter_spend(self.ctx.conn, reservation_id, 0, 0, 0.0, model=chosen_model)
+                    settled = True
                     self._send_json(
                         502,
                         format_error(
@@ -1135,6 +1196,8 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                     msg = choices[0].get("message") or {}
                     text = str(msg.get("content") or "").strip()
                 if not text:
+                    settle_openrouter_spend(self.ctx.conn, reservation_id, 0, 0, 0.0, model=chosen_model)
+                    settled = True
                     self._send_json(
                         502,
                         format_error("OPENROUTER_EMPTY", "OpenRouter returned an empty completion.", "Retry your search query."),
@@ -1143,16 +1206,20 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                 model_used = str(payload.get("model") or chosen_model).strip() or chosen_model
                 citations = extract_openrouter_citations(payload)
                 usage_obj = payload.get("usage") if isinstance(payload.get("usage"), dict) else {}
-                prompt_tokens = int(usage_obj.get("prompt_tokens") or max(1, (len(system_prompt) + len(prompt)) // 4))
+                prompt_tokens = int(usage_obj.get("prompt_tokens") or est_prompt_tokens)
                 completion_tokens = int(usage_obj.get("completion_tokens") or max(1, len(text) // 4))
+                used_prompt_rate, used_completion_rate = get_openrouter_model_rates(model_used, resolved_meta)
                 est_usd = estimate_openrouter_call_cost_usd(
                     prompt_tokens,
                     completion_tokens,
-                    prompt_per_m=float(resolved_meta.get("prompt_per_m") or 1.50),
-                    completion_per_m=float(resolved_meta.get("completion_per_m") or 6.00),
+                    prompt_per_m=used_prompt_rate,
+                    completion_per_m=used_completion_rate,
                     web_search_results=(web_max_results if used_web_plugin else 0),
+                    model=model_used,
+                    catalog_meta=resolved_meta,
                 )
-                record_openrouter_spend(self.ctx.conn, uid, model_used, prompt_tokens, completion_tokens, est_usd)
+                settle_openrouter_spend(self.ctx.conn, reservation_id, prompt_tokens, completion_tokens, est_usd, model=model_used)
+                settled = True
                 self._send_json(
                     200,
                     {
@@ -1171,6 +1238,9 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                     502,
                     format_error("OPENROUTER_FAILED", f"OpenRouter request failed: {exc}", "Check network connectivity and OpenRouter API key."),
                 )
+            finally:
+                if not settled:
+                    settle_openrouter_spend(self.ctx.conn, reservation_id, 0, 0, 0.0, model=chosen_model)
             return
 
         if path == "/api/items":

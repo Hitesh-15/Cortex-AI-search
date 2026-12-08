@@ -35,6 +35,26 @@ def load_dotenv(env_path: Path | str | None = None, override: bool = False) -> d
     return loaded
 
 
+OPENROUTER_DEFAULT_ALLOWLIST: tuple[str, ...] = (
+    "openrouter/auto",
+    "google/gemini-2.5-flash",
+    "openai/gpt-4o-mini",
+)
+
+
+def _parse_allowed_models(raw: str | None) -> tuple[str, ...]:
+    if not raw or not raw.strip():
+        return OPENROUTER_DEFAULT_ALLOWLIST
+    seen: list[str] = []
+    for part in raw.split(","):
+        cleaned = part.strip()
+        if cleaned.lower() == "auto":
+            cleaned = "openrouter/auto"
+        if cleaned and cleaned not in seen:
+            seen.append(cleaned)
+    return tuple(seen) if seen else OPENROUTER_DEFAULT_ALLOWLIST
+
+
 def _expand_path(raw: str, base_dir: Path | None = None) -> Path:
     expanded = os.path.expanduser(raw)
     p = Path(expanded)
@@ -65,6 +85,7 @@ class AppConfig:
     discord_webhook_url: str = ""
     openrouter_api_key: str = ""
     openrouter_default_model: str = "auto"
+    openrouter_allowed_models: tuple[str, ...] = OPENROUTER_DEFAULT_ALLOWLIST
     openrouter_monthly_budget_usd: float = 10.0
     openrouter_max_daily_requests: int = 150
     openrouter_max_output_tokens: int = 1400
@@ -117,6 +138,7 @@ class AppConfig:
             discord_webhook_url=os.environ.get("DISCORD_WEBHOOK_URL", "").strip(),
             openrouter_api_key=os.environ.get("OPENROUTER_API_KEY", "").strip(),
             openrouter_default_model=os.environ.get("OPENROUTER_DEFAULT_MODEL", "auto").strip() or "auto",
+            openrouter_allowed_models=_parse_allowed_models(os.environ.get("OPENROUTER_ALLOWED_MODELS", "")),
             openrouter_monthly_budget_usd=float(os.environ.get("OPENROUTER_MONTHLY_BUDGET_USD", "10.0") or "10.0"),
             openrouter_max_daily_requests=max(1, int(os.environ.get("OPENROUTER_MAX_DAILY_REQUESTS", "150") or "150")),
             openrouter_max_output_tokens=min(2048, max(128, int(os.environ.get("OPENROUTER_MAX_OUTPUT_TOKENS", "1400") or "1400"))),
