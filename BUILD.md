@@ -152,7 +152,7 @@ Query on Public/Local Page
 
 ---
 
-## 3. Part B — Public Demo Proxy (`ai.ambulkar.com`) & Case Study (`lab.ambulkar.com`) (`feat/public-demo-proxy`, `v7.4.2`) *(Plan Only — No Code Yet)*
+## 3. Part B — Public Demo Proxy (`ai.ambulkar.com`) & Case Study (`lab.ambulkar.com`) (`feat/part-b-demo-proxy`, `v7.4.2`) *(Coded — Not Deployed)*
 
 ### Purpose of Each Public Site
 - **`ai.ambulkar.com` (Product):** Live public search & AI workstation where visitors ask real public questions and see real AI answers with exact **model, prompt/completion/total tokens, cost (`openrouter` or `estimated`), and latency (`ms`)**, plus a real-time **Aggregate Demo Status Panel**.
@@ -164,7 +164,7 @@ GitHub Pages (`ai.ambulkar.com`) is a static file host with no server-side runti
 
 ### Demo Proxy Architecture (`Cloudflare Workers Free Plan`)
 - **Single Proxy Serving `ai.ambulkar.com`:**
-  - Target runtime: **Cloudflare Workers Free Plan** (`workers/` ES module Worker + `wrangler.toml.example` + setup guide `docs/DEMO_PROXY.md` — **do NOT create accounts or deploy automatically**).
+  - Target runtime: **Cloudflare Workers Free Plan** (`workers/demo_proxy.js` + `workers/wrangler.toml` + setup guide `docs/deployment/PART-B-DEPLOY.md` — **do NOT create accounts or deploy automatically**). Counters use **Workers KV** (included on the free plan). Durable Objects are not used because they require the paid plan. KV is eventually consistent; at `100` requests/day that is an acceptable bound.
   - Secret handling: Reads `OPENROUTER_API_KEY` solely from a **Cloudflare Worker secret** (`wrangler secret put OPENROUTER_API_KEY`). Hitesh will bind his OpenRouter key (which already carries an OpenRouter-side usage limit), while the proxy independently enforces its own **`$5.00/month` hard cap** so visitors cannot exhaust the full key limit. The key is NEVER embedded in JS, NEVER logged, and NEVER returned in any response or error payload.
   - Default fail-closed flag: **`DEMO_PROXY_ENABLED = false`** (Worker var / KV flag). When disabled or when any cap is hit, the proxy returns a structured JSON error (`503 DEMO_DISABLED` / `429`) and **does NOT call OpenRouter**; the page shows one clear message and falls back cleanly to the source summary.
 - **Origin & Method Security:**
@@ -196,7 +196,7 @@ GitHub Pages (`ai.ambulkar.com`) is a static file host with no server-side runti
 - Uses the existing `showcase/site/` static bundle (`demo-data.json` synthetic fixtures), `showcase/demo_mode.py` fail-closed startup guard, and `docs/deployment/LAB-DEPLOYMENT-PLAN.md` (separate Firebase project on Spark free plan).
 - Every demo panel stays strictly labeled **"sample data"**, preserves the fail-closed guard (refuses live `.env` / `cortex_private.db`), includes no live AI chat/OpenRouter panel of its own, and links to `https://ai.ambulkar.com` for live visitor questions.
 
-### Exact JSON Contracts & Files Planned for Part B *(Not Coded Yet)*
+### Exact JSON Contracts & Files for Part B *(Coded — Not Deployed)*
 - **`POST /api/demo/chat` (`200 OK`):**
   ```json
   {
@@ -227,12 +227,13 @@ GitHub Pages (`ai.ambulkar.com`) is a static file host with no server-side runti
     "models_used": { "google/gemini-2.5-flash": 14 }
   }
   ```
-- **Planned Part B Files (Phase 2 PR 2 only):**
-  - `workers/demo_proxy.js` (Cloudflare Worker implementation + CORS, caps, cost calculator, aggregate status endpoint)
-  - `workers/wrangler.toml.example` (non-secret template config with `DEMO_PROXY_ENABLED = "false"`)
-  - `docs/DEMO_PROXY.md` (why GitHub Pages cannot hold secrets + Cloudflare Worker secret setup steps using Hitesh's OpenRouter key — no account creation or deployment performed)
-  - `src/core/demo_proxy_client.js`, `src/core/local_ai_gateway.js`, `app.js`, `index.html` (`v7.4.2` UI + Demo Status Panel + release notes)
-  - `showcase/site/index.html` & `tests/test_showcase.py` (confirm `lab.ambulkar.com` `"sample data"` labeling + live link to `ai.ambulkar.com`, no live AI panel)
+- **Part B Files (implemented, not deployed):**
+  - `workers/demo_proxy.js` and `workers/demo_proxy_core.js` (Worker + CORS, caps, cost calculator, aggregate status endpoint)
+  - `workers/wrangler.toml` (non-secret config with `DEMO_PROXY_ENABLED = "false"` and a KV id placeholder)
+  - `docs/DEMO_PROXY.md` and `docs/deployment/PART-B-DEPLOY.md` (why GitHub Pages cannot hold secrets, and the numbered setup steps — no account creation or deployment performed)
+  - `src/core/demo_proxy_client.js` (`DEMO_PROXY_BASE_URL` is the single proxy URL setting; empty until the owner pastes a workers.dev URL)
+  - `src/core/local_ai_gateway.js`, `app.js`, `index.html` (`v7.4.2` UI + Demo Status Panel + release notes). A saved owner key stays on `browser_direct`.
+  - `showcase/site/index.html` & `tests/test_showcase.py` (`lab.ambulkar.com` stays `"sample data"` with a link to `ai.ambulkar.com` and no live AI panel)
   - `tests/test_demo_proxy.py` (`$0.00` mocked Worker/JS/Python test suite)
   - `RELEASE_NOTES.md`, `PROGRESS.md`
 
@@ -327,7 +328,7 @@ Every check runs offline using mocks (`$0.00` real API spend) and must pass befo
 ### What Stays Undeployed
 - **`https://ai.ambulkar.com`** (GitHub Pages): NOT deployed or reconfigured; waits for you to review and merge PRs.
 - **`https://lab.ambulkar.com` & `https://ambulkar.com`**: Untouched; `ambulkar.com` remains on its placeholder.
-- **Public Demo Proxy (Cloudflare Worker, Part B):** Not yet coded (plan only); will ship with `DEMO_PROXY_ENABLED=false`, undeployed, without creating any accounts.
+- **Public Demo Proxy (Cloudflare Worker, Part B):** Coded in `workers/` with `DEMO_PROXY_ENABLED = "false"` and an empty `DEMO_PROXY_BASE_URL`. Not deployed. No account was created.
 - **All 3 PRs (`Part A`, `Part B`, `Part C`):** Opened unmerged for your review.
 
 ### Approved Decisions & Extra Guardrails (2026-12-10)

@@ -1,0 +1,15 @@
+# Public demo proxy. No secrets belong in this file.
+# Create the KV namespace first, paste its id below, then:
+#   wrangler secret put OPENROUTER_API_KEY
+# Leave DEMO_PROXY_ENABLED = "false" until you are ready to serve visitors.
+name = "cortex-demo-proxy"
+main = "demo_proxy.js"
+compatibility_date = "2026-12-10"
+workers_dev = true
+
+[vars]
+DEMO_PROXY_ENABLED = "false"
+
+[[kv_namespaces]]
+binding = "DEMO_KV"
+id = "REPLACE_WITH_KV_NAMESPACE_ID"

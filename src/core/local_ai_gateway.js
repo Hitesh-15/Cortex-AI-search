@@ -674,6 +674,20 @@ class CortexLocalAIGatewayEngine {
             };
         }
         if (!hasBrowserCloudKey) {
+            // Visitors on the static site use the public demo proxy when its URL is set.
+            // Owner keys never reach this branch. CLOUD_CALLS_ENABLED=false already
+            // returned cloud_disabled above once server config is loaded. The spend
+            // guard defaults to off before that config loads, so that default must
+            // not block the demo proxy on GitHub Pages.
+            const proxyBase = (typeof window !== 'undefined' && window.CortexDemoProxy && typeof window.CortexDemoProxy.baseUrl === 'function')
+                ? String(window.CortexDemoProxy.baseUrl() || '').trim()
+                : '';
+            if (proxyBase) {
+                return {
+                    route: 'demo_proxy',
+                    skipServerCap: false
+                };
+            }
             return {
                 route: 'public_extractive',
                 skipServerCap: false
@@ -683,6 +697,66 @@ class CortexLocalAIGatewayEngine {
             route: 'local_or_extractive',
             skipServerCap: false
         };
+    }
+
+    async answerViaDemoProxy(query, sources, options = {}) {
+        const proxy = (typeof window !== 'undefined') ? window.CortexDemoProxy : null;
+        const off = (message) => ({
+            active: false,
+            allowCloud: false,
+            useExtractive: true,
+            isOpenRouterNotice: false,
+            routeMode: 'demo_proxy_off',
+            noticeTitle: message,
+            statusLine: message,
+            modelUsed: 'Source Summary (Extractive)',
+            costUSD: 0,
+            costSource: 'free',
+            error: message
+        });
+        if (!proxy || typeof proxy.chat !== 'function') {
+            return off('Live demo is off');
+        }
+        if (this.classifyDataScope((options && options.dataScope) || 'public') !== 'public') {
+            return off('Live demo is off');
+        }
+        const model = typeof proxy.resolveVisitorModel === 'function'
+            ? proxy.resolveVisitorModel(options && options.explicitModel)
+            : 'google/gemini-2.5-flash';
+        let result = null;
+        try {
+            result = await proxy.chat(String(query || ''), model);
+        } catch (e) {
+            result = null;
+        }
+        if (typeof proxy.refreshStatusPanel === 'function') {
+            try { proxy.refreshStatusPanel(); } catch (e) {}
+        }
+        if (result && result.ok && String(result.answer || '').trim()) {
+            const text = String(result.answer).trim();
+            const formatted = typeof formatAIResponseHTML === 'function' ? formatAIResponseHTML(text, sources) : text;
+            const statusLine = 'Answered by the public demo';
+            const safeStatus = typeof escapeHTML === 'function' ? escapeHTML(statusLine) : statusLine;
+            return {
+                active: true,
+                allowCloud: false,
+                html: `<div class="cortex-status-line" data-status-mode="demo_proxy" style="background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.30); padding: 8px 12px; border-radius: 8px; margin-bottom: 12px; color: #38bdf8; font-size: 0.82rem; font-weight: 600;"><i class="fa-solid fa-tower-broadcast"></i> ${safeStatus}</div>${formatted}`,
+                routeMode: 'demo_proxy',
+                statusLine,
+                modelUsed: result.model || model,
+                costUSD: Number(result.cost_usd || 0),
+                costSource: result.cost_source || 'estimated',
+                promptTokens: Number(result.prompt_tokens || 0),
+                completionTokens: Number(result.completion_tokens || 0),
+                totalTokens: Number(result.total_tokens || 0),
+                latencyMs: Number(result.latency_ms || 0)
+            };
+        }
+        const code = result && result.code;
+        const message = (proxy.visitorMessage && code)
+            ? proxy.visitorMessage(code)
+            : 'Live demo is off';
+        return off(message);
     }
 
     /**
@@ -779,6 +853,10 @@ class CortexLocalAIGatewayEngine {
             cloudCallsEnabled: (pa && pa.backendAvailable) ? paCloudEnabled : (serverConfigLoaded ? paCloudEnabled : null),
             serverConfigLoaded
         });
+
+        if (routeDecision.route === 'demo_proxy') {
+            return await this.answerViaDemoProxy(query, sources, options);
+        }
 
         if (routeDecision.route === 'public_extractive' && !this.isEnabled()) {
             const msg = "Live AI answers aren't on for this public demo yet. Showing a summary of the sources.";

@@ -283,6 +283,9 @@
                             Synthesize deep answers, verified citations, and autonomous deliverable reports across live
                             web & market intelligence.
                         </p>
+                        <div id="demoStatusPanel" data-demo-status="off" style="margin: 14px auto 0; max-width: 720px; padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(148, 163, 184, 0.28); background: rgba(15, 23, 42, 0.35); color: #cbd5e1; font-size: 0.78rem; line-height: 1.45; text-align: center;">
+                            <span id="demoStatusText">Live demo is off</span>
+                        </div>
 
                         <!-- CLEAN BLOCK SECTION: TRENDING RESEARCH PROMPT CARDS -->
                         <div class="trending-research-section">
@@ -1290,13 +1293,21 @@
                     style="background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.38); border-radius: 8px; padding: 12px 16px; margin-bottom: 14px;">
                     <div
                         style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-                        <strong style="color: #34d399; font-size: 0.95rem;">🛡️ Version 7.4.1 (Public Site Honesty,
-                            X Source Labels, Sidebar Cleanup &amp; Owner Browser Key)</strong>
+                        <strong style="color: #34d399; font-size: 0.95rem;">🛡️ Version 7.4.2 (Public Demo Proxy)</strong>
                         <span
                             style="font-size: 0.72rem; color: #34d399; background: rgba(52, 211, 153, 0.15); padding: 2px 8px; border-radius: 12px; font-weight: 600;">LATEST</span>
                     </div>
+                    <p style="margin: 0; font-size: 0.82rem; color: #cbd5e1;">Visitors without a saved key can be answered by the public demo (<code>Answered by the public demo</code>) through <code>POST /api/demo/chat</code>. Visitors may use only fixed, named cheap models (<code>google/gemini-2.5-flash</code>, <code>openai/gpt-4o-mini</code>); <code>openrouter/auto</code> is not a permitted visitor model. The proxy stays off until <code>DEMO_PROXY_ENABLED=true</code> (<code>Live demo is off</code>, or <code>Demo limit reached, try tomorrow</code> when a cap is hit) and never invents an AI answer. A saved <code>ambu_key_openrouter</code> key still uses <code>Using your OpenRouter key</code> on the existing <code>browser_direct</code> route. The Worker is not deployed.</p>
+                </div>
+                <div
+                    style="background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 8px; padding: 12px 16px; margin-bottom: 14px;">
+                    <div
+                        style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                        <strong style="color: #38bdf8; font-size: 0.95rem;">🛡️ Version 7.4.1 (Public Site Honesty,
+                            X Source Labels, Sidebar Cleanup &amp; Owner Browser Key)</strong>
+                    </div>
                     <p style="margin: 0; font-size: 0.82rem; color: #cbd5e1;">Fixed static public site status
-                        honesty so visitors without a backend or key see one clear line (<code>"Live AI answers aren't on for this public demo yet. Showing a summary of the sources."</code>) and a single <code>Source Summary (Extractive)</code> label instead of false <code>OpenRouter Server Key Ready</code> banners; distinguished backend <code>Key found, cloud calls switched off</code> vs active server keys; shows <code>Running on local Ollama</code> only after Ollama responds; linked Hacker News points/comments strictly to Hacker News instead of primary domains like <code>blog.google</code>; normalized <code>twitter.com</code>/<code>mobile.twitter.com</code>/<code>x.com</code>/<code>t.co</code> source labels to <code>X</code> and rewrote <code>twitter.com</code> URLs to <code>x.com</code>; grounded suggested follow-ups in retrieved source topics; enabled owner-saved browser keys (<code>ambu_key_openrouter</code>) on the public static site under browser spend caps with token/cost/latency display + Settings <strong>Remove key</strong>; and streamlined the sidebar footer (<strong>Research Bot</strong> + in-modal <strong>Generate today's digest</strong> &amp; <strong>Private Vault &amp; Advisor</strong> on private backend hosts, single on-demand <strong>Daily Digest</strong> on the public static site). The Part B public demo proxy plan (still uncoded, <code>DEMO_PROXY_ENABLED=false</code>) states: Visitors may use only fixed, named cheap models (<code>google/gemini-2.5-flash</code>, <code>openai/gpt-4o-mini</code>); <code>openrouter/auto</code> is not a permitted visitor model. Owner <code>browser_direct</code> routing is unchanged.</p>
+                        honesty so visitors without a backend or key see one clear line (<code>"Live AI answers aren't on for this public demo yet. Showing a summary of the sources."</code>) and a single <code>Source Summary (Extractive)</code> label instead of false <code>OpenRouter Server Key Ready</code> banners; distinguished backend <code>Key found, cloud calls switched off</code> vs active server keys; shows <code>Running on local Ollama</code> only after Ollama responds; linked Hacker News points/comments strictly to Hacker News instead of primary domains like <code>blog.google</code>; normalized <code>twitter.com</code>/<code>mobile.twitter.com</code>/<code>x.com</code>/<code>t.co</code> source labels to <code>X</code> and rewrote <code>twitter.com</code> URLs to <code>x.com</code>; grounded suggested follow-ups in retrieved source topics; enabled owner-saved browser keys (<code>ambu_key_openrouter</code>) on the public static site under browser spend caps with token/cost/latency display + Settings <strong>Remove key</strong>; and streamlined the sidebar footer (<strong>Research Bot</strong> + in-modal <strong>Generate today's digest</strong> &amp; <strong>Private Vault &amp; Advisor</strong> on private backend hosts, single on-demand <strong>Daily Digest</strong> on the public static site). The Part B public demo proxy plan (<code>DEMO_PROXY_ENABLED=false</code> by default) states: Visitors may use only fixed, named cheap models (<code>google/gemini-2.5-flash</code>, <code>openai/gpt-4o-mini</code>); <code>openrouter/auto</code> is not a permitted visitor model. Owner <code>browser_direct</code> routing is unchanged.</p>
                 </div>
                 <div
                     style="background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 8px; padding: 12px 16px; margin-bottom: 14px;">
@@ -1718,7 +1729,8 @@
     <script src="src/core/agent_harness.js"></script>
     <script src="src/core/device_key.js?v=2026.12.02.03"></script>
     <script src="src/core/browser_spend_guard.js?v=7.4.1"></script>
-    <script src="src/core/local_ai_gateway.js?v=7.4.1"></script>
+    <script src="src/core/demo_proxy_client.js?v=7.4.2"></script>
+    <script src="src/core/local_ai_gateway.js?v=7.4.2"></script>
     <script src="src/retrieval/institutional_radar.js?v=7.3.3"></script>
     <script src="src/core/autonomous_bot.js?v=7.4.1"></script>
     <script src="src/core/pwa_manager.js?v=2026.11.18.04"></script>
@@ -1727,7 +1739,7 @@
     <script src="src/core/private_assistant_client.js?v=7.4.1"></script>
     <script src="src/core/private_stage2_ui.js?v=7.3.9"></script>
     <!-- Application Script -->
-    <script src="app.js?v=7.4.1"></script>
+    <script src="app.js?v=7.4.2"></script>
 </body>
 
 </html>
