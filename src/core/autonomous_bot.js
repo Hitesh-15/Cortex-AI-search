@@ -623,7 +623,14 @@ class CortexAutonomousBotEngine {
             const src = safeSources[i];
             let hostLabel = 'Live Web';
             try {
-                if (src.url) hostLabel = new URL(src.url).hostname.replace(/^www\./, '');
+                if (src.url || src.domain) {
+                    if (typeof window !== 'undefined' && typeof window.formatSourceDomainLabel === 'function') {
+                        hostLabel = window.formatSourceDomainLabel(src.domain || '', src.url || '');
+                    } else if (src.url) {
+                        const rawHost = new URL(src.url).hostname.replace(/^www\./, '').toLowerCase();
+                        hostLabel = (rawHost === 'twitter.com' || rawHost === 'mobile.twitter.com' || rawHost === 'x.com' || rawHost === 't.co') ? 'X' : rawHost;
+                    }
+                }
             } catch (e) {}
             pillars.push({
                 title: this._esc(src.title || `Source ${i + 1}`),

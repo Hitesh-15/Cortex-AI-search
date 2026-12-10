@@ -19,7 +19,7 @@
 2. **Private Server Isolation:** `cortex_server.py` stays bound strictly to `127.0.0.1` and Tailscale CGNAT (`100.64.0.0/10`) — never exposed to the public internet.
 3. **Zero Personal Data to Cloud:** Personal data (Gmail, Private Vault files, notes, holdings, private threads) NEVER leaves local SQLite / local Ollama and is NEVER sent to OpenRouter or the public demo proxy.
 4. **No Legacy Relay / No Firestore Writes:** Keep `CortexLiveSyncEngine.RELAY_DISABLED = true` (`ntfy.sh` stays dead). Never write threads or settings to Firestore; Firebase remains strictly Auth sign-in (`getIdToken()`).
-5. **No Paid Host Provisioning:** Keep host selection unmade/user-owned and add no paid host or billing dependency.
+5. **No Paid Host Provisioning:** Use Cloudflare Workers Free Plan for Part B with no paid host, no billing dependency, and no automatic account creation or deployment.
 6. **Dual Changelog Updates on Every PR:** Every PR updates both `RELEASE_NOTES.md` (repo changelog) and `#releaseNotesModal` in `index.html` (in-app release notes) with its new version entry (`v7.4.1`, `v7.4.2`, `v7.4.3`), plus `PROGRESS.md`.
 7. **Branch + PR + Full Tests Only:** Never merge PRs or deploy sites (`ai.ambulkar.com`, `lab.ambulkar.com`, `ambulkar.com`, or proxy). Follow the `GEMINI.md` 5-role workflow (`Builder -> Reviewer + Safety & Spend Auditor -> Commit`, pre-commit hook `.githooks/pre-commit` active) and paste full test results in each PR description.
 
