@@ -128,55 +128,75 @@ Query on Public/Local Page
 | `costSource` | `string` | `"openrouter" \| "estimated" \| "free"` |
 | `latencyMs` | `number` | End-to-end call latency in milliseconds |
 
+6. **Story 6 — `"X"` Source Labels & URL Normalization (`app.js`, `src/core/local_ai_gateway.js`, `src/core/autonomous_bot.js`):**
+   - `formatSourceDomainLabel` displays `"X"` (never `"twitter.com"`) for any `twitter.com`, `x.com`, `mobile.twitter.com`, or `t.co` source across chips, source drawers, citation popovers, primary-source attribution, thread history, and follow-up suggestions.
+   - `normalizeSourceUrl` rewrites `twitter.com` / `www.twitter.com` / `mobile.twitter.com` links to `x.com` preserving path, query, and hash (keeping `t.co` shortlinks untouched).
+7. **Story 7 — Honest `"Running on local Ollama"` Status (`src/core/local_ai_gateway.js`, `src/core/private_assistant_client.js`, `app.js`, `index.html`):**
+   - Show `"Running on local Ollama"` strictly after Ollama actually responds (`detectModels`, `completeRaw`, `askLocalOllama`, or backend `/health` `ollama.status === 'ok'`). On `ai.ambulkar.com` where Ollama is unreachable, show the Story 1 honest fallback (`"Live AI answers aren't on for this public demo yet. Showing a summary of the sources."`).
+8. **Sidebar Footer Cleanup & Host-Aware Layouts (`index.html`, `app.js`, `src/core/autonomous_bot.js`):**
+   - Merged `Executive Daily Digest` into the `Research Bot` modal (`#btnBotGenerateDigest`: `"Generate today's digest"` calling `generateExecutiveMorningDigest()`). Renamed sidebar button to `Research Bot` (`#btnOpenAutonomousBot`) and removed duplicate digest/bot triggers.
+   - Private/local or Tailscale host (`hasBackend = true`): footer shows `Private Vault & Advisor` + `Research Bot`.
+   - Public static site (`!hasBackend`): hides `Private Vault & Advisor` & `Research Bot` scheduler (and timer never auto-starts), showing a single on-demand `Daily Digest` button (`#btnGenerateMorningDigest`) that runs under owner-key/demo caps.
+   - Updated `test_sidebar_desks.py` and `test_cortex_ui.py` to test both layouts.
+
 ### Files Touched (Part A)
 - `src/core/local_ai_gateway.js`
 - `src/core/browser_spend_guard.js`
 - `src/core/private_assistant_client.js`
+- `src/core/autonomous_bot.js`
 - `app.js`
-- `index.html` (Settings **Remove key** button + `v7.4.1` `#releaseNotesModal` card)
-- `test_prompt_relevance.py` (`Nano Banana 3` + `AAPL` stock ticker assertions)
+- `index.html` (Settings **Remove key**, `?v=7.4.1`, `Research Bot` / `Daily Digest` sidebar + modal, `v7.4.1` `#releaseNotesModal` card)
+- `test_prompt_relevance.py`, `test_sidebar_desks.py`, `test_cortex_ui.py`
 - `tests/test_part_a_honesty.py` (new mocked `$0.00` unit suite)
-- `tests/test_spend_guards.py` (additive owner-key static-mode test; all existing assertions preserved)
 - `RELEASE_NOTES.md`, `PROGRESS.md`
 
 ---
 
-## 3. Part B — Public Demo Proxy for Visitors (`feat/public-demo-proxy`, `v7.4.2`)
+## 3. Part B — Public Demo Proxy (`ai.ambulkar.com`) & Case Study (`lab.ambulkar.com`) (`feat/public-demo-proxy`, `v7.4.2`) *(Plan Only — No Code Yet)*
 
-### Why GitHub Pages Cannot Run It
-GitHub Pages (`ai.ambulkar.com`) is a purely static CDN file host. It has no server-side compute runtime and no private environment-variable store: any secret or `.env` placed in the published repo/site is immediately downloadable by anyone inspecting HTTP responses or static source. Safe visitor-facing demos require an isolated server process holding `DEMO_OPENROUTER_API_KEY` solely in server memory/env on a host chosen later by the user (host choice stays open; zero paid host chosen or provisioned).
+### Purpose of Each Public Site
+- **`ai.ambulkar.com` (Product):** Live public search & AI workstation where visitors ask real public questions and see real AI answers with exact **model, prompt/completion/total tokens, cost (`openrouter` or `estimated`), and latency (`ms`)**, plus a real-time **Aggregate Demo Status Panel**.
+- **`lab.ambulkar.com` (Case Study for Hiring Managers):** Architectural showcase explaining how Cortex is engineered (architecture, privacy boundary, global kill switch, spend caps, ADRs) and demonstrating private features (Health, Scorecard, Attribution, FinOps, Gmail) strictly on **synthetic fixtures**, with every panel explicitly labeled **"sample data"**. It links directly to `ai.ambulkar.com` for live visitor questions and has **no live AI synthesis panel of its own**.
+- **Privacy Isolation Invariant:** Neither `ai.ambulkar.com` nor `lab.ambulkar.com` nor the demo proxy EVER connects to the private Cortex server, Tailscale, `data/cortex_private.db`, or the local laptop `.env`.
 
-### Architecture & Flow (Part B)
-```
-Public Visitor Browser (`https://ai.ambulkar.com` or `http://localhost:*`)
-  │  POST <DEMO_PROXY_URL>/api/demo/chat
-  │  Payload: { "question": "...", "model"?: "..." }   (ONLY the question — zero personal/private fields)
-  ▼
-Isolated `demo_proxy/` Service (Host TBD by User; NEVER reads private `.env` or `data/cortex_private.db`)
-  ├─ 1. CORS & Origin Gate (`DEMO_ALLOWED_ORIGINS` = `https://ai.ambulkar.com`, `http://localhost`, `http://127.0.0.1`)
-  ├─ 2. Global Demo Switch (`DEMO_PROXY_ENABLED=false` by default -> `503 DEMO_DISABLED`)
-  ├─ 3. Dedicated Secret Check (`DEMO_OPENROUTER_API_KEY` only -> never fallback to `OPENROUTER_API_KEY`)
-  ├─ 4. Input Validation (non-empty `question` <= 1000 chars; reject unknown payload keys/PII flags)
-  ├─ 5. Allowlist Gate (`private_assistant.cost_controls.validate_openrouter_model_allowlist` -> cheap models only)
-  ├─ 6. Atomic Spend & Rate Caps (`demo_proxy/spend_guard.py` + separate demo SQLite state):
-  │      • Per-visitor daily limit (`DEMO_MAX_REQUESTS_PER_VISITOR_PER_DAY=10`, keyed by daily salted `SHA-256(ip)`)
-  │      • Global daily request limit (`DEMO_MAX_DAILY_REQUESTS=100`)
-  │      • Hard monthly USD budget (`DEMO_MONTHLY_BUDGET_USD=5.00`)
-  │      • Hard output token cap (`DEMO_MAX_OUTPUT_TOKENS=600`)
-  │      • Reserve worst-case/model cost BEFORE call -> settle actual/estimated USD AFTER call
-  └─ 7. OpenRouter Call (`https://openrouter.ai/api/v1/chat/completions`, public web-grounded or concise prompt)
-       └─ Return `{ ok, answer, model, prompt_tokens, completion_tokens, total_tokens, cost_usd, cost_source, latency_ms }`
-```
+### Why GitHub Pages Cannot Run the Proxy
+GitHub Pages (`ai.ambulkar.com`) is a static file host with no server-side runtime and no private secret environment variables; any secret or `.env` published there is publicly downloadable over HTTPS. Therefore, live visitor inference requires a small stateless proxy running on a free serverless host capable of holding secrets.
 
-### Privacy & Security Controls (Part B)
-- **Strict DB Separation:** Proxy uses its own `demo_state.db` (`DEMO_STATE_DB_PATH`) storing only `day`, `month`, `visitor_hash`, and numeric token/USD counters. It **never** opens `data/cortex_private.db` and **never** logs or stores visitor question text or answers.
-- **Secret Isolation:** `demo_proxy/config.py` reads `DEMO_OPENROUTER_API_KEY` exclusively (and fails closed with `DEMO_KEY_COLLISION` or ignores `OPENROUTER_API_KEY` if unset), never logs headers/keys, and sanitizes upstream error messages before returning JSON.
-- **Browser Integration (`src/core/demo_proxy_client.js`):**
-  - Default `DEMO_PROXY_URL` is `""` (empty/off until configured/deployed).
-  - Priority when no local backend & no owner browser key: if `DEMO_PROXY_URL` is set -> check `/api/demo/health` or call `POST /api/demo/chat`; if proxy is off (`DEMO_DISABLED`) or a cap is hit (`429`), render the clear proxy notice message and fall back to source summary without calling OpenRouter.
-  - Note: Does NOT weaken `cortex_server.py` (`/api/public/chat`) or personal-data isolation.
+### Demo Proxy Architecture (`Cloudflare Workers Free Plan`)
+- **Single Proxy Serving `ai.ambulkar.com`:**
+  - Target runtime: **Cloudflare Workers Free Plan** (`workers/` ES module Worker + `wrangler.toml.example` + setup guide `docs/DEMO_PROXY.md` — **do NOT create accounts or deploy automatically**).
+  - Secret handling: Reads `OPENROUTER_API_KEY` solely from a **Cloudflare Worker secret** (`wrangler secret put OPENROUTER_API_KEY`). Hitesh will bind his OpenRouter key (which already carries an OpenRouter-side usage limit), while the proxy independently enforces its own **`$5.00/month` hard cap** so visitors cannot exhaust the full key limit. The key is NEVER embedded in JS, NEVER logged, and NEVER returned in any response or error payload.
+  - Default fail-closed flag: **`DEMO_PROXY_ENABLED = false`** (Worker var / KV flag). When disabled or when any cap is hit, the proxy returns a structured JSON error (`503 DEMO_DISABLED` / `429`) and **does NOT call OpenRouter**; the page shows one clear message and falls back cleanly to the source summary.
+- **Origin & Method Security:**
+  - CORS & Origin allowlist: `https://ai.ambulkar.com`, `https://lab.ambulkar.com`, and `http://localhost` / `http://127.0.0.1` (`*` wildcard rejected fail-closed with `403 ORIGIN_NOT_ALLOWED`).
+- **Caps & Cheap-Model Allowlist:**
+  - **Model allowlist:** Only cheap models (`openrouter/auto`, `google/gemini-2.5-flash`, `openai/gpt-4o-mini`); unlisted models rejected (`400 OPENROUTER_MODEL_NOT_ALLOWED`).
+  - **Output token ceiling:** `600` max output tokens (`max_tokens <= 600`).
+  - **Per-visitor daily cap:** `10` requests per visitor per day (tracked via daily ephemeral hashed key `SHA-256(daily_salt + CF-Connecting-IP)` inside Cloudflare KV / Durable Object with automatic daily TTL expiration — never persisted as raw IP).
+  - **Global daily request cap:** `100` requests per day total across all visitors.
+  - **Hard monthly USD budget:** `$5.00/month` total demo spend (reserves worst-case/model rate before OpenRouter `fetch`, settles actual/estimated USD immediately after response).
+  - **Zero Question Storage:** The proxy NEVER stores, logs, or writes visitor questions or answers anywhere (zero analytics logs of prompt text, zero writes to `data/cortex_private.db`).
+- **Browser -> Proxy Flow (`src/core/demo_proxy_client.js`, `src/core/local_ai_gateway.js`, `app.js`):**
+  1. Browser sends **only** `{ "question": "<trimmed public query>", "model"?: "<allowlisted model>" }` to `POST <WORKER_URL>/api/demo/chat` (never personal data, emails, vault docs, or holdings).
+  2. Worker validates `Origin`, `DEMO_PROXY_ENABLED`, `OPENROUTER_API_KEY` presence, `question` length (`<= 1000` chars), model allowlist, per-visitor (`10/day`), global daily (`100/day`), and `$5.00/month` budget atomically.
+  3. Worker calls `https://openrouter.ai/api/v1/chat/completions` with `max_tokens <= 600` (single grounded public web prompt), measures `latency_ms`, reads `usage.prompt_tokens`, `usage.completion_tokens`, `usage.total_tokens`, and OpenRouter's `usage.cost` (`cost_source: "openrouter"`). If `usage.cost` is omitted, Worker computes USD from token counts and allowlist rates and sets `cost_source: "estimated"`.
+  4. Worker updates aggregate counters (`spend_today_usd`, `spend_month_usd`, `requests_today`, `latency_sum_ms`, `latency_count`, `models_used` counts) and returns `{ ok, answer, model, prompt_tokens, completion_tokens, total_tokens, cost_usd, cost_source, latency_ms }`.
+  5. Frontend renders the answer, exact model, token breakdown (`prompt / completion / total`), cost (explicitly labeled `"estimated"` when `cost_source === "estimated"`), and latency (`ms`).
 
-### Response Fields Returned to Browser (Part B)
+### Aggregate Demo Status Panel (`ai.ambulkar.com`)
+- New lightweight panel on `ai.ambulkar.com` fed by `GET <WORKER_URL>/api/demo/status` with **real aggregate numbers only**:
+  - **Live status:** `on` / `off` (`enabled`)
+  - **Spend today & MTD vs cap:** `spend_today_usd`, `spend_month_usd`, and `monthly_budget_usd` (`5.00`)
+  - **Requests remaining today:** `requests_remaining_today` (`100 - requests_today`, bounded `>= 0`)
+  - **Average latency:** `avg_latency_ms`
+  - **Models used:** `models_used` (e.g. `{ "google/gemini-2.5-flash": 12 }`)
+- **Zero PII / Visitor Data:** Never returns or tracks visitor questions, prompts, answers, IP addresses, user IDs, or visitor hashes.
+
+### `lab.ambulkar.com` Boundary (`showcase/site/`)
+- Uses the existing `showcase/site/` static bundle (`demo-data.json` synthetic fixtures), `showcase/demo_mode.py` fail-closed startup guard, and `docs/deployment/LAB-DEPLOYMENT-PLAN.md` (separate Firebase project on Spark free plan).
+- Every demo panel stays strictly labeled **"sample data"**, preserves the fail-closed guard (refuses live `.env` / `cortex_private.db`), includes no live AI chat/OpenRouter panel of its own, and links to `https://ai.ambulkar.com` for live visitor questions.
+
+### Exact JSON Contracts & Files Planned for Part B *(Not Coded Yet)*
 - **`POST /api/demo/chat` (`200 OK`):**
   ```json
   {
@@ -191,22 +211,30 @@ Isolated `demo_proxy/` Service (Host TBD by User; NEVER reads private `.env` or 
     "latency_ms": 842
   }
   ```
-  *(When OpenRouter omits `usage.cost`, `cost_usd` is computed from `(prompt_tokens, completion_tokens)` using `get_openrouter_model_rates` + `estimate_openrouter_call_cost_usd` and `"cost_source": "estimated"`, and the UI displays `"estimated"` explicitly next to cost.)*
-- **`GET /api/demo/health` (`200 OK`):**
-  `{ "ok": true, "enabled": false, "configured": false, "allowed_models": [...], "max_output_tokens": 600 }`
-- **Error Payload (`400` / `403` / `429` / `502` / `503`):**
-  `{ "ok": false, "code": "...", "error": "...", "next_step": "..." }` (zero key material, zero upstream secrets).
-
-### Files Touched (Part B)
-- `demo_proxy/__init__.py` (new)
-- `demo_proxy/config.py` (new)
-- `demo_proxy/spend_guard.py` (new, reuses pricing/validation/cap primitives from `private_assistant/cost_controls.py`)
-- `demo_proxy/server.py` (new HTTP/WSGI-ready server + Dockerfile/start docs only; undeployed)
-- `src/core/demo_proxy_client.js` (new browser client for optional demo proxy URL)
-- `src/core/local_ai_gateway.js` + `app.js` + `index.html` (render demo answer telemetry & `estimated` label + `v7.4.2` in-app release notes)
-- `.env.example`, `docs/DEMO_PROXY.md` (new guide explaining why GitHub Pages cannot run it + env configuration; host choice left to user)
-- `tests/test_demo_proxy.py` (new `$0.00` mocked unit suite)
-- `RELEASE_NOTES.md`, `PROGRESS.md`
+- **`GET /api/demo/status` (`200 OK`):**
+  ```json
+  {
+    "ok": true,
+    "enabled": false,
+    "configured": true,
+    "spend_today_usd": 0.0042,
+    "spend_month_usd": 0.184,
+    "monthly_budget_usd": 5.00,
+    "requests_today": 14,
+    "max_daily_requests": 100,
+    "requests_remaining_today": 86,
+    "avg_latency_ms": 790,
+    "models_used": { "google/gemini-2.5-flash": 14 }
+  }
+  ```
+- **Planned Part B Files (Phase 2 PR 2 only):**
+  - `workers/demo_proxy.js` (Cloudflare Worker implementation + CORS, caps, cost calculator, aggregate status endpoint)
+  - `workers/wrangler.toml.example` (non-secret template config with `DEMO_PROXY_ENABLED = "false"`)
+  - `docs/DEMO_PROXY.md` (why GitHub Pages cannot hold secrets + Cloudflare Worker secret setup steps using Hitesh's OpenRouter key — no account creation or deployment performed)
+  - `src/core/demo_proxy_client.js`, `src/core/local_ai_gateway.js`, `app.js`, `index.html` (`v7.4.2` UI + Demo Status Panel + release notes)
+  - `showcase/site/index.html` & `tests/test_showcase.py` (confirm `lab.ambulkar.com` `"sample data"` labeling + live link to `ai.ambulkar.com`, no live AI panel)
+  - `tests/test_demo_proxy.py` (`$0.00` mocked Worker/JS/Python test suite)
+  - `RELEASE_NOTES.md`, `PROGRESS.md`
 
 ---
 
@@ -284,13 +312,13 @@ Every check runs offline using mocks (`$0.00` real API spend) and must pass befo
 
 | Verification Category | Concrete Tests & Assertions | Target Files |
 | :--- | :--- | :--- |
-| **No Key Leakage (Static, JS, Logs, Proxy)** | Assert zero `sk-or-` / `OPENROUTER_API_KEY` / `DEMO_OPENROUTER_API_KEY` in `index.html`, `app.js`, `src/`, `demo_proxy/`, HTTP logs, `/api/config`, `/api/demo/health`, and `/api/demo/chat` (both success and error JSON). Assert `CortexLiveSyncEngine.pushSync` and `demo_proxy` errors strip all secrets/auth headers. | `tests/test_part_a_honesty.py`, `tests/test_demo_proxy.py`, `tests/test_spend_guards.py` |
-| **Kill Switches & Spend Caps** | Assert `CLOUD_CALLS_ENABLED=false` blocks server + server-connected browser calls; assert `DEMO_PROXY_ENABLED=false` blocks demo proxy (`503 DEMO_DISABLED`); assert per-visitor daily cap, global daily cap, monthly USD cap, `DEMO_MAX_OUTPUT_TOKENS`, unlisted model rejection, and disallowed `Origin` (`403 ORIGIN_NOT_ALLOWED`) all block before calling OpenRouter; assert `CortexBrowserSpendGuard` caps owner browser calls (`<=150/day`, `<=$10/mo`). | `tests/test_spend_guards.py`, `tests/test_demo_proxy.py`, `tests/test_part_a_honesty.py` |
-| **Part A Honesty, Attribution & Follow-Ups** | Assert visitor on static site sees `"Live AI answers aren't on for this public demo yet. Showing a summary of the sources."`, single `"Source Summary (Extractive)"` label, zero `"OpenRouter Server Key Ready"`, zero `"CLOUD_CALLS_ENABLED"` text; assert backend `env_key=true, cloud=false` shows `"Key found, cloud calls switched off"`; assert `blog.google` never carries raw HN points/comments unattributed; assert `"Nano Banana 3"` and `"AAPL"` follow-ups exclude `SWE-bench` / `chain-of-thought`. | `tests/test_part_a_honesty.py`, `test_prompt_relevance.py` |
-| **Owner Key Isolation & Remove Key** | Assert owner key saved in `ampu_key_openrouter` on static host uses `browser_direct` route showing `"Using your OpenRouter key"`, model, prompt/completion/total tokens, cost (or `(estimated)`), and latency; assert unauthenticated visitors without saved key remain on source summary; assert clicking **Remove key** deletes `localStorage["ambu_key_openrouter"]`, clears `appState.settings.apiKeys.openrouter` & `#apiKeyInput`, and reverts next search to source summary. | `tests/test_part_a_honesty.py` |
-| **Part B Visitor Demo Privacy & Cost Labeling** | Assert browser sends `{ "question": ... }` only; assert OpenRouter `usage.cost` sets `cost_source: "openrouter"`, missing `usage.cost` computes cost from tokens with `cost_source: "estimated"`; assert visitor questions are never written to `data/cortex_private.db`. | `tests/test_demo_proxy.py` |
-| **Part C Cross-Device Sync & User Isolation** | Assert Thread created & saved by Client 1 (Laptop) loads via `GET /api/threads` on Client 2 (Phone) of same `user_id`; assert concurrent edits on Client 1 (added step A) and Client 2 (added step B + newer title) merge into 1 thread keeping newer `updatedAt` and BOTH steps A & B without dropping messages (tested in both Node `thread_merge.js` and Python `db.upsert_thread`); assert User B cannot read, overwrite (`403`), or delete (`deleted=false`) User A's threads. | `tests/test_cross_device_threads.py` |
-| **Full Existing Regression Suite** | Run `python -m unittest discover -s tests` (currently 144 tests), `python scratch/check_js.py`, `node test_local_ai_gateway.js`, and `python test_prompt_relevance.py` before opening every PR. | Existing + new test suites |
+| **No Key Leakage (Static, JS, Logs, Proxy)** | Assert zero `sk-or-` / `OPENROUTER_API_KEY` in `index.html`, `app.js`, `src/`, `workers/`, HTTP/Worker logs, `/api/config`, `/api/demo/status`, and `/api/demo/chat` (both success and error JSON). Assert `CortexLiveSyncEngine.pushSync` and proxy errors strip all secrets/auth headers. | `tests/test_part_a_honesty.py`, `tests/test_demo_proxy.py`, `tests/test_spend_guards.py` |
+| **Kill Switches & Spend Caps** | Assert `CLOUD_CALLS_ENABLED=false` blocks server + server-connected browser calls; assert `DEMO_PROXY_ENABLED=false` blocks Worker proxy (`503 DEMO_DISABLED`); assert per-visitor daily cap (`10/day`), global daily cap (`100/day`), monthly USD cap (`$5.00/mo`), `max_tokens <= 600`, unlisted model rejection, and disallowed `Origin` (`403 ORIGIN_NOT_ALLOWED`, only `ai.ambulkar.com`, `lab.ambulkar.com`, `localhost` allowed) all block before calling OpenRouter; assert `CortexBrowserSpendGuard` caps owner browser calls (`<=150/day`, `<=$10/mo`). | `tests/test_spend_guards.py`, `tests/test_demo_proxy.py`, `tests/test_part_a_honesty.py` |
+| **Part A Honesty, Attribution, X & Ollama** | Assert static visitor sees `"Live AI answers aren't on for this public demo yet. Showing a summary of the sources."`, single `"Source Summary (Extractive)"` label, zero `"OpenRouter Server Key Ready"`; assert backend `env_key=true, cloud=false` shows `"Key found, cloud calls switched off"`; assert `"Running on local Ollama"` only shows after Ollama actually responds; assert `blog.google` never carries raw HN counts; assert `twitter.com` / `mobile.twitter.com` / `x.com` / `t.co` label as `"X"` and rewrite `twitter.com` -> `x.com`; assert both public & private sidebar footer layouts + `"Nano Banana 3"` / `"AAPL"` / `"GIL"` / `"LLM"` follow-ups. | `tests/test_part_a_honesty.py`, `test_prompt_relevance.py`, `test_sidebar_desks.py`, `test_cortex_ui.py` |
+| **Owner Key Isolation & Remove Key** | Assert owner key saved in `ambu_key_openrouter` on static host uses `browser_direct` route sent ONLY to `openrouter.ai` (never logged or sent elsewhere), showing `"Using your OpenRouter key"`, model, tokens, cost (`openrouter` vs `estimated`), and latency; assert **Remove key** clears key & reverts next search to source summary. | `tests/test_part_a_honesty.py` |
+| **Part B Visitor Demo Privacy, Status Panel & Lab** | Assert browser sends `{ "question": ... }` only; assert OpenRouter `usage.cost` sets `cost_source: "openrouter"`, missing `usage.cost` computes cost with `cost_source: "estimated"`; assert visitor questions are never stored in Worker state or `data/cortex_private.db`; assert `/api/demo/status` returns aggregate stats only (no questions, IPs, or visitor IDs); assert `lab.ambulkar.com` (`showcase/site/`) ships synthetic `"sample data"` only with `demo_mode.py` guard and no live AI panel. | `tests/test_demo_proxy.py`, `tests/test_showcase.py` |
+| **Part C Cross-Device Sync & User Isolation** | Assert Thread saved by Client 1 loads via `GET /api/threads` on Client 2 of same `user_id`; assert concurrent edits merge keeping newer `updatedAt` and zero dropped messages; assert `firebase_sync.js` does sign-in/identity only (no Firestore thread writes); assert User B cannot read, overwrite (`403`), or delete (`deleted=false`) User A's threads. | `tests/test_cross_device_threads.py` |
+| **Full Existing Regression Suite** | Run `python -m unittest discover -s tests`, `python scratch/check_js.py`, `node test_local_ai_gateway.js`, `python test_prompt_relevance.py`, `python test_sidebar_desks.py`, and `python test_cortex_ui.py`. | Existing + new test suites |
 
 ---
 
@@ -299,14 +327,15 @@ Every check runs offline using mocks (`$0.00` real API spend) and must pass befo
 ### What Stays Undeployed
 - **`https://ai.ambulkar.com`** (GitHub Pages): NOT deployed or reconfigured; waits for you to review and merge PRs.
 - **`https://lab.ambulkar.com` & `https://ambulkar.com`**: Untouched; `ambulkar.com` remains on its placeholder.
-- **Public Demo Proxy (`demo_proxy/`, Part B):** Ships with `DEMO_PROXY_ENABLED=false`, undeployed, with zero host chosen or provisioned.
+- **Public Demo Proxy (Cloudflare Worker, Part B):** Not yet coded (plan only); will ship with `DEMO_PROXY_ENABLED=false`, undeployed, without creating any accounts.
 - **All 3 PRs (`Part A`, `Part B`, `Part C`):** Opened unmerged for your review.
 
 ### Approved Decisions & Extra Guardrails (2026-12-10)
-1. **Phase 2 Approval:** Approved — starting Phase 2 with Part A only (`fix/public-fallback-honesty`, `v7.4.1`). Parts B and C stay paused until Part A PR is reviewed.
+1. **Phase 2 Approval:** Approved — executing Part A only (`fix/public-fallback-honesty`, `v7.4.1`, Stories 1–7 + sidebar footer cleanup). Parts B and C stay paused until Part A PR is reviewed.
 2. **Part A Story 2 Attribution (Locked):** Keep `"(HN: 1,259 points, 575 comments)"` explicitly linked to the HN thread (`https://news.ycombinator.com/item?id=...`). Never attach HN numbers to the primary source (`blog.google`).
 3. **Part A Extra Guardrails (Locked):**
    - **Backend routing unchanged:** When a local/private backend (`hasBackend === true`) is connected, keep the existing server routing unchanged.
    - **Key isolation proof:** Part A includes an automated test proving a saved owner key is sent ONLY to `openrouter.ai` and is never logged or included in any request to another host.
-4. **Part B Proxy Caps & Host Status (Locked):** `600` max output tokens, `10` requests per visitor per day, `100` requests per day total, `$5.00` per month. Proxy ships disabled (`DEMO_PROXY_ENABLED=false`), with no host chosen or provisioned yet.
+   - **Public/Private Isolation:** Never connect any public site to the private Cortex server, Tailscale, `data/cortex_private.db`, or real `.env`.
+4. **Part B Target Host & Caps (Locked — Plan Only):** Cloudflare Workers free plan using `OPENROUTER_API_KEY` Worker secret (Hitesh's rate-limited OpenRouter key) + Worker's own `$5.00/mo` cap, `600` max output tokens, `10` req/visitor/day, `100` req/day total, `DEMO_PROXY_ENABLED=false` default. Do not create Cloudflare accounts or deploy.
 5. **Part C Extra Guardrail (Locked):** Part C may touch `src/core/firebase_sync.js` strictly for sign-in or identity — zero thread data goes to Firestore.

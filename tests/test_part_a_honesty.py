@@ -633,6 +633,236 @@ vm.runInContext(fs.readFileSync("app.js", "utf8"), ctx);
         self.assertNotIn("(estimated)", syn["answerHTML"])
         self.assertAlmostEqual(out["finalSpend"]["monthlyUsd"], 0.00018, places=6)
 
+    def test_story6_x_source_labels_and_twitter_rewriting(self) -> None:
+        probe = r"""
+const fs = require("fs");
+const vm = require("vm");
+const els = {
+  chips: { innerHTML: "" },
+  drawer: { innerHTML: "" },
+  drawerCount: { textContent: "" },
+  threadContainer: { style: {}, innerHTML: "" },
+  heroView: { style: {} }
+};
+const createdPopovers = [];
+const ctx = {
+  console: { log: () => {}, warn: () => {}, error: () => {}, info: () => {} },
+  localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+  sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+  document: {
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    getElementById: (id) => {
+      if (id === "step1_chips") return els.chips;
+      if (id === "step1_sources_grid") return els.drawer;
+      if (id === "step1_drawer_count") return els.drawerCount;
+      if (id === "activeThreadContainer") return els.threadContainer;
+      if (id === "emptyHeroView") return els.heroView;
+      if (id === "cortex_citation_popover") return createdPopovers[0] || null;
+      return null;
+    },
+    createElement: () => {
+      const node = {
+        id: "",
+        className: "",
+        innerHTML: "",
+        style: {},
+        classList: { add: () => {}, remove: () => {}, toggle: () => {} },
+        getBoundingClientRect: () => ({ top: 100, bottom: 240, left: 100, right: 420, width: 320, height: 140 }),
+        addEventListener: () => {}
+      };
+      createdPopovers.push(node);
+      return node;
+    },
+    body: { appendChild: () => {} },
+    addEventListener: () => {}
+  },
+  innerWidth: 1200,
+  innerHeight: 800,
+  scrollX: 0,
+  scrollY: 0,
+  location: { origin: "https://ai.ambulkar.com", href: "https://ai.ambulkar.com/", search: "", hash: "" },
+  URL, Date, Math, JSON,
+  setTimeout: () => 0, clearTimeout: () => {},
+  setInterval: () => 0, clearInterval: () => {},
+  addEventListener: () => {}, removeEventListener: () => {},
+  crypto: { getRandomValues: (a) => a.fill(1) },
+  window: null
+};
+ctx.window = ctx;
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync("app.js", "utf8"), ctx);
+
+const normTwitter = ctx.normalizeSourceUrl("https://twitter.com/OpenAI/status/12345?s=20");
+const normMobile = ctx.normalizeSourceUrl("https://mobile.twitter.com/GoogleAI/status/67890");
+const normTco = ctx.normalizeSourceUrl("https://t.co/abc123XYZ");
+const lbls = {
+  twitter: ctx.formatSourceDomainLabel("twitter.com", normTwitter),
+  mobile: ctx.formatSourceDomainLabel("mobile.twitter.com", normMobile),
+  x: ctx.formatSourceDomainLabel("x.com", "https://x.com/test/status/1"),
+  tco: ctx.formatSourceDomainLabel("t.co", normTco)
+};
+
+const sampleSources = [
+  { id: 1, num: 1, title: "Nano Banana 3 announcement on X", domain: "twitter.com", url: "https://twitter.com/OpenAI/status/12345", snippet: "Short post" },
+  { id: 2, num: 2, title: "Mobile post", domain: "mobile.twitter.com", url: "https://mobile.twitter.com/GoogleAI/status/67890", snippet: "" },
+  { id: 3, num: 3, title: "Direct X post", domain: "x.com", url: "https://x.com/someone/status/111", snippet: "" },
+  { id: 4, num: 4, title: "Shortlink post", domain: "t.co", url: "https://t.co/abc123XYZ", snippet: "" }
+];
+
+ctx.renderSourcesGrid("step1", sampleSources);
+const leadHtml = ctx.generateLocalSynthesizedAnswer("Nano Banana 3", [sampleSources[0]], "all", "medium");
+const followups = ctx.generateRelatedQuestions("Nano Banana 3", "all", "", [{ title: "Update from twitter.com", domain: "twitter.com", url: "https://twitter.com/a/1", snippet: "" }], []);
+ctx.appState.threads = [{ id: "th_x", title: "X Test", steps: [{ query: "q", sources: sampleSources, answer: "<p>ok</p>", related: [] }] }];
+ctx.appState.activeThreadId = "th_x";
+ctx.renderViewport();
+
+const fakeAnchor = {
+  closest: () => null,
+  parentElement: null,
+  getBoundingClientRect: () => ({ left: 100, bottom: 200, top: 180, width: 24, height: 16 })
+};
+ctx.showCitationPreview(1, fakeAnchor);
+
+console.log(JSON.stringify({
+  normTwitter,
+  normMobile,
+  normTco,
+  lbls,
+  chipsHtml: els.chips.innerHTML,
+  drawerHtml: els.drawer.innerHTML,
+  leadHtml,
+  followups,
+  threadHtml: els.threadContainer.innerHTML,
+  popoverHtml: createdPopovers[0] ? createdPopovers[0].innerHTML : ""
+}));
+"""
+        out = self._run_node(probe)
+        self.assertEqual(out["normTwitter"], "https://x.com/OpenAI/status/12345?s=20")
+        self.assertEqual(out["normMobile"], "https://x.com/GoogleAI/status/67890")
+        self.assertEqual(out["normTco"], "https://t.co/abc123XYZ")
+        self.assertEqual(out["lbls"], {"twitter": "X", "mobile": "X", "x": "X", "tco": "X"})
+
+        for surface in (out["chipsHtml"], out["drawerHtml"], out["leadHtml"], out["threadHtml"], out["popoverHtml"], json.dumps(out["followups"])):
+            self.assertNotIn("twitter.com", surface.lower())
+        self.assertIn("https://x.com/OpenAI/status/12345", out["chipsHtml"])
+        self.assertIn(">X<", out["chipsHtml"])
+        self.assertIn("Primary source on <strong>X</strong>", out["leadHtml"])
+
+    def test_story7_ollama_status_only_after_response_and_sidebar_host_layouts(self) -> None:
+        probe = r"""
+const fs = require("fs");
+const vm = require("vm");
+const ls = new Map([["cortex_local_ai_config", JSON.stringify({ enabled: true, endpoint: "http://localhost:11434", model: "gpt-oss:20b" })]]);
+const els = {
+  gatewayStatusBadge: { style: {}, innerHTML: "", title: "" },
+  btnOpenPrivateStage2: { hidden: false, style: { display: "" } },
+  btnOpenAutonomousBot: { hidden: false, style: { display: "" } },
+  btnGenerateMorningDigest: { hidden: false, style: { display: "" } }
+};
+let hasMeta = false;
+const ctx = {
+  console: { log: () => {}, warn: () => {}, error: () => {}, info: () => {} },
+  localStorage: {
+    getItem: (k) => (ls.has(k) ? ls.get(k) : null),
+    setItem: (k, v) => ls.set(k, String(v)),
+    removeItem: (k) => ls.delete(k)
+  },
+  sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+  document: {
+    querySelector: (sel) => (sel === 'meta[name="cortex-backend"]' && hasMeta ? {} : null),
+    querySelectorAll: () => [],
+    getElementById: (id) => els[id] || null,
+    addEventListener: () => {}
+  },
+  navigator: {},
+  location: { origin: "https://ai.ambulkar.com", href: "https://ai.ambulkar.com/", search: "", hash: "" },
+  URL, Date, Math, JSON, TextDecoder,
+  AbortSignal: { timeout: () => undefined },
+  setTimeout: () => 999, clearTimeout: () => {},
+  setInterval: () => 0, clearInterval: () => {},
+  addEventListener: () => {}, removeEventListener: () => {},
+  crypto: { getRandomValues: (a) => a.fill(1) },
+  fetch: async () => { throw new Error("ECONNREFUSED localhost:11434"); },
+  window: null
+};
+ctx.window = ctx;
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync("src/core/browser_spend_guard.js", "utf8"), ctx);
+vm.runInContext(fs.readFileSync("src/core/local_ai_gateway.js", "utf8"), ctx);
+vm.runInContext(fs.readFileSync("src/core/autonomous_bot.js", "utf8"), ctx);
+vm.runInContext(fs.readFileSync("app.js", "utf8"), ctx);
+
+(async () => {
+  // 1. Public static site (no backend, unreachable Ollama even with enabled=true in storage)
+  ctx.syncSidebarFooterForHost();
+  const publicFooter = {
+    vaultHidden: els.btnOpenPrivateStage2.hidden,
+    botHidden: els.btnOpenAutonomousBot.hidden,
+    digestHidden: els.btnGenerateMorningDigest.hidden
+  };
+  const publicTimerStarted = ctx.window.CortexAutonomousBot.start();
+  const publicTimerId = ctx.window.CortexAutonomousBot.timerId;
+
+  const sources = [{ title: "Nano Banana 3", domain: "blog.google", url: "https://blog.google/nb3", snippet: "Image model.", num: 1 }];
+  const offlineSyn = await ctx.synthesizeAIResponse("Nano Banana 3", sources, "all", "medium", "medium");
+  ctx.updateGatewayStatusBadge();
+  const badgeBeforeOllama = els.gatewayStatusBadge.innerHTML;
+
+  // 2. Now simulate backend host + Ollama actually responding
+  hasMeta = true;
+  ctx.window.CortexPrivateAssistant = {
+    backendAvailable: true,
+    ollamaReachable: true,
+    ollamaSelectedModel: "gpt-oss:20b",
+    askLocalOllama: async () => ({ success: true, text: "Verified local response.", modelUsed: "gpt-oss:20b" })
+  };
+  ctx.syncSidebarFooterForHost();
+  const backendFooter = {
+    vaultHidden: els.btnOpenPrivateStage2.hidden,
+    botHidden: els.btnOpenAutonomousBot.hidden,
+    digestHidden: els.btnGenerateMorningDigest.hidden
+  };
+  const localRes = await ctx.window.CortexLocalAI.tryDeskAnswer("Summarize my notes", sources, null, { dataScope: "notes" });
+  ctx.updateGatewayStatusBadge();
+  const badgeAfterOllama = els.gatewayStatusBadge.innerHTML;
+  ctx.window.CortexAutonomousBot.stop();
+
+  console.log(JSON.stringify({
+    publicFooter,
+    publicTimerStarted,
+    publicTimerId,
+    offlineHtml: offlineSyn.answerHTML,
+    offlineModel: offlineSyn.modelName,
+    badgeBeforeOllama,
+    backendFooter,
+    localRes,
+    badgeAfterOllama
+  }));
+})();
+"""
+        out = self._run_node(probe)
+        # Story 7 assertions: never claims "Running on local Ollama" until Ollama actually responds
+        self.assertNotIn("Running on local Ollama", out["badgeBeforeOllama"])
+        self.assertNotIn("Running on local Ollama", out["offlineHtml"])
+        self.assertIn("Live AI answers aren&#039;t on for this public demo yet. Showing a summary of the sources.", out["offlineHtml"])
+        self.assertEqual(out["offlineModel"], "Source Summary (Extractive)")
+
+        self.assertEqual(out["localRes"]["statusLine"], "Running on local Ollama")
+        self.assertIn("Running on local Ollama", out["localRes"]["modelUsed"])
+        self.assertIn("Running on local Ollama", out["badgeAfterOllama"])
+
+        # Sidebar host layout assertions
+        self.assertTrue(out["publicFooter"]["vaultHidden"])
+        self.assertTrue(out["publicFooter"]["botHidden"])
+        self.assertFalse(out["publicFooter"]["digestHidden"])
+        self.assertFalse(out["publicTimerStarted"])
+        self.assertIsNone(out["publicTimerId"])
+
+        self.assertFalse(out["backendFooter"]["vaultHidden"])
+        self.assertFalse(out["backendFooter"]["botHidden"])
+        self.assertTrue(out["backendFooter"]["digestHidden"])
+
     def test_static_repo_contains_no_real_openrouter_keys(self) -> None:
         key_pat = re.compile(r"sk-or-v1-[A-Za-z0-9]{16,}")
         for rel in ("index.html", "app.js", "src/core/local_ai_gateway.js", "src/core/browser_spend_guard.js", "src/core/private_assistant_client.js", "RELEASE_NOTES.md"):

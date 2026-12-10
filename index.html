@@ -137,14 +137,14 @@
                     <span><i class="fa-solid fa-vault text-emerald"></i> Private Vault &amp; Advisor</span>
                 </button>
                 <button id="btnOpenAutonomousBot" class="btn-sidebar-digest btn-sidebar-bot"
-                    onclick="openAutonomousBotModal()" title="Autonomous Research & Intelligence Monitoring Bot">
-                    <span><i class="fa-solid fa-robot text-cyan"></i> Autonomous Bot</span>
+                    onclick="openAutonomousBotModal()" title="Research Bot, Scheduler & Daily Digest">
+                    <span><i class="fa-solid fa-robot text-cyan"></i> Research Bot</span>
                     <span id="sidebarBotStatusDot" class="bot-status-indicator-dot"></span>
                 </button>
                 <button id="btnGenerateMorningDigest" class="btn-sidebar-digest"
                     onclick="generateExecutiveMorningDigest()"
-                    title="Synthesize 24-Hour Executive Daily Digest across active topics">
-                    <i class="fa-solid fa-sun text-gold"></i> <span>Executive Daily Digest</span>
+                    title="Generate Today's Daily Digest On Demand">
+                    <i class="fa-solid fa-sun text-gold"></i> <span>Daily Digest</span>
                 </button>
                 <div class="sidebar-icon-bar">
                     <button id="btnOpenLibrary" class="btn-icon-footer" onclick="openLibraryModal()"
@@ -927,7 +927,7 @@
                             will block the call.
                         </div>
                         <div id="openRouterBudgetSummaryText"
-                            style="font-size: 0.74rem; color: #38bdf8; margin-top: 6px;">Local Ollama Mode ($0.00/mo) •
+                            style="font-size: 0.74rem; color: #38bdf8; margin-top: 6px;">Local-first mode ($0.00/mo) •
                             Personal data never uses OpenRouter</div>
                     </div>
                 </details>
@@ -1022,8 +1022,8 @@
                     <div>
                         <h3
                             style="margin: 0; font-size: 1.24rem; font-weight: 700; color: #f8fafc; letter-spacing: -0.01em;">
-                            Autonomous Research & Intelligence Bot</h3>
-                        <p style="margin: 3px 0 0 0; font-size: 0.82rem; color: #94a3b8;">Continuous Market & Tech
+                            Research Bot &amp; Daily Digest</h3>
+                        <p style="margin: 3px 0 0 0; font-size: 0.82rem; color: #94a3b8;">Daily Digest • Continuous Market & Tech
                             Watchdog • Stateful Page-Diffs • 50-Site Institutional Radar</p>
                     </div>
                 </div>
@@ -1085,6 +1085,12 @@
                                 onclick="runBotImmediateCycle()"
                                 title="Execute deep intelligence synthesis immediately">
                                 <i class="fa-solid fa-bolt"></i> <span>Run Immediate Cycle</span>
+                            </button>
+                            <button type="button" id="btnBotGenerateDigest" class="btn-secondary"
+                                onclick="closeAutonomousBotModal(); generateExecutiveMorningDigest();"
+                                title="Synthesize 24-Hour Executive Daily Digest across active topics"
+                                style="white-space: nowrap;">
+                                <i class="fa-solid fa-sun text-gold"></i> <span>Generate today's digest</span>
                             </button>
                         </div>
                     </div>
@@ -1285,12 +1291,12 @@
                     <div
                         style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
                         <strong style="color: #34d399; font-size: 0.95rem;">🛡️ Version 7.4.1 (Public Site Honesty,
-                            HN Attribution, Topic Follow-Ups &amp; Owner Browser Key)</strong>
+                            X Source Labels, Sidebar Cleanup &amp; Owner Browser Key)</strong>
                         <span
                             style="font-size: 0.72rem; color: #34d399; background: rgba(52, 211, 153, 0.15); padding: 2px 8px; border-radius: 12px; font-weight: 600;">LATEST</span>
                     </div>
                     <p style="margin: 0; font-size: 0.82rem; color: #cbd5e1;">Fixed static public site status
-                        honesty so visitors without a backend or key see one clear line (<code>"Live AI answers aren't on for this public demo yet. Showing a summary of the sources."</code>) and a single <code>Source Summary (Extractive)</code> label instead of false <code>OpenRouter Server Key Ready</code> banners; distinguished backend <code>Key found, cloud calls switched off</code> vs active server keys; linked Hacker News points/comments strictly to Hacker News instead of primary domains like <code>blog.google</code>; grounded suggested follow-ups in retrieved source topics; enabled owner-saved browser keys (<code>ambu_key_openrouter</code>) on the public static site under browser spend caps with token/cost/latency display; and added a <strong>Remove key</strong> control in Settings.</p>
+                        honesty so visitors without a backend or key see one clear line (<code>"Live AI answers aren't on for this public demo yet. Showing a summary of the sources."</code>) and a single <code>Source Summary (Extractive)</code> label instead of false <code>OpenRouter Server Key Ready</code> banners; distinguished backend <code>Key found, cloud calls switched off</code> vs active server keys; shows <code>Running on local Ollama</code> only after Ollama responds; linked Hacker News points/comments strictly to Hacker News instead of primary domains like <code>blog.google</code>; normalized <code>twitter.com</code>/<code>mobile.twitter.com</code>/<code>x.com</code>/<code>t.co</code> source labels to <code>X</code> and rewrote <code>twitter.com</code> URLs to <code>x.com</code>; grounded suggested follow-ups in retrieved source topics; enabled owner-saved browser keys (<code>ambu_key_openrouter</code>) on the public static site under browser spend caps with token/cost/latency display + Settings <strong>Remove key</strong>; and streamlined the sidebar footer (<strong>Research Bot</strong> + in-modal <strong>Generate today's digest</strong> &amp; <strong>Private Vault &amp; Advisor</strong> on private backend hosts, single on-demand <strong>Daily Digest</strong> on the public static site).</p>
                 </div>
                 <div
                     style="background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 8px; padding: 12px 16px; margin-bottom: 14px;">

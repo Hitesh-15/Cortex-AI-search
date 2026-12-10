@@ -10,9 +10,14 @@
             );
             this.openRouterConfiguredInEnv = false;
             this.cloudCallsEnabled = false;
+            this.ollamaReachable = false;
+            this.ollamaSelectedModel = '';
             this.serverConfig = null;
             if (this.backendAvailable && typeof fetch === 'function') {
                 this.loadServerConfig();
+            }
+            if (typeof window !== 'undefined' && typeof window.syncSidebarFooterForHost === 'function') {
+                window.syncSidebarFooterForHost();
             }
         }
 
@@ -28,6 +33,12 @@
                         this.openRouterConfiguredInEnv = Boolean(cfg.openrouter_configured);
                         if (window.CortexBrowserSpendGuard && typeof window.CortexBrowserSpendGuard.setServerConfig === 'function') {
                             window.CortexBrowserSpendGuard.setServerConfig(cfg);
+                        }
+                        if (typeof window.syncSidebarFooterForHost === 'function') {
+                            window.syncSidebarFooterForHost();
+                        }
+                        if (typeof window.updateGatewayStatusBadge === 'function') {
+                            window.updateGatewayStatusBadge();
                         }
                         return cfg;
                     }
@@ -376,7 +387,9 @@
                         ? `⚠️ ${data.warning}`
                         : (data.configured
                             ? `OpenRouter MTD: $${mtd} / $${bud} budget (Public tasks only; Personal stays $0.00 local)`
-                            : `Local Ollama Mode ($0.00/mo) • OpenRouter budget cap: $${bud}`);
+                            : (this.ollamaReachable
+                                ? `Running on local Ollama ($0.00/mo) • OpenRouter budget cap: $${bud}`
+                                : `Local-first mode ($0.00/mo) • OpenRouter budget cap: $${bud}`));
                 }
                 return data;
             } catch (e) {
@@ -425,6 +438,11 @@
                 if (comp.ollama && comp.ollama.status === 'ok') {
                     const models = Array.isArray(comp.ollama.installed_models) ? comp.ollama.installed_models : [];
                     const selected = comp.ollama.selected_model || models[0] || '';
+                    this.ollamaReachable = models.length > 0;
+                    this.ollamaSelectedModel = selected;
+                    if (window.CortexLocalAI && typeof window.CortexLocalAI.markOllamaVerified === 'function') {
+                        window.CortexLocalAI.markOllamaVerified(this.ollamaReachable, selected);
+                    }
                     if (models.length && typeof window.fillLocalModelChoices === 'function') {
                         window.fillLocalModelChoices(models, selected);
                     }

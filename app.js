@@ -462,6 +462,7 @@ function initCortexApp() {
     setupNavigationListeners();
     setupSearchForm();
     setupSettingsModal();
+    syncSidebarFooterForHost();
     if (typeof CortexAuthVault !== "undefined" && CortexAuthVault.init) {
         CortexAuthVault.init();
     }
@@ -2629,7 +2630,11 @@ async function runAsyncSearchPipeline(userQuery) {
                 const serverReady = Boolean(pa && pa.backendAvailable && pa.openRouterConfiguredInEnv && pa.cloudCallsEnabled);
                 const hasOwnerKey = Boolean(localStorage.getItem("ambu_key_openrouter") || appState.settings.apiKeys.openrouter || (window.CortexAuthVault?.getActiveKey && CortexAuthVault.getActiveKey()));
                 if (serverReady || (hasOwnerKey && !(pa && pa.backendAvailable))) return "Synthesizing response with OpenRouter...";
-                if (window.CortexLocalAI && window.CortexLocalAI.isEnabled()) return "Synthesizing response with Local Ollama (gpt-oss:20b on CPU)...";
+                const localVerified = Boolean(
+                    (window.CortexLocalAI && typeof window.CortexLocalAI.isOllamaVerified === "function" && window.CortexLocalAI.isOllamaVerified()) ||
+                    (pa && pa.backendAvailable && pa.ollamaReachable)
+                );
+                if (localVerified) return "Running on local Ollama (gpt-oss:20b)...";
                 return "Gathering live web sources...";
             })()}</span>
         </div>
@@ -2980,6 +2985,50 @@ function saveThreadsToLocalStorage() {
     }
 }
 
+function normalizeSourceUrl(rawUrl) {
+    const s = String(rawUrl || "").trim();
+    if (!s || s === "#") return s;
+    try {
+        const u = new URL(s);
+        const host = u.hostname.toLowerCase().replace(/^www\./, "");
+        if (host === "twitter.com" || host === "mobile.twitter.com") {
+            u.hostname = "x.com";
+            return u.toString();
+        }
+        return s;
+    } catch (e) {
+        return s.replace(/^(https?:\/\/)(?:www\.|mobile\.)?twitter\.com(?=\/|\?|#|$)/i, "$1x.com");
+    }
+}
+
+function formatSourceDomainLabel(rawDomain, rawUrl = "") {
+    let dom = String(rawDomain || "").trim().toLowerCase().replace(/^www\./, "");
+    let urlHost = "";
+    const uStr = String(rawUrl || "").trim();
+    if (uStr) {
+        try {
+            urlHost = new URL(uStr).hostname.toLowerCase().replace(/^www\./, "");
+        } catch (e) {
+            const m = uStr.match(/^https?:\/\/([^/?#]+)/i);
+            if (m) urlHost = m[1].toLowerCase().replace(/^www\./, "");
+        }
+    }
+    const candidate = dom || urlHost || "verified-source";
+    if (
+        candidate === "twitter.com" ||
+        candidate === "mobile.twitter.com" ||
+        candidate === "x.com" ||
+        candidate === "t.co" ||
+        urlHost === "twitter.com" ||
+        urlHost === "mobile.twitter.com" ||
+        urlHost === "x.com" ||
+        urlHost === "t.co"
+    ) {
+        return "X";
+    }
+    return candidate;
+}
+
 // Deep Multi-Angle Web Sources Search Engine
 async function fetchWebSources(query, focusMode, effortLevel) {
     // 1. Extract clean core subject keywords by stripping command/desk prefixes only (preserve news headlines with colons!)
@@ -3051,7 +3100,9 @@ async function fetchWebSources(query, focusMode, effortLevel) {
 
     const addSource = (title, domain, url, snippet, extraMeta = null) => {
         if (!title || !url) return;
-        const normalizedUrl = url.toLowerCase().split('?')[0];
+        const normalizedHref = normalizeSourceUrl(url);
+        const displayDomain = formatSourceDomainLabel(domain, normalizedHref);
+        const normalizedUrl = normalizedHref.toLowerCase().split('?')[0];
         const normalizedTitle = title.toLowerCase().trim();
         if (seenUrls.has(normalizedUrl) || seenTitles.has(normalizedTitle)) return;
         seenUrls.add(normalizedUrl);
@@ -3062,8 +3113,8 @@ async function fetchWebSources(query, focusMode, effortLevel) {
             id: sNum,
             num: sNum,
             title: title.trim(),
-            domain: domain || "verified-source.org",
-            url: url,
+            domain: displayDomain || "verified-source.org",
+            url: normalizedHref,
             snippet: snippet ? snippet.trim() : title.trim(),
             ...(extraMeta && typeof extraMeta === "object" ? extraMeta : {})
         });
@@ -3477,7 +3528,9 @@ async function fetchWebSources(query, focusMode, effortLevel) {
                             if (rawUrl.toLowerCase().endsWith('.pdf')) {
                                 rawUrl = `https://news.ycombinator.com/item?id=${hit.objectID}`;
                             }
-                            const dom = rawUrl.match(/https?:\/\/([^\/]+)/)?.[1]?.replace(/^www\./, '') || "news.ycombinator.com";
+                            rawUrl = normalizeSourceUrl(rawUrl);
+                            const rawDom = rawUrl.match(/https?:\/\/([^\/]+)/)?.[1]?.replace(/^www\./, '') || "news.ycombinator.com";
+                            const dom = formatSourceDomainLabel(rawDom, rawUrl);
                             const urlTopic = extractReadableUrlContext(rawUrl);
 
                             let storySnippet = "";
@@ -3938,7 +3991,7 @@ function renderSourcesGrid(stepId, sources) {
         const seenDomains = new Set();
 
         for (const s of sources) {
-            const dKey = (s.domain || "").toLowerCase().replace(/^www\./i, '').trim();
+            const dKey = formatSourceDomainLabel(s.domain, s.url).toLowerCase();
             if (!seenDomains.has(dKey)) {
                 seenDomains.add(dKey);
                 previewSources.push(s);
@@ -3957,11 +4010,12 @@ function renderSourcesGrid(stepId, sources) {
         }
 
         chipsContainer.innerHTML = previewSources.map(s => {
-            const cleanDom = (s.domain || "verified-source").replace(/^www\./i, '');
+            const cleanDom = formatSourceDomainLabel(s.domain, s.url);
+            const safeUrl = normalizeSourceUrl(s.url);
             return `
-                <a href="${s.url}" target="_blank" rel="noopener" class="source-chip" data-source-num="${s.num}" id="source_chip_${s.num}" title="${s.title}">
+                <a href="${escapeHTML(safeUrl)}" target="_blank" rel="noopener" class="source-chip" data-source-num="${s.num}" id="source_chip_${s.num}" title="${escapeHTML(s.title)}">
                     <span class="source-chip-num">${s.num}</span>
-                    <span>${cleanDom}</span>
+                    <span>${escapeHTML(cleanDom)}</span>
                 </a>
             `;
         }).join('');
@@ -3975,15 +4029,16 @@ function renderSourcesGrid(stepId, sources) {
     // Populate full drawer with all verified sources
     if (drawerGrid) {
         drawerGrid.innerHTML = sources.map(s => {
-            const cleanDom = (s.domain || "verified-source").replace(/^www\./i, '');
+            const cleanDom = formatSourceDomainLabel(s.domain, s.url);
+            const safeUrl = normalizeSourceUrl(s.url);
             return `
-                <a href="${s.url}" target="_blank" rel="noopener" class="source-drawer-item" data-source-num="${s.num}">
+                <a href="${escapeHTML(safeUrl)}" target="_blank" rel="noopener" class="source-drawer-item" data-source-num="${s.num}">
                     <div class="source-drawer-item-top">
                         <span class="source-chip-num">${s.num}</span>
-                        <strong style="color: #38bdf8;">${cleanDom}</strong>
+                        <strong style="color: #38bdf8;">${escapeHTML(cleanDom)}</strong>
                     </div>
-                    <div class="source-drawer-item-title">${s.title}</div>
-                    <div class="source-drawer-item-desc">${s.snippet}</div>
+                    <div class="source-drawer-item-title">${escapeHTML(s.title)}</div>
+                    <div class="source-drawer-item-desc">${escapeHTML(s.snippet)}</div>
                 </a>
             `;
         }).join('');
@@ -5718,9 +5773,11 @@ function generateLocalSynthesizedAnswer(query, sources, focusMode, effortLevel, 
                             <button type="button" class="btn-digest-accordion" onclick="toggleDigestAccordion('acc-card-1-${uid}', this)">
                                 <i class="fa-solid fa-chevron-down"></i> Breakdown
                             </button>
-                            <button type="button" class="btn-digest-deepdive" onclick="openAutonomousBotModal(); switchBotTab('smartmoney'); runLiveSmartMoneyRadarUI();">
+                            ${isPrivateBackendHost() ? `<button type="button" class="btn-digest-deepdive" onclick="openAutonomousBotModal(); switchBotTab('smartmoney'); runLiveSmartMoneyRadarUI();">
                                 <i class="fa-solid fa-satellite-dish"></i> Open Smart Money 50
-                            </button>
+                            </button>` : `<button type="button" class="btn-digest-deepdive" onclick="executeSearch('SEC 13F superinvestor consensus buys and Form 4 insider cluster activity')">
+                                <i class="fa-solid fa-arrow-right"></i> Explore Smart Money
+                            </button>`}
                         </div>
                     </div>
 
@@ -5813,9 +5870,9 @@ function generateLocalSynthesizedAnswer(query, sources, focusMode, effortLevel, 
                             <button type="button" class="btn-digest-accordion" onclick="toggleDigestAccordion('acc-card-4-${uid}', this)">
                                 <i class="fa-solid fa-chevron-up"></i> Collapse
                             </button>
-                            <button type="button" class="btn-digest-deepdive" onclick="openAutonomousBotModal()">
-                                <i class="fa-solid fa-bolt"></i> Open Watchdog Bot
-                            </button>
+                            ${isPrivateBackendHost() ? `<button type="button" class="btn-digest-deepdive" onclick="openAutonomousBotModal()">
+                                <i class="fa-solid fa-bolt"></i> Open Research Bot
+                            </button>` : ``}
                         </div>
                     </div>
                 </div>
@@ -7737,7 +7794,8 @@ async def execute_async_pipeline(payload: PipelineRequest):
             const excerpt = nonStubSource.snippet && !isEchoOfQuery(nonStubSource.snippet) && nonStubSource.snippet.length > 35 && !nonStubSource.snippet.startsWith("Reported by ")
                 ? ` ${nonStubSource.snippet}`
                 : "";
-            return `Primary source on <strong>${nonStubSource.domain || "web"}</strong>${metaDate ? ` (${metaDate})` : ""}: <strong>${cleanTitle}</strong>${engagement}${urlCtx}${excerpt}`;
+            const primaryDomLabel = formatSourceDomainLabel(nonStubSource.domain, nonStubSource.url);
+            return `Primary source on <strong>${escapeHTML(primaryDomLabel)}</strong>${metaDate ? ` (${metaDate})` : ""}: <strong>${cleanTitle}</strong>${engagement}${urlCtx}${excerpt}`;
         }
         return `No full article text was returned for <strong>${cleanTitle || subject}</strong> via free public search indexes; connect an OpenRouter key (via your private Cortex server or Settings) for live LLM synthesis.`;
     };
@@ -8552,10 +8610,10 @@ function showCitationPreview(num, anchorEl) {
         });
     }
 
-    const cleanDom = (sourceData.domain || 'verified-source').replace(/^www\./i, '');
+    const cleanDom = formatSourceDomainLabel(sourceData.domain, sourceData.url);
     const cleanTitle = sourceData.title || `Source [${n}]`;
     const cleanSnip = sourceData.snippet || `Verified source reporting via ${cleanDom}.`;
-    const cleanUrl = sourceData.url || '#';
+    const cleanUrl = normalizeSourceUrl(sourceData.url || '#');
 
     // Deep Passage Grounding: extract claim context from surrounding DOM node
     const claimEl = anchorEl.closest('li, p, .cortex-search-paragraph') || anchorEl.parentElement;
@@ -9446,7 +9504,9 @@ function generateRelatedQuestions(query, focusMode, answerHTML = "", sources = [
         }
     }
 
-    return finalQuestions;
+    return finalQuestions.map(q =>
+        String(q).replace(/\b(?:https?:\/\/)?(?:www\.|mobile\.)?twitter\.com\b/gi, "X")
+    );
 }
 
 function renderRelatedQuestions(parentContainer, questions) {
@@ -9500,9 +9560,9 @@ function renderViewport() {
                             <span class="sources-label"><i class="fa-solid fa-link text-cyan"></i> Sources (${step.sources.length})</span>
                             <div class="source-chips-row">
                                 ${step.sources.slice(0, 4).map(s => `
-                                    <a href="${s.url}" target="_blank" rel="noopener" class="source-chip" data-source-num="${s.num}" title="${s.title}">
+                                    <a href="${escapeHTML(normalizeSourceUrl(s.url))}" target="_blank" rel="noopener" class="source-chip" data-source-num="${s.num}" title="${escapeHTML(s.title)}">
                                         <span class="source-chip-num">${s.num}</span>
-                                        <span>${s.domain}</span>
+                                        <span>${escapeHTML(formatSourceDomainLabel(s.domain, s.url))}</span>
                                     </a>
                                 `).join('')}
                             </div>
@@ -9622,6 +9682,40 @@ function deleteThread(threadId) {
     }
 }
 
+function isPrivateBackendHost() {
+    return Boolean(
+        (typeof document !== "undefined" && document.querySelector('meta[name="cortex-backend"]')) ||
+        (typeof window !== "undefined" && window.CortexPrivateAssistant && window.CortexPrivateAssistant.backendAvailable)
+    );
+}
+
+function syncSidebarFooterForHost() {
+    if (typeof document === "undefined") return false;
+    const hasBackend = isPrivateBackendHost();
+    const vaultBtn = document.getElementById("btnOpenPrivateStage2");
+    const botBtn = document.getElementById("btnOpenAutonomousBot");
+    const digestBtn = document.getElementById("btnGenerateMorningDigest");
+
+    if (vaultBtn) {
+        vaultBtn.hidden = !hasBackend;
+        vaultBtn.style.display = hasBackend ? "" : "none";
+    }
+    if (botBtn) {
+        botBtn.hidden = !hasBackend;
+        botBtn.style.display = hasBackend ? "" : "none";
+    }
+    if (digestBtn) {
+        digestBtn.hidden = hasBackend;
+        digestBtn.style.display = hasBackend ? "none" : "";
+    }
+    if (!hasBackend && typeof window !== "undefined" && window.CortexAutonomousBot) {
+        if (window.CortexAutonomousBot.timerId && typeof window.CortexAutonomousBot.stop === "function") {
+            window.CortexAutonomousBot.stop();
+        }
+    }
+    return hasBackend;
+}
+
 function updateGatewayStatusBadge() {
     const badge = document.getElementById("gatewayStatusBadge");
     if (!badge) return;
@@ -9630,17 +9724,22 @@ function updateGatewayStatusBadge() {
     const openaiKey = (appState.settings?.apiKeys?.openai || localStorage.getItem("ambu_key_openai") || "").trim();
     const claudeKey = (appState.settings?.apiKeys?.claude || localStorage.getItem("ambu_key_claude") || "").trim();
     const localOn = Boolean(window.CortexLocalAI && window.CortexLocalAI.isEnabled());
+    const localVerified = Boolean(
+        window.CortexLocalAI &&
+        typeof window.CortexLocalAI.isOllamaVerified === "function" &&
+        window.CortexLocalAI.isOllamaVerified()
+    );
     const pa = window.CortexPrivateAssistant || null;
     const hasBackend = Boolean(pa && pa.backendAvailable);
 
-    if (localOn) {
+    if ((localOn || hasBackend) && localVerified) {
         const lCfg = window.CortexLocalAI.getConfig();
-        const modelLabel = lCfg.model || "no model selected";
+        const modelLabel = window.CortexLocalAI.lastOllamaModel || (pa && pa.ollamaSelectedModel) || lCfg.model || "gpt-oss:20b";
         const fallbackLabel = lCfg.allowOpenRouterFallback ? "Cloud fallback on" : "Cloud fallback off";
         badge.style.background = "rgba(16, 185, 129, 0.08)";
         badge.style.borderColor = "rgba(16, 185, 129, 0.25)";
-        badge.innerHTML = `<span class="status-dot-pulse"></span> <span id="gatewayStatusText">Local AI · ${modelLabel}</span>`;
-        badge.title = `Private local server ${lCfg.endpoint || "localhost"} · ${fallbackLabel}`;
+        badge.innerHTML = `<span class="status-dot-pulse"></span> <span id="gatewayStatusText">Running on local Ollama · ${escapeHTML(modelLabel)}</span>`;
+        badge.title = `Running on local Ollama (${modelLabel}) · ${fallbackLabel}`;
     } else if (hasBackend && pa.openRouterConfiguredInEnv && pa.cloudCallsEnabled) {
         badge.style.background = "rgba(16, 185, 129, 0.08)";
         badge.style.borderColor = "rgba(16, 185, 129, 0.25)";
@@ -11714,6 +11813,11 @@ window.deleteThread = deleteThread;
 window.switchThread = switchThread;
 window.testOpenRouterApiKeyNow = testOpenRouterApiKeyNow;
 window.removeOpenRouterApiKey = removeOpenRouterApiKey;
+window.normalizeSourceUrl = normalizeSourceUrl;
+window.formatSourceDomainLabel = formatSourceDomainLabel;
+window.isPrivateBackendHost = isPrivateBackendHost;
+window.syncSidebarFooterForHost = syncSidebarFooterForHost;
+window.updateGatewayStatusBadge = updateGatewayStatusBadge;
 window.toggleApiKeyVisibility = toggleApiKeyVisibility;
 window.testDiscordWebhook = testDiscordWebhook;
 window.fetchLatestModelsAuto = fetchLatestModelsAuto;

@@ -45,11 +45,12 @@ def test_static_bindings():
     critical_elements = [
         "btnMobileToggle", "btnMobileCloseSidebar", "sidebarOverlay", "appSidebar",
         "btnOpenLibrary", "btnOpenSettings", "btnOpenReleaseNotes", "btnGenerateMorningDigest",
+        "btnOpenAutonomousBot", "btnOpenPrivateStage2", "btnBotGenerateDigest",
         "btnClearHistory", "searchForm", "searchInput", "btnSubmitSearch",
         "docFileInput", "attachedFilesBar",
         "standardInputRow", "compareInputRow", "compareInputA", "compareInputB",
         "btnSubmitCompare", "btnCancelCompare",
-        "btnToggleWatchdog", "libraryModal", "settingsModal", "releaseNotesModal",
+        "libraryModal", "settingsModal", "releaseNotesModal",
         "threadHistoryList", "viewScrollArea", "emptyHeroView", "activeThreadContainer"
     ]
     
@@ -170,12 +171,12 @@ def test_full_cortex_suite():
         assert len(items) >= 5, f"Expected >= 5 models in @ mention menu, got {len(items)}"
         print(f"PASS: @ Mention autocomplete menu rendered with {len(items)} model options.")
         
-        # Click hint tag
-        hint_btn = driver.find_element(By.XPATH, "//button[contains(text(), '@sonnet')]")
-        hint_btn.click()
+        # Click first @ mention item from autocomplete menu
+        items[0].click()
         time.sleep(0.3)
-        assert "@sonnet" in search_input.get_attribute("value"), "@sonnet tag not inserted by hint button!"
-        print("PASS: Quick Tag hint clicked -> Successfully inserted @sonnet tag into search box.")
+        val_after_at = search_input.get_attribute("value")
+        assert "@" in val_after_at and len(val_after_at.strip()) > 1, f"@ model tag not inserted! Got: {val_after_at}"
+        print(f"PASS: @ Mention option clicked -> Inserted model tag '{val_after_at.strip()}' into search box.")
         
         # 1.6 Sidebar Desks Navigation
         print("--> Testing Sidebar Research Desk Switching across all 5 categories...")
@@ -209,13 +210,15 @@ def test_full_cortex_suite():
         print("PASS: Settings modal opened & closed cleanly.")
         
         # Release Notes Modal
+        driver.execute_script("window.openReleaseNotesModal();")
+        time.sleep(0.3)
         rn_modal = driver.find_element(By.ID, "releaseNotesModal")
-        modal_content = rn_modal.get_attribute("innerText") or rn_modal.text
-        assert "5.0.0" in modal_content, f"Version 5.0.0 not found in release notes modal! Content: {modal_content}"
+        modal_content = rn_modal.get_attribute("innerText") or rn_modal.get_attribute("textContent") or rn_modal.text
+        assert "7.4.1" in modal_content and "5.0.0" in modal_content, f"Version 7.4.1 or 5.0.0 not found in release notes modal! Content: {modal_content[:200]}"
         driver.execute_script("window.closeReleaseNotesModal();")
         time.sleep(0.3)
         assert "active" not in rn_modal.get_attribute("class"), "Release Notes modal failed to close!"
-        print("PASS: Release Notes modal v5.0.0 opened & verified.")
+        print("PASS: Release Notes modal v7.4.1 & v5.0.0 opened & verified.")
         
         # 1.8 Full Top Bar Market Tickers Test (GOLD, SILVER, COPPER, OIL, S&P 500, NASDAQ, US 10Y, VIX)
         print("--> Testing All 8 Market Ticker Pills & Deep Domain Relevance...")
@@ -279,9 +282,14 @@ def test_full_cortex_suite():
             assert "active" in threads[1].get_attribute("class"), "Target thread did not activate on click!"
             print("PASS: Multi-thread sidebar switching verified.")
 
-        # 1.11 Executive Daily Digest Trigger & Accordion Audit
-        print("--> Testing Executive Daily Digest Synthesis & Accordion Drawer...")
+        # 1.11 Dual Host Sidebar Footer & Daily Digest Layout Audit
+        print("--> Testing Dual Host Sidebar Footer Layouts & Daily Digest Accordion Drawer...")
+        assert not driver.find_element(By.ID, "btnOpenPrivateStage2").is_displayed(), "Public site must hide Private Vault & Advisor"
+        assert not driver.find_element(By.ID, "btnOpenAutonomousBot").is_displayed(), "Public site must hide Research Bot"
+        assert len(driver.find_elements(By.CSS_SELECTOR, ".top-header #btnOpenAutonomousBot")) == 0, "No duplicate bot button in top header"
+
         digest_btn = driver.find_element(By.ID, "btnGenerateMorningDigest")
+        assert digest_btn.is_displayed() and "Daily Digest" in digest_btn.text
         digest_btn.click()
         WebDriverWait(driver, 12).until(
             EC.presence_of_element_located((By.CLASS_NAME, "btn-digest-accordion"))
@@ -292,9 +300,40 @@ def test_full_cortex_suite():
         acc_btn = driver.find_element(By.CLASS_NAME, "btn-digest-accordion")
         driver.execute_script("arguments[0].click();", acc_btn)
         time.sleep(0.4)
-        acc_body = driver.find_element(By.ID, "acc-card-1")
+        acc_body = driver.find_element(By.CSS_SELECTOR, "[id^='acc-card-1']")
         assert "open" in acc_body.get_attribute("class"), "Accordion drawer failed to open!"
-        print("PASS: Executive Daily Digest synthesized with interactive accordion drawer verified.")
+        print("PASS: Public static layout verified (Daily Digest + accordion drawer; private/bot hidden).")
+
+        # Verify Private/Backend sidebar layout + Research Bot modal 'Generate today's digest'
+        driver.execute_script("""
+          const m = document.createElement('meta');
+          m.name = 'cortex-backend';
+          m.content = '1';
+          document.head.appendChild(m);
+          window.CortexPrivateAssistant = window.CortexPrivateAssistant || {};
+          window.CortexPrivateAssistant.backendAvailable = true;
+          if (typeof window.syncSidebarFooterForHost === 'function') window.syncSidebarFooterForHost();
+        """)
+        time.sleep(0.3)
+        assert driver.find_element(By.ID, "btnOpenPrivateStage2").is_displayed(), "Backend host must show Private Vault & Advisor"
+        bot_btn = driver.find_element(By.ID, "btnOpenAutonomousBot")
+        assert bot_btn.is_displayed() and "Research Bot" in bot_btn.text
+        assert not driver.find_element(By.ID, "btnGenerateMorningDigest").is_displayed(), "Backend host must hide standalone Daily Digest button"
+        bot_btn.click()
+        time.sleep(0.4)
+        bot_digest_btn = driver.find_element(By.ID, "btnBotGenerateDigest")
+        assert bot_digest_btn.is_displayed() and "Generate today's digest" in bot_digest_btn.text
+        bot_digest_btn.click()
+        WebDriverWait(driver, 12).until(
+            lambda d: d.execute_script("return !window.appState || !window.appState.isSearching")
+        )
+        # Switch back to public layout assertions for responsive tablet/phone checks below
+        driver.execute_script("""
+          document.querySelectorAll('meta[name=\"cortex-backend\"]').forEach(el => el.remove());
+          if (window.CortexPrivateAssistant) window.CortexPrivateAssistant.backendAvailable = false;
+          if (typeof window.syncSidebarFooterForHost === 'function') window.syncSidebarFooterForHost();
+        """)
+        print("PASS: Backend host sidebar layout & in-modal 'Generate today's digest' verified.")
         
         # ==========================================
         # 2. TABLET VIEWPORT (768x1024)
