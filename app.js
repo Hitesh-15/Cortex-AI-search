@@ -4406,7 +4406,7 @@ async function synthesizeAIResponse(query, sources, focusMode, effortLevel, effo
         let noticeBanner = "";
         if (serverKeyTrulyReady) {
             noticeBanner = `<div class="api-key-error-card" style="background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.35); padding: 12px 14px; border-radius: 8px; margin-bottom: 12px;"><h4 style="color: #38bdf8; margin: 0 0 6px 0; font-size: 0.9rem;"><i class="fa-solid fa-key"></i> OpenRouter Server Key Ready</h4><p style="color: #cbd5e1; font-size: 0.82rem; margin: 0;">${escapeHTML(reason)}${needsSignInBtn}</p></div>`;
-        } else if (localRoute.routeMode === "public_extractive") {
+        } else if (localRoute.routeMode === "public_extractive" || localRoute.routeMode === "demo_proxy_off") {
             noticeBanner = `<div class="cortex-status-line" data-status-mode="public_extractive" style="background: rgba(148, 163, 184, 0.08); border: 1px solid rgba(148, 163, 184, 0.25); padding: 10px 14px; border-radius: 8px; margin-bottom: 12px; color: #cbd5e1; font-size: 0.82rem;"><i class="fa-solid fa-circle-info text-cyan"></i> ${escapeHTML(reason)}</div>`;
         } else if (localRoute.routeMode === "cloud_disabled") {
             const titleTxt = localRoute.noticeTitle || "Key found, cloud calls switched off";

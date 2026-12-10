@@ -1,0 +1,297 @@
+"""Part B public demo proxy tests ($0.00 mocked). The auto router is not permitted for visitors."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import unittest
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _find_node_exe() -> str | None:
+    node = shutil.which("node") or shutil.which("node.exe")
+    if node:
+        return node
+    local_node = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "nodejs" / "node.exe"
+    return str(local_node) if local_node.exists() else None
+
+
+class TestDemoProxyWorker(unittest.TestCase):
+    def test_worker_origin_model_caps_and_disabled_flag(self) -> None:
+        node = _find_node_exe()
+        self.assertIsNotNone(node, "Node.js is required")
+        res = subprocess.run(
+            [node, "tests/demo_proxy_worker_check.mjs"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(res.returncode, 0, f"STDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}")
+        out = json.loads(res.stdout.strip().splitlines()[-1])
+        self.assertTrue(out["ok"])
+        self.assertGreaterEqual(out["checks"], 16)
+
+    def test_config_has_no_secret_and_defaults_off(self) -> None:
+        toml = (REPO_ROOT / "workers" / "wrangler.toml").read_text(encoding="utf-8")
+        client = (REPO_ROOT / "src" / "core" / "demo_proxy_client.js").read_text(encoding="utf-8")
+        core = (REPO_ROOT / "workers" / "demo_proxy_core.js").read_text(encoding="utf-8")
+        self.assertIn('DEMO_PROXY_ENABLED = "false"', toml)
+        self.assertNotIn("sk-or-", toml)
+        self.assertNotIn("OPENROUTER_API_KEY =", toml)
+        self.assertIn('const DEMO_PROXY_BASE_URL = "";', client)
+        self.assertNotIn("console.log", core)
+        self.assertNotIn("sk-or-", core)
+        guide = (REPO_ROOT / "docs" / "deployment" / "PART-B-DEPLOY.md").read_text(encoding="utf-8")
+        self.assertIn("workers.dev", guide)
+        self.assertIn("wrangler secret put OPENROUTER_API_KEY", guide)
+        self.assertIn("Google Cloud DNS", guide)
+        self.assertIn("NOT DEPLOYED", guide)
+        self.assertIn("Visitors may use only fixed, named cheap models", guide)
+        # openrouter/auto is not permitted
+        self.assertIn("`openrouter/auto` is not permitted", guide)
+
+
+class TestDemoProxySiteRoute(unittest.TestCase):
+    def setUp(self) -> None:
+        self.node_exe = _find_node_exe()
+        self.assertIsNotNone(self.node_exe, "Node.js is required")
+
+    def _run(self, script: str) -> dict:
+        res = subprocess.run(
+            [self.node_exe, "-e", script],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(res.returncode, 0, f"STDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}")
+        return json.loads(res.stdout.strip().splitlines()[-1])
+
+    def test_visitor_proxy_owner_key_and_kill_switch(self) -> None:
+        probe = r"""
+const fs = require("fs");
+const vm = require("vm");
+
+function makeHarness(seedLS = {}, fetchImpl = null, paOverride = null) {
+  const ls = new Map(Object.entries(seedLS));
+  const fetchCalls = [];
+  const ctx = {
+    console: { log: () => {}, warn: () => {}, error: () => {}, info: () => {} },
+    localStorage: {
+      getItem: (k) => (ls.has(k) ? ls.get(k) : null),
+      setItem: (k, v) => ls.set(k, String(v)),
+      removeItem: (k) => ls.delete(k)
+    },
+    sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    document: {
+      readyState: "complete",
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      getElementById: () => null,
+      addEventListener: () => {}
+    },
+    navigator: {},
+    location: { origin: "https://ai.ambulkar.com", href: "https://ai.ambulkar.com/", search: "", hash: "" },
+    URL, Date, Math, JSON, TextDecoder, TextEncoder,
+    AbortSignal: { timeout: () => undefined },
+    setTimeout: (fn) => 0, clearTimeout: () => {},
+    setInterval: () => 0, clearInterval: () => {},
+    addEventListener: () => {}, removeEventListener: () => {},
+    crypto: { getRandomValues: (arr) => arr.fill(1) },
+    fetch: async (url, opts = {}) => {
+      const call = { url: String(url), body: opts && opts.body ? String(opts.body) : "" };
+      fetchCalls.push(call);
+      if (fetchImpl) return fetchImpl(call);
+      return { ok: false, status: 404, json: async () => ({}) };
+    },
+    window: null
+  };
+  ctx.window = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync("src/core/browser_spend_guard.js", "utf8"), ctx);
+  vm.runInContext(fs.readFileSync("src/core/demo_proxy_client.js", "utf8"), ctx);
+  vm.runInContext(fs.readFileSync("src/core/local_ai_gateway.js", "utf8"), ctx);
+  vm.runInContext(fs.readFileSync("app.js", "utf8"), ctx);
+  if (paOverride) ctx.window.CortexPrivateAssistant = paOverride;
+  ctx.window.CortexBrowserSpendGuard.resetForTests();
+  return { ctx, fetchCalls };
+}
+
+const sources = [{ title: "CPI release", domain: "bls.gov", url: "https://www.bls.gov/cpi/", snippet: "The CPI rose.", num: 1 }];
+const proxyUrl = "https://demo.example.test";
+
+function proxyFetch(payload) {
+  return async () => ({
+    ok: true,
+    status: payload.status || 200,
+    json: async () => payload.json
+  });
+}
+
+(async () => {
+  const quiet = makeHarness();
+  const quietSyn = await quiet.ctx.synthesizeAIResponse("What is CPI?", sources, "all", "medium", "medium");
+
+  const demo = makeHarness({}, proxyFetch({
+    json: {
+      ok: true,
+      answer: "The CPI rose 2.5 percent year over year.",
+      model: "google/gemini-2.5-flash",
+      prompt_tokens: 11,
+      completion_tokens: 8,
+      total_tokens: 19,
+      cost_usd: 0.00002,
+      cost_source: "estimated",
+      latency_ms: 33
+    }
+  }));
+  demo.ctx.CORTEX_DEMO_PROXY_BASE_URL = proxyUrl;
+  const demoRoute = demo.ctx.window.CortexLocalAI.decidePublicCloudRoute({
+    hasBackend: false,
+    hasBrowserCloudKey: false,
+    serverConfigLoaded: false,
+    cloudCallsEnabled: null
+  });
+  const demoSyn = await demo.ctx.synthesizeAIResponse("What is CPI?", sources, "all", "medium", "medium");
+
+  const mini = makeHarness({}, proxyFetch({
+    json: {
+      ok: true,
+      answer: "A short public answer from the mini model.",
+      model: "openai/gpt-4o-mini",
+      prompt_tokens: 5,
+      completion_tokens: 6,
+      total_tokens: 11,
+      cost_usd: 0.00001,
+      cost_source: "openrouter",
+      latency_ms: 20
+    }
+  }));
+  mini.ctx.CORTEX_DEMO_PROXY_BASE_URL = proxyUrl;
+  mini.ctx.appState.settings.model = "openai/gpt-4o-mini";
+  const miniSyn = await mini.ctx.synthesizeAIResponse("What is CPI?", sources, "all", "medium", "medium");
+
+  const off = makeHarness({}, proxyFetch({
+    status: 503,
+    json: { ok: false, code: "DEMO_DISABLED", error: "Live demo is off" }
+  }));
+  off.ctx.CORTEX_DEMO_PROXY_BASE_URL = proxyUrl;
+  const offSyn = await off.ctx.synthesizeAIResponse("What is CPI?", sources, "all", "medium", "medium");
+
+  const capped = makeHarness({}, proxyFetch({
+    status: 429,
+    json: { ok: false, code: "VISITOR_DAILY_CAP", error: "Demo limit reached, try tomorrow" }
+  }));
+  capped.ctx.CORTEX_DEMO_PROXY_BASE_URL = proxyUrl;
+  const capSyn = await capped.ctx.synthesizeAIResponse("What is CPI?", sources, "all", "medium", "medium");
+
+  const owner = makeHarness({ ambu_key_openrouter: "owner-browser-key-placeholder" }, async (call) => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      model: "google/gemini-2.5-flash",
+      choices: [{ message: { content: "Owner answer using the saved browser key only." } }],
+      usage: { prompt_tokens: 30, completion_tokens: 12, total_tokens: 42, cost: 0.00004 }
+    })
+  }));
+  owner.ctx.CORTEX_DEMO_PROXY_BASE_URL = proxyUrl;
+  const ownerRoute = owner.ctx.window.CortexLocalAI.decidePublicCloudRoute({
+    hasBackend: false,
+    hasBrowserCloudKey: true,
+    serverConfigLoaded: false,
+    cloudCallsEnabled: null
+  });
+  const ownerSyn = await owner.ctx.synthesizeAIResponse("What is CPI?", sources, "all", "medium", "medium");
+
+  const killed = makeHarness({}, proxyFetch({
+    json: { ok: true, answer: "should not be used", model: "google/gemini-2.5-flash" }
+  }), {
+    backendAvailable: true,
+    openRouterConfiguredInEnv: true,
+    cloudCallsEnabled: false,
+    askLocalOllama: async () => ({ success: false, error: "offline" })
+  });
+  killed.ctx.CORTEX_DEMO_PROXY_BASE_URL = proxyUrl;
+  killed.ctx.window.CortexBrowserSpendGuard.setServerConfig({ cloud_calls_enabled: false });
+  const killedSyn = await killed.ctx.synthesizeAIResponse("What is CPI?", sources, "all", "medium", "medium");
+
+  const personal = makeHarness();
+  personal.ctx.CORTEX_DEMO_PROXY_BASE_URL = proxyUrl;
+  const personalRoute = await personal.ctx.window.CortexLocalAI.tryDeskAnswer("Summarize my notes", sources, null, { dataScope: "notes" });
+
+  console.log(JSON.stringify({
+    quiet: { html: quietSyn.answerHTML, model: quietSyn.modelName, fetches: quiet.fetchCalls, route: quietSyn.telemetry.routeMode },
+    demo: { html: demoSyn.answerHTML, model: demoSyn.modelName, telemetry: demoSyn.telemetry, fetches: demo.fetchCalls, route: demoRoute.route },
+    mini: { model: miniSyn.modelName, fetches: mini.fetchCalls, status: miniSyn.telemetry.statusLine },
+    off: { html: offSyn.answerHTML, model: offSyn.modelName, status: offSyn.telemetry.statusLine },
+    cap: { html: capSyn.answerHTML, model: capSyn.modelName, status: capSyn.telemetry.statusLine },
+    owner: { html: ownerSyn.answerHTML, model: ownerSyn.modelName, telemetry: ownerSyn.telemetry, fetches: owner.fetchCalls, route: ownerRoute.route },
+    killed: { html: killedSyn.answerHTML, fetches: killed.fetchCalls, status: killedSyn.telemetry.statusLine },
+    personal: { route: personalRoute.routeMode, fetches: personal.fetchCalls }
+  }));
+})().catch((err) => {
+  console.error(err && err.stack ? err.stack : err);
+  process.exit(1);
+});
+"""
+        out = self._run(probe)
+
+        self.assertIn("Live AI answers aren&#039;t on for this public demo yet. Showing a summary of the sources.", out["quiet"]["html"])
+        self.assertEqual(out["quiet"]["fetches"], [])
+        self.assertEqual(out["quiet"]["model"], "Source Summary (Extractive)")
+
+        self.assertEqual(out["demo"]["route"], "demo_proxy")
+        self.assertEqual(out["demo"]["telemetry"]["statusLine"], "Answered by the public demo")
+        self.assertIn("Answered by the public demo", out["demo"]["html"])
+        self.assertEqual(out["demo"]["model"], "google/gemini-2.5-flash")
+        demo_chats = [call for call in out["demo"]["fetches"] if call["url"].endswith("/api/demo/chat")]
+        self.assertEqual(len(demo_chats), 1)
+        self.assertTrue(all(call["url"].startswith("https://demo.example.test") for call in out["demo"]["fetches"]))
+        demo_body = json.loads(demo_chats[0]["body"])
+        self.assertEqual(set(demo_body.keys()), {"question", "model"})
+        self.assertEqual(demo_body["question"], "What is CPI?")
+        self.assertEqual(demo_body["model"], "google/gemini-2.5-flash")
+        self.assertNotIn("openrouter.ai", demo_chats[0]["url"])
+
+        mini_chats = [call for call in out["mini"]["fetches"] if str(call["url"]).endswith("/api/demo/chat")]
+        self.assertEqual(len(mini_chats), 1)
+        mini_body = json.loads(mini_chats[0]["body"])
+        self.assertEqual(mini_body["model"], "openai/gpt-4o-mini")
+        self.assertEqual(out["mini"]["status"], "Answered by the public demo")
+
+        self.assertEqual(out["off"]["status"], "Live demo is off")
+        self.assertIn("Live demo is off", out["off"]["html"])
+        self.assertNotIn("Answered by the public demo", out["off"]["html"])
+        self.assertEqual(out["off"]["model"], "Source Summary (Extractive)")
+
+        self.assertEqual(out["cap"]["status"], "Demo limit reached, try tomorrow")
+        self.assertIn("Demo limit reached, try tomorrow", out["cap"]["html"])
+        self.assertNotIn("Answered by the public demo", out["cap"]["html"])
+        self.assertEqual(out["cap"]["model"], "Source Summary (Extractive)")
+
+        self.assertEqual(out["owner"]["route"], "browser_direct")
+        self.assertEqual(out["owner"]["telemetry"]["statusLine"], "Using your OpenRouter key")
+        self.assertEqual(out["owner"]["telemetry"]["routeMode"], "browser_direct")
+        self.assertTrue(out["owner"]["fetches"])
+        self.assertTrue(all("openrouter.ai" in call["url"] for call in out["owner"]["fetches"]))
+        self.assertTrue(all("/api/demo/chat" not in call["url"] for call in out["owner"]["fetches"]))
+
+        self.assertIn("Key found, cloud calls switched off", out["killed"]["html"])
+        self.assertEqual(out["killed"]["fetches"], [])
+
+        self.assertNotEqual(out["personal"].get("route"), "demo_proxy")
+        self.assertTrue(all("/api/demo/chat" not in call["url"] for call in out["personal"]["fetches"]))
+
+    def test_lab_site_has_no_live_demo_panel(self) -> None:
+        html = (REPO_ROOT / "showcase" / "site" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("sample data", html.lower())
+        self.assertIn("https://ai.ambulkar.com", html)
+        self.assertNotIn("/api/demo/chat", html)
+        self.assertNotIn("DEMO_PROXY_BASE_URL", html)
