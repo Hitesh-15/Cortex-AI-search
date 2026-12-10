@@ -870,5 +870,83 @@ vm.runInContext(fs.readFileSync("app.js", "utf8"), ctx);
             self.assertIsNone(key_pat.search(txt), f"Unexpected OpenRouter key literal in {rel}")
 
 
+class TestPartBVisitorModelAllowlist(unittest.TestCase):
+    """Plan-only guard: visitors on the public demo proxy may not use the auto router."""
+
+    _PERMITTED = ("google/gemini-2.5-flash", "openai/gpt-4o-mini")
+    _BANNED = "openrouter/auto"
+    _REQUIRED_SENTENCE = "Visitors may use only fixed, named cheap models"
+    _TEXT_SUFFIXES = {".md", ".py", ".js", ".html", ".toml", ".json", ".txt", ".yml", ".yaml"}
+    _SKIP_DIRS = {".git", "__pycache__", "node_modules", ".venv", "venv", "data"}
+
+    def test_part_b_plan_permits_only_fixed_named_cheap_models(self) -> None:
+        build = (REPO_ROOT / "BUILD.md").read_text(encoding="utf-8")
+        part_b = build.split("## 3. Part B", 1)[1].split("## 4. Part C", 1)[0]
+        self.assertIn(self._REQUIRED_SENTENCE, part_b)
+        allow = re.search(r"\*\*Model allowlist:\*\* (.+)", part_b)
+        self.assertIsNotNone(allow, "Part B model allowlist bullet missing")
+        bullet = allow.group(1)
+        permitted = re.search(
+            rf"{re.escape(self._REQUIRED_SENTENCE)} \(([^)]+)\)",
+            bullet,
+        )
+        self.assertIsNotNone(permitted, bullet)
+        model_ids = re.findall(r"`([^`]+)`", permitted.group(1))
+        self.assertEqual(tuple(model_ids), self._PERMITTED)
+        self.assertNotIn(self._BANNED, model_ids)
+        self.assertIn(f"`{self._BANNED}` is not permitted", bullet)
+        self.assertIsNone(
+            re.search(r"[\[{(][^\]})]*openrouter/auto[^\]})]*[\]})]", part_b),
+            "Part B still lists openrouter/auto inside an allowlist",
+        )
+        decision = build.split("### Approved Decisions", 1)[1]
+        self.assertIn(self._REQUIRED_SENTENCE, decision)
+        self.assertIn(f"`{self._BANNED}` is not permitted on the visitor allowlist", decision)
+        for rel in ("RELEASE_NOTES.md", "index.html", "PROGRESS.md"):
+            notes = (REPO_ROOT / rel).read_text(encoding="utf-8")
+            self.assertIn(self._REQUIRED_SENTENCE, notes, rel)
+            self.assertIn(self._BANNED, notes, rel)
+
+    def test_no_visitor_demo_allowlist_permits_auto_router(self) -> None:
+        rejection = re.compile(
+            r"not permitted|not a permitted|is not on the visitor|removed `?openrouter/auto",
+            re.IGNORECASE,
+        )
+        visitor_ctx = re.compile(
+            r"DEMO_PROXY|/api/demo|Model allowlist|visitor allowlist|visitor model|demo proxy",
+            re.IGNORECASE,
+        )
+        listed = re.compile(r"[`'\"]openrouter/auto[`'\"]|openrouter/auto\s*[,\]}]")
+        offenders: list[str] = []
+        for path in REPO_ROOT.rglob("*"):
+            if not path.is_file():
+                continue
+            if any(part in self._SKIP_DIRS for part in path.parts):
+                continue
+            if path.suffix.lower() not in self._TEXT_SUFFIXES and not path.name.endswith(".example"):
+                continue
+            rel = path.relative_to(REPO_ROOT).as_posix()
+            if rel == "tests/test_part_a_honesty.py":
+                continue
+            try:
+                lines = path.read_text(encoding="utf-8").splitlines()
+            except (UnicodeDecodeError, OSError):
+                continue
+            for idx, line in enumerate(lines, start=1):
+                if self._BANNED not in line or not listed.search(line):
+                    continue
+                window = "\n".join(lines[max(0, idx - 6): idx + 5])
+                if not visitor_ctx.search(window):
+                    continue
+                if rejection.search(line):
+                    continue
+                offenders.append(f"{rel}:{idx}: {line.strip()}")
+        self.assertEqual(
+            offenders,
+            [],
+            "openrouter/auto is still permitted for visitors:\n" + "\n".join(offenders),
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
