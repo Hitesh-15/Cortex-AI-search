@@ -239,7 +239,11 @@ GitHub Pages (`ai.ambulkar.com`) is a static file host with no server-side runti
 
 ---
 
-## 4. Part C — Continue a Search Across Laptop & Phone (`feat/cross-device-threads`, `v7.4.3`)
+## 4. Part C — Laptop Route and Cross-Device Threads (`feat/part-c-sync-no-browser-key`, `v7.4.3`) *(Coded — Not Deployed)*
+
+The browser no longer stores an OpenRouter key. The owner laptop, reached over Tailscale HTTPS, answers with the key in its `.env`. If that laptop is unreachable within 1.2 seconds, the page uses the Part B demo proxy, then a source summary. Threads sync only to `/api/owner/threads` on that laptop. The same thread id keeps the newer `updatedAt` (last edit wins). A tie keeps the laptop copy.
+
+## 4a. Original Part C plan — Continue a Search Across Laptop & Phone (`feat/cross-device-threads`, `v7.4.3`)
 
 ### Problem Summary (Observed Today)
 - `src/core/firebase_sync.js` calls `pushAllLocalThreads()` after Google/Email sign-in (`324`, `361`), which only pushes `appState.threads` via `POST /api/threads` (`saveThread`).

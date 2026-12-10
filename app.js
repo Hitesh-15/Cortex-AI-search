@@ -295,10 +295,10 @@ var appState = {
         costRouting: localStorage.getItem("ambu_cost_routing") || "min_cost",
         autoUpdateModels: localStorage.getItem("ambu_auto_update") !== "false",
         apiKeys: {
-            openai: localStorage.getItem("ambu_key_openai") || "",
-            claude: localStorage.getItem("ambu_key_claude") || "",
-            deepseek: localStorage.getItem("ambu_key_deepseek") || "",
-            openrouter: localStorage.getItem("ambu_key_openrouter") || ""
+            openai: "",
+            claude: "",
+            deepseek: "",
+            openrouter: ""
         }
     }
 };
@@ -456,6 +456,7 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 
 function initCortexApp() {
+    purgeBrowserOpenRouterKeys();
     if (typeof cortexTemporal !== "undefined" && typeof cortexTemporal.tickClock === "function") {
         cortexTemporal.tickClock();
     }
@@ -722,98 +723,10 @@ var DYNAMIC_MODEL_CATALOG = JSON.parse(localStorage.getItem("cortex_dynamic_mode
 async function fetchLatestModelsAuto(isManual = false) {
     const btnRefresh = document.getElementById("btnRefreshModels");
     if (btnRefresh && isManual) {
-        btnRefresh.querySelector("i")?.classList.add("fa-spin");
+        const icon = btnRefresh.querySelector("i");
+        if (icon) icon.classList.remove("fa-spin");
     }
-
-    const key = appState.settings.apiKeys.openrouter || localStorage.getItem("ambu_key_openrouter") || "";
-    const headers = {};
-    if (key) {
-        headers["Authorization"] = `Bearer ${key}`;
-    }
-
-    try {
-        const res = await fetch("https://openrouter.ai/api/v1/models", { headers });
-        if (res.ok) {
-            const data = await res.json();
-            if (data.data && Array.isArray(data.data)) {
-                const fetchedModels = data.data;
-
-                // Update MODEL_PRICING matrix & Dynamic Model Catalog dynamically
-                fetchedModels.forEach(m => {
-                    if (m.id && m.name) {
-                        DYNAMIC_MODEL_CATALOG[m.id] = m.name;
-                    }
-                    const rawPrompt = parseFloat(m.pricing?.prompt);
-                    const rawCompletion = parseFloat(m.pricing?.completion);
-
-                    let promptPrice = 0.20;
-                    let completionPrice = 0.60;
-
-                    if (!isNaN(rawPrompt) && rawPrompt >= 0) {
-                        promptPrice = rawPrompt * 1000000;
-                    }
-                    if (!isNaN(rawCompletion) && rawCompletion >= 0) {
-                        completionPrice = rawCompletion * 1000000;
-                    }
-
-                    if (m.id.includes(":free") || m.id.includes("free")) {
-                        promptPrice = 0.0;
-                        completionPrice = 0.0;
-                    }
-
-                    MODEL_PRICING[m.id] = {
-                        input: promptPrice,
-                        output: completionPrice,
-                        tier: (m.id.includes("pro") || m.id.includes("opus") || m.id.includes("r1") || m.id.includes("reasoning")) ? "reasoning" : "fast"
-                    };
-                });
-
-                try {
-                    localStorage.setItem("cortex_dynamic_model_catalog", JSON.stringify(DYNAMIC_MODEL_CATALOG));
-                } catch (storeErr) {}
-
-                // Update dynamic trusted frontier @ mention list across all 7 families
-                if (typeof buildTrustedFrontierMentionList === "function") {
-                    buildTrustedFrontierMentionList(fetchedModels);
-                }
-
-                // Keep UI dropdown prioritized with the latest frontier models
-                PROVIDER_MODELS.openrouter = [
-                    { id: "openrouter/auto", name: "⚡ Smart Auto Router (Frontier Auto-Select)" },
-                    { id: "opus", name: "👑 Claude Opus 5 (Maximum Frontier Intelligence)" },
-                    { id: "deep", name: "🧠 Claude Sonnet 5 / Claude 3.7 Sonnet" },
-                    { id: "fast", name: "⚡ Gemini 3.7 Flash / Gemini 2.5 Flash" },
-                    { id: "grok", name: "🎯 Grok 4.6 / Grok 3 / Grok 2" },
-                    { id: "openai", name: "🔮 OpenAI o3-mini (High-Precision Reasoning)" },
-                    { id: "deepseek", name: "🧪 DeepSeek R1 / V3" },
-                    { id: "parallel", name: "🚀 Parallel: Gemini Flash ➔ Claude Sonnet" },
-                    { id: "free", name: "🎁 100% Free Neural Tier (0 Token Spend)" }
-                ];
-
-                populateChatModelSelector();
-                if (document.getElementById("modelSelect")) {
-                    updateModelDropdownOptions(appState.settings.provider || "openrouter");
-                }
-
-                if (isManual) {
-                    alert(`✅ Dynamic Model Sync Complete! Connected to ${fetchedModels.length} models across all tiers.`);
-                }
-            }
-        } else {
-            if (isManual) {
-                alert(`⚠️ Note: Fetched default model catalog.`);
-            }
-        }
-    } catch (e) {
-        console.log("Model discovery notice:", e);
-        if (isManual) {
-            alert("⚠️ Model Registry Synced (Local Catalog Active).");
-        }
-    } finally {
-        if (btnRefresh && isManual) {
-            btnRefresh.querySelector("i")?.classList.remove("fa-spin");
-        }
-    }
+    return false;
 }
 
 // Navigation & Event Listeners
@@ -2628,7 +2541,7 @@ async function runAsyncSearchPipeline(userQuery) {
             <span class="text-muted"><i class="fa-solid fa-brain fa-pulse text-cyan"></i> ${(() => {
                 const pa = window.CortexPrivateAssistant || null;
                 const serverReady = Boolean(pa && pa.backendAvailable && pa.openRouterConfiguredInEnv && pa.cloudCallsEnabled);
-                const hasOwnerKey = Boolean(localStorage.getItem("ambu_key_openrouter") || appState.settings.apiKeys.openrouter || (window.CortexAuthVault?.getActiveKey && CortexAuthVault.getActiveKey()));
+                const hasOwnerKey = false;
                 if (serverReady || (hasOwnerKey && !(pa && pa.backendAvailable))) return "Synthesizing response with OpenRouter...";
                 const localVerified = Boolean(
                     (window.CortexLocalAI && typeof window.CortexLocalAI.isOllamaVerified === "function" && window.CortexLocalAI.isOllamaVerified()) ||
@@ -2977,8 +2890,8 @@ function saveThreadsToLocalStorage() {
     const activeThread = (appState.threads || []).find(t => t.id === appState.activeThreadId);
     if (activeThread) activeThread.updatedAt = Date.now();
     localStorage.setItem("ambu_threads", JSON.stringify(appState.threads));
-    if (window.CortexFirebaseSync && window.CortexFirebaseSync.isSignedIn() && activeThread) {
-        window.CortexFirebaseSync.syncThread(activeThread);
+    if (window.CortexOwnerBackend && typeof window.CortexOwnerBackend.scheduleSync === "function") {
+        window.CortexOwnerBackend.scheduleSync();
     }
     if (typeof CortexLiveSyncEngine !== "undefined" && CortexLiveSyncEngine.schedulePush && localStorage.getItem("cortex_legacy_relay_enabled") === "true") {
         CortexLiveSyncEngine.schedulePush();
@@ -4359,14 +4272,14 @@ async function synthesizeAIResponse(query, sources, focusMode, effortLevel, effo
     let statusLine = "";
 
     let contentHTML = "";
-    const activeAuthKey = (typeof CortexAuthVault !== "undefined" && CortexAuthVault.getActiveKey) ? CortexAuthVault.getActiveKey() : "";
-    const orKey = activeAuthKey || appState.settings.apiKeys.openrouter || localStorage.getItem("ambu_key_openrouter") || "";
+    purgeBrowserOpenRouterKeys();
+    const orKey = "";
     const pa = window.CortexPrivateAssistant || null;
     const localGateway = window.CortexLocalAI;
     const localRoute = (localGateway && typeof localGateway.tryDeskAnswer === "function")
         ? await localGateway.tryDeskAnswer(query, sources, onStreamChunk, {
             dataScope: "public",
-            hasBrowserCloudKey: Boolean(apiKey || orKey),
+            hasBrowserCloudKey: false,
             explicitModel: (activeModel && activeModel.includes("/")) ? activeModel : "",
             onStatus: (statusMsg) => {
                 if (typeof onStreamChunk === "function" && statusMsg) {
@@ -5428,214 +5341,14 @@ function finalizeOpenRouterProviderResult(html, actualModel, promptText, rawOutp
 
 // Ultra-Fast OpenRouter Gateway with Real-Time SSE Token Streaming
 async function callOpenRouterProvider(query, sources, model, key, onStreamChunk = null, options = {}) {
-    const cleanKey = (key || "").trim();
-    if (!cleanKey) {
-        const fallback = await callEmbeddedFreeNeuralEngine(query, sources);
-        return {
-            html: (fallback && fallback.html) ? fallback.html : generateLocalSynthesizedAnswer(query, sources, appState.activeFocusMode, appState.activeEffortLevel),
-            modelUsed: "Source Summary (Extractive)"
-        };
-    }
-    const spendCheck = enforceBrowserCloudSpendCap("openrouter", model || "openrouter/auto", query, 1400, {
-        ownerBrowserKey: Boolean(options && options.ownerBrowserKey)
-    });
-    if (!spendCheck.allowed) {
-        const msg = spendCheck.error || "Direct browser OpenRouter call blocked by spend guard.";
-        const fallbackHtml = generateLocalSynthesizedAnswer(query, sources, appState.activeFocusMode, appState.activeEffortLevel);
-        return {
-            html: `<div class="api-limit-error-banner"><div class="api-limit-header"><strong>OpenRouter Spend Guard:</strong></div><div class="api-limit-desc">${escapeHTML(msg)}</div></div>${fallbackHtml}`,
-            modelUsed: "Blocked by Browser Spend Guard",
-            blocked: true,
-            error: msg
-        };
-    }
-
-    // Token-budgeted context scheduling: packs highest-relevance evidence passages within token budget
-    const sourceContext = buildTokenBudgetedSourceContext(sources, 2048);
-    let tier = (model || "").startsWith("openrouter:") ? model.replace("openrouter:", "") : (model || "openrouter/auto");
-
-    // Fast-Path Model Selection (Optimized for Sub-Second First-Token Latency)
-    let primaryModel = "google/gemini-3.7-flash";
-    let fallbackChain = ["google/gemini-3.7-flash", "google/gemini-2.5-flash", "google/gemini-2.0-flash-001", "openrouter/auto"];
-
-    if (tier === "free") {
-        primaryModel = "nvidia/nemotron-3.5-lightning:free";
-        fallbackChain = ["nvidia/nemotron-3.5-lightning:free", "google/gemini-2.0-flash-001:free", "meta-llama/llama-3.3-70b-instruct:free"];
-    } else if (tier === "opus") {
-        primaryModel = "anthropic/claude-opus-5";
-        fallbackChain = ["anthropic/claude-opus-5", "anthropic/claude-sonnet-5", "anthropic/claude-3-opus"];
-    } else if (tier === "fast" || tier === "gemini") {
-        primaryModel = "google/gemini-3.7-flash";
-        fallbackChain = ["google/gemini-3.7-flash", "google/gemini-2.5-flash", "google/gemini-2.0-flash-001"];
-    } else if (tier === "deep" || tier === "claude" || tier === "sonnet") {
-        primaryModel = "anthropic/claude-sonnet-5";
-        fallbackChain = ["anthropic/claude-sonnet-5", "anthropic/claude-3.7-sonnet", "anthropic/claude-3.5-sonnet"];
-    } else if (tier === "thinking" || tier === "ensemble") {
-        primaryModel = "anthropic/claude-3.7-sonnet:thinking";
-        fallbackChain = ["anthropic/claude-3.7-sonnet:thinking", "google/gemini-3.7-flash:thinking", "deepseek/deepseek-r1"];
-    } else if (tier === "grok") {
-        primaryModel = "x-ai/grok-4.6";
-        fallbackChain = ["x-ai/grok-4.6", "x-ai/grok-3", "x-ai/grok-2"];
-    } else if (tier === "openai" || tier === "gpt4" || tier === "o3") {
-        primaryModel = "openai/o3-mini";
-        fallbackChain = ["openai/o3-mini", "openai/gpt-4o-mini", "openai/gpt-4o"];
-    } else if (tier === "deepseek" || tier === "r1") {
-        primaryModel = "deepseek/deepseek-r1";
-        fallbackChain = ["deepseek/deepseek-r1", "deepseek/deepseek-chat"];
-    } else if (tier.includes("/")) {
-        primaryModel = tier;
-        fallbackChain = [tier, "openrouter/auto"];
-    }
-
-    const todayFull = cortexTemporal.getTodayFull();
-    const todayIso = cortexTemporal.getTodayIso();
-    const currentYear = cortexTemporal.getCurrentYear();
-
-    const prompt = `SYSTEM ROLE: You are Cortex (ai.ambulkar.com), a high-precision, direct AI search engine.
-${cortexTemporal.getSystemPromptContext()}
-
-User Search Query: "${query}"
-
-Verified Web Sources (Crawled on ${todayFull}):
-${sourceContext}
-
-Cortex Structured Answering Guidelines (4-Part Architecture):
-1. PART 1 - DIRECT ANSWER: Begin immediately with a concise, authoritative direct answer in the first 1-2 sentences with key terms in bold and inline citations (e.g. <span class="citation-ref">[1]</span>). No greetings or meta-filler.
-2. PART 2 - STRUCTURED CORE BREAKDOWN: Under an informative subheading (e.g. ### Core Mechanics & Architecture, or ### Key Developments & Milestones), present structured concept points. EVERY bullet point MUST begin with a bold concept title followed by clear factual explanation and citations (e.g. * **Concept Title:** Concise explanation <span class="citation-ref">[1]</span>).
-3. PART 3 - CONTEXT & IMPLICATIONS: Under a second informative subheading (e.g. ### Ecosystem Context & Implementation, or ### Significance & Real-World Impact), provide a fluid 2-3 sentence narrative deep dive connecting broader trade-offs, significance, or current developments.
-4. PART 4 - KEY TAKEAWAY: Conclude with a highlighted takeaway card:
-<div class="cortex-takeaway-card">
-  <div class="cortex-takeaway-label"><i class="fa-solid fa-lightbulb text-amber"></i> Key Takeaway</div>
-  <p class="cortex-takeaway-text">A sharp, high-level summary sentence capturing the definitive conclusion.</p>
-</div>
-5. GROUNDED INLINE CITATIONS: Ground every fact with clean inline citation markers referencing source numbers (e.g. <span class="citation-ref">[1]</span>, <span class="citation-ref">[2]</span>). Strip raw artifacts like "[pdf]" or "[PDF]".
-6. EXACT VERSION INTEGRITY: If the query specifies an exact version (e.g. "5.1", "3.7", "4o", "6", "Astra"), answer specifically for that exact version without downgrading or confusing it.
-7. SEMANTIC HTML FORMATTING: Format cleanly using semantic HTML tags (<h3>, <h4>, <p>, <ul>, <li>, <strong>, <code>). Do NOT wrap output in markdown code blocks.
-8. ZERO DISCLAIMERS: Never say "I have no clock" or "I cannot verify today's date". Answer with factual confidence.
-9. NO BIBLIOGRAPHY LIST: Do NOT append a duplicate "References" or "Sources" list at the bottom.
-10. LANGUAGE: Clear, crisp, professional English.`;
-
-    const t0 = Date.now();
-    try {
-        const wantsStreaming = typeof onStreamChunk === "function";
-        const bodyPayload = {
-            model: primaryModel,
-            models: fallbackChain,
-            stream: wantsStreaming,
-            max_tokens: 1600,
-            temperature: 0.2,
-            messages: [{ role: "user", content: prompt }]
-        };
-        if (wantsStreaming) {
-            bodyPayload.stream_options = { include_usage: true };
-        }
-
-        const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-            method: "POST",
-            headers: {
-                "Authorization": `Bearer ${cleanKey}`,
-                "Content-Type": "application/json",
-                "HTTP-Referer": "https://ai.ambulkar.com",
-                "X-Title": "Cortex Market Research Desk"
-            },
-            body: JSON.stringify(bodyPayload)
-        });
-
-        if (res.ok) {
-            if (wantsStreaming && res.body) {
-                // Real-Time SSE Token Streaming Reader
-                const reader = res.body.getReader();
-                const decoder = new TextDecoder("utf-8");
-                let accumulatedText = "";
-                let buffer = "";
-                let streamedUsage = null;
-                let streamedModel = primaryModel;
-
-                while (true) {
-                    const { done, value } = await reader.read();
-                    if (done) break;
-                    buffer += decoder.decode(value, { stream: true });
-                    const lines = buffer.split("\n");
-                    buffer = lines.pop() || "";
-
-                    for (const line of lines) {
-                        const trimmed = line.trim();
-                        if (!trimmed || trimmed === "data: [DONE]") continue;
-                        if (trimmed.startsWith("data: ")) {
-                            try {
-                                const json = JSON.parse(trimmed.substring(6));
-                                if (json.model) streamedModel = json.model;
-                                if (json.usage && typeof json.usage === "object") streamedUsage = json.usage;
-                                const delta = json.choices?.[0]?.delta?.content || "";
-                                if (delta) {
-                                    accumulatedText += delta;
-                                    onStreamChunk(accumulatedText);
-                                }
-                            } catch (e) {}
-                        }
-                    }
-                }
-
-                if (accumulatedText && accumulatedText.trim().length > 15) {
-                    const latencyMs = Date.now() - t0;
-                    if (isRefusalOrDeficient(accumulatedText)) {
-                        return {
-                            html: generateLocalSynthesizedAnswer(query, sources, appState.activeFocusMode, appState.activeEffortLevel),
-                            modelUsed: "Source Summary (Extractive)"
-                        };
-                    }
-                    return finalizeOpenRouterProviderResult(
-                        formatAIResponseHTML(accumulatedText, sources),
-                        streamedModel,
-                        prompt,
-                        accumulatedText,
-                        streamedUsage,
-                        latencyMs,
-                        spendCheck
-                    );
-                }
-            }
-
-            // Fallback non-streaming parse
-            const data = await res.json();
-            const latencyMs = Date.now() - t0;
-            const text = data.choices?.[0]?.message?.content || "";
-            const actualModel = data.model || primaryModel;
-            if (isRefusalOrDeficient(text)) {
-                return {
-                    html: generateLocalSynthesizedAnswer(query, sources, appState.activeFocusMode, appState.activeEffortLevel),
-                    modelUsed: "Source Summary (Extractive)"
-                };
-            }
-            return finalizeOpenRouterProviderResult(
-                formatAIResponseHTML(text, sources),
-                actualModel,
-                prompt,
-                text,
-                data.usage,
-                latencyMs,
-                spendCheck
-            );
-        } else {
-            if (window.CortexBrowserSpendGuard && typeof window.CortexBrowserSpendGuard.settle === "function" && spendCheck && typeof spendCheck.reservedUsd === "number") {
-                window.CortexBrowserSpendGuard.settle(spendCheck.reservedUsd, 0);
-            }
-            const fallback = await callEmbeddedFreeNeuralEngine(query, sources);
-            return fallback || {
-                html: generateLocalSynthesizedAnswer(query, sources, appState.activeFocusMode, appState.activeEffortLevel),
-                modelUsed: "Source Summary (Extractive)"
-            };
-        }
-    } catch (err) {
-        if (window.CortexBrowserSpendGuard && typeof window.CortexBrowserSpendGuard.settle === "function" && spendCheck && typeof spendCheck.reservedUsd === "number") {
-            window.CortexBrowserSpendGuard.settle(spendCheck.reservedUsd, 0);
-        }
-        const fallback = await callEmbeddedFreeNeuralEngine(query, sources);
-        return fallback || {
-            html: generateLocalSynthesizedAnswer(query, sources, appState.activeFocusMode, appState.activeEffortLevel),
-            modelUsed: "Source Summary (Extractive)"
-        };
-    }
+    const fallback = await callEmbeddedFreeNeuralEngine(query, sources);
+    return {
+        html: (fallback && fallback.html) ? fallback.html : generateLocalSynthesizedAnswer(query, sources, appState.activeFocusMode, appState.activeEffortLevel),
+        modelUsed: "Source Summary (Extractive)",
+        blocked: true,
+        routeMode: "browser_key_removed",
+        error: "This browser does not store an API key."
+    };
 }
 
 async function callEmbeddedFreeNeuralEngine(query, sources, modelOverride = null) {
@@ -8163,8 +7876,7 @@ function generateLocalFastEntityExtraction(query, sources) {
 
 // Stage 1 Fast Extraction Runner (Gemini 3.7 Flash)
 async function executeParallelStage1Extraction(query, sources, focusMode, effortLevel, effortClass) {
-    const activeAuthKey = (typeof CortexAuthVault !== "undefined" && CortexAuthVault.getActiveKey) ? CortexAuthVault.getActiveKey() : "";
-    const orKey = activeAuthKey || appState.settings?.apiKeys?.openrouter || localStorage.getItem("ambu_key_openrouter") || "";
+    const orKey = "";
 
     if (orKey) {
         try {
@@ -8199,8 +7911,7 @@ Ground statements with inline citation badges [1], [2]. Output strictly semantic
 
 // Stage 2 Deep Reasoning Runner (Claude Sonnet 5)
 async function executeParallelStage2Reasoning(query, sources, focusMode, effortLevel, effortClass) {
-    const activeAuthKey = (typeof CortexAuthVault !== "undefined" && CortexAuthVault.getActiveKey) ? CortexAuthVault.getActiveKey() : "";
-    const orKey = activeAuthKey || appState.settings?.apiKeys?.openrouter || localStorage.getItem("ambu_key_openrouter") || "";
+    const orKey = "";
 
     if (orKey) {
         try {
@@ -8732,110 +8443,11 @@ document.addEventListener('mouseout', (e) => {
 
 
 async function callOpenAIProvider(query, sources, model, apiKey) {
-    const liveTime = cortexTemporal.getCurrentTime();
-    const spendCheck = enforceBrowserCloudSpendCap("openai", model || "openai/gpt-4o-mini", query, 1400);
-    if (!spendCheck.allowed) {
-        return `
-            <div class="api-limit-error-banner">
-                <div class="api-limit-header">
-                    <i class="fa-solid fa-triangle-exclamation text-amber" style="color: #f59e0b;"></i>
-                    <strong style="color: #fde047;">OpenAI Spend Guard (${liveTime}):</strong>
-                </div>
-                <div class="api-limit-desc">
-                    ${escapeHTML(spendCheck.error || "Direct browser OpenAI call blocked by spend guard.")}
-                </div>
-            </div>
-        ` + generateLocalSynthesizedAnswer(query, sources, appState.activeFocusMode, appState.activeEffortLevel);
-    }
-    try {
-        const sourceContext = sources.map(s => `[${s.num}] ${s.title}: ${s.snippet}`).join('\n');
-        const res = await fetch("https://api.openai.com/v1/chat/completions", {
-            method: "POST",
-            headers: { "Content-Type": "application/json", "Authorization": `Bearer ${apiKey.trim()}` },
-            body: JSON.stringify({
-                model: model,
-                messages: [
-                    { role: "system", content: `You are Cortex (ai.ambulkar.com), a high-precision, direct AI search engine.\n${cortexTemporal.getSystemPromptContext()}\nEnforce Structure:\n1. Direct answer first in 1-2 sharp sentences with inline citations like <span class="citation-ref">[1]</span>.\n2. Structured Core Breakdown under an informative subheading (### ...) with bullet points where every bullet begins with a bold concept title (* **Concept:** Explanation [1]).\n3. Ecosystem Context & Implications under a second subheading (### ...) in fluid narrative prose.\n4. Conclude with <div class="cortex-takeaway-card"><div class="cortex-takeaway-label"><i class="fa-solid fa-lightbulb text-amber"></i> Key Takeaway</div><p class="cortex-takeaway-text">Definitive conclusion.</p></div>.\n5. Supply 3 smart, logically progressive follow-up search inquiries based on your answer: <div class="cortex-followups">Question 1? | Question 2? | Question 3?</div>.\nFormat using clean HTML (h3, p, ul, li, strong, code). Zero disclaimers. Always in English.` },
-                    { role: "user", content: `Query: ${query}\n\nWeb Sources (Crawled ${cortexTemporal.getTodayFull()}):\n${sourceContext}` }
-                ]
-            })
-        });
-        if (!res.ok) {
-            const errData = await res.json().catch(() => ({}));
-            throw new Error(errData.error?.message || `OpenAI HTTP ${res.status}`);
-        }
-        const data = await res.json();
-        const rawText = data.choices?.[0]?.message?.content || "";
-        if (isRefusalOrDeficient(rawText)) {
-            return generateLocalSynthesizedAnswer(query, sources, appState.activeFocusMode, appState.activeEffortLevel);
-        }
-        return formatAIResponseHTML(rawText);
-    } catch (e) {
-        return `
-            <div class="api-limit-error-banner">
-                <div class="api-limit-header">
-                    <i class="fa-solid fa-triangle-exclamation text-amber" style="color: #f59e0b;"></i>
-                    <strong style="color: #fde047;">OpenAI Gateway Limitation (${liveTime}):</strong>
-                </div>
-                <div class="api-limit-desc">
-                    ${e.message}. Switched to local verified crawler synthesis to prevent inaccurate fallback hallucinations.
-                </div>
-            </div>
-        ` + generateLocalSynthesizedAnswer(query, sources, appState.activeFocusMode, appState.activeEffortLevel);
-    }
+    return generateLocalSynthesizedAnswer(query, sources, appState.activeFocusMode, appState.activeEffortLevel, model);
 }
 
 async function callClaudeProvider(query, sources, model, apiKey) {
-    const liveTime = cortexTemporal.getCurrentTime();
-    const spendCheck = enforceBrowserCloudSpendCap("claude", model || "anthropic/claude-sonnet", query, 1500);
-    if (!spendCheck.allowed) {
-        return `
-            <div class="api-limit-error-banner">
-                <div class="api-limit-header">
-                    <i class="fa-solid fa-triangle-exclamation text-amber" style="color: #f59e0b;"></i>
-                    <strong style="color: #fde047;">Anthropic Claude Spend Guard (${liveTime}):</strong>
-                </div>
-                <div class="api-limit-desc">
-                    ${escapeHTML(spendCheck.error || "Direct browser Claude call blocked by spend guard.")}
-                </div>
-            </div>
-        ` + generateLocalSynthesizedAnswer(query, sources, appState.activeFocusMode, appState.activeEffortLevel);
-    }
-    try {
-        const sourceContext = sources.map(s => `[${s.num}] ${s.title}: ${s.snippet}`).join('\n');
-        const res = await fetch("https://api.anthropic.com/v1/messages", {
-            method: "POST",
-            headers: { "Content-Type": "application/json", "x-api-key": apiKey.trim(), "anthropic-version": "2023-06-01" },
-            body: JSON.stringify({
-                model: model,
-                max_tokens: 1500,
-                system: `You are Cortex (ai.ambulkar.com), a high-precision, direct AI search engine.\n${cortexTemporal.getSystemPromptContext()}\nEnforce Structure:\n1. Direct answer first in 1-2 sharp sentences with inline citations like <span class="citation-ref">[1]</span>.\n2. Structured Core Breakdown under an informative subheading (### ...) with bullet points where every bullet begins with a bold concept title (* **Concept:** Explanation [1]).\n3. Ecosystem Context & Implications under a second subheading (### ...) in fluid narrative prose.\n4. Conclude with <div class="cortex-takeaway-card"><div class="cortex-takeaway-label"><i class="fa-solid fa-lightbulb text-amber"></i> Key Takeaway</div><p class="cortex-takeaway-text">Definitive conclusion.</p></div>.\n5. Supply 3 smart, logically progressive follow-up search inquiries based on your answer: <div class="cortex-followups">Question 1? | Question 2? | Question 3?</div>.\nFormat using clean HTML (h3, p, ul, li, strong). Zero disclaimers. Always in English.`,
-                messages: [{ role: "user", content: `Synthesize clean HTML answer for query: "${query}" using sources (Crawled ${cortexTemporal.getTodayFull()}):\n${sourceContext}` }]
-            })
-        });
-        if (!res.ok) {
-            const errData = await res.json().catch(() => ({}));
-            throw new Error(errData.error?.message || `Claude HTTP ${res.status}`);
-        }
-        const data = await res.json();
-        const rawText = data.content?.[0]?.text || "";
-        if (isRefusalOrDeficient(rawText)) {
-            return generateLocalSynthesizedAnswer(query, sources, appState.activeFocusMode, appState.activeEffortLevel);
-        }
-        return formatAIResponseHTML(rawText);
-    } catch (e) {
-        return `
-            <div class="api-limit-error-banner">
-                <div class="api-limit-header">
-                    <i class="fa-solid fa-triangle-exclamation text-amber" style="color: #f59e0b;"></i>
-                    <strong style="color: #fde047;">Anthropic Claude Gateway Limitation (${liveTime}):</strong>
-                </div>
-                <div class="api-limit-desc">
-                    ${e.message}. Switched to local verified crawler synthesis to prevent inaccurate fallback hallucinations.
-                </div>
-            </div>
-        ` + generateLocalSynthesizedAnswer(query, sources, appState.activeFocusMode, appState.activeEffortLevel);
-    }
+    return generateLocalSynthesizedAnswer(query, sources, appState.activeFocusMode, appState.activeEffortLevel, model);
 }
 
 // Clean Query Core Subject Extractor (Strips artificial prompt prefixes, conversational noise & trailing functional verbs)
@@ -9720,9 +9332,6 @@ function updateGatewayStatusBadge() {
     const badge = document.getElementById("gatewayStatusBadge");
     if (!badge) return;
 
-    const orKey = (appState.settings?.apiKeys?.openrouter || localStorage.getItem("ambu_key_openrouter") || localStorage.getItem("openrouter_api_key") || "").trim();
-    const openaiKey = (appState.settings?.apiKeys?.openai || localStorage.getItem("ambu_key_openai") || "").trim();
-    const claudeKey = (appState.settings?.apiKeys?.claude || localStorage.getItem("ambu_key_claude") || "").trim();
     const localOn = Boolean(window.CortexLocalAI && window.CortexLocalAI.isEnabled());
     const localVerified = Boolean(
         window.CortexLocalAI &&
@@ -9750,17 +9359,6 @@ function updateGatewayStatusBadge() {
         badge.style.borderColor = "rgba(245, 158, 11, 0.25)";
         badge.innerHTML = `<span style="width: 6px; height: 6px; border-radius: 50%; background: #fbbf24; display: inline-block;"></span> <span id="gatewayStatusText" style="color: #fbbf24;">Key found, cloud calls switched off</span>`;
         badge.title = "Server OpenRouter key found in .env, but CLOUD_CALLS_ENABLED=false";
-    } else if (orKey) {
-        badge.style.background = "rgba(16, 185, 129, 0.08)";
-        badge.style.borderColor = "rgba(16, 185, 129, 0.25)";
-        badge.innerHTML = `<span class="status-dot-pulse"></span> <span id="gatewayStatusText">Using your OpenRouter key</span>`;
-        badge.title = "Using your OpenRouter key saved in this browser";
-    } else if (openaiKey || claudeKey) {
-        const providerName = openaiKey ? "OpenAI" : "Claude";
-        badge.style.background = "rgba(16, 185, 129, 0.08)";
-        badge.style.borderColor = "rgba(16, 185, 129, 0.25)";
-        badge.innerHTML = `<span class="status-dot-pulse"></span> <span id="gatewayStatusText">${providerName} API Active</span>`;
-        badge.title = `Direct ${providerName} API Connection Active`;
     } else {
         badge.style.background = "rgba(255, 255, 255, 0.04)";
         badge.style.borderColor = "rgba(255, 255, 255, 0.1)";
@@ -9857,22 +9455,13 @@ function updateModelDropdownOptions(provider) {
 }
 
 function updateApiKeyVisibility(provider) {
-    const apiKeyGroup = document.getElementById("apiKeyGroup");
-    const apiKeyInput = document.getElementById("apiKeyInput");
-    const apiKeyLabel = document.getElementById("apiKeyLabel");
-    if (!apiKeyGroup || !apiKeyInput || !apiKeyLabel) return;
-
-    apiKeyGroup.style.display = "block";
-    apiKeyLabel.innerHTML = `<i class="fa-solid fa-key text-gold"></i> OpenRouter API Key`;
-    apiKeyInput.value = appState.settings.apiKeys.openrouter || localStorage.getItem("ambu_key_openrouter") || "";
+    return;
 }
 
 function openSettingsModal() {
     const modal = document.getElementById("settingsModal");
-    const apiKeyInput = document.getElementById("apiKeyInput");
     const discordInput = document.getElementById("discordWebhookInput");
 
-    if (apiKeyInput) apiKeyInput.value = appState.settings.apiKeys.openrouter || localStorage.getItem("ambu_key_openrouter") || "";
     if (discordInput) discordInput.value = localStorage.getItem("ambu_discord_webhook") || "";
     if (window.CortexLocalAI) {
         const lCfg = window.CortexLocalAI.getConfig();
@@ -9913,6 +9502,38 @@ function toggleApiKeyVisibility() {
     }
 }
 
+function exportLocalThreads() {
+    const payload = JSON.stringify((typeof appState !== "undefined" && appState.threads) ? appState.threads : [], null, 2);
+    const blob = new Blob([payload], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "cortex-threads.json";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+}
+
+function purgeBrowserOpenRouterKeys() {
+    if (typeof CortexAuthVault !== "undefined" && typeof CortexAuthVault.purgeStoredProviderKeys === "function") {
+        CortexAuthVault.purgeStoredProviderKeys();
+        return;
+    }
+    if (typeof appState === "object" && appState) {
+        if (appState.settings && appState.settings.apiKeys) {
+            appState.settings.apiKeys.openrouter = "";
+            appState.settings.apiKeys.openai = "";
+            appState.settings.apiKeys.claude = "";
+            appState.settings.apiKeys.deepseek = "";
+        }
+        if (appState.auth) {
+            appState.auth.activeKey = null;
+            appState.auth.isLoggedIn = false;
+        }
+    }
+}
+
 function removeOpenRouterApiKey() {
     if (typeof appState === "object" && appState) {
         if (appState.settings && appState.settings.apiKeys) {
@@ -9943,74 +9564,12 @@ function removeOpenRouterApiKey() {
 
 // Interactive OpenRouter API Key Tester (Strict Live Auth Verification)
 async function testOpenRouterApiKeyNow() {
-    const input = document.getElementById("apiKeyInput");
+    purgeBrowserOpenRouterKeys();
     const statusMsg = document.getElementById("apiKeyStatusMessage");
-    const btn = document.getElementById("btnTestApiKey");
-
-    if (!input) return;
-    const key = input.value.trim();
-
-    if (!key) {
-        if (statusMsg) {
-            statusMsg.innerHTML = `<span style="color: #ef4444; font-weight: 500;"><i class="fa-solid fa-circle-xmark"></i> Please enter an API key starting with <code>sk-or-v1-</code></span>`;
-        }
-        return;
+    if (statusMsg) {
+        statusMsg.textContent = "This browser does not store an API key.";
     }
-
-    // 1. Strict Format & Minimum Length Check
-    if (key.length < 20 || (!key.startsWith("sk-or-") && !key.startsWith("sk-"))) {
-        if (statusMsg) {
-            statusMsg.innerHTML = `<span style="color: #ef4444; font-weight: 600;"><i class="fa-solid fa-circle-xmark"></i> Invalid Key Format: OpenRouter API keys must start with <code>sk-or-v1-</code> (minimum 25 characters).</span>`;
-        }
-        return;
-    }
-
-    if (btn) btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin text-cyan"></i> Authenticating...`;
-    if (statusMsg) statusMsg.innerHTML = `<span style="color: #38bdf8;"><i class="fa-solid fa-circle-notch fa-spin"></i> Verifying with OpenRouter Auth API...</span>`;
-
-    try {
-        // 2. Strict Live Authorization Check at /api/v1/auth/key
-        const res = await fetch("https://openrouter.ai/api/v1/auth/key", {
-            headers: {
-                "Authorization": `Bearer ${key}`
-            }
-        });
-
-        if (res.ok) {
-            const data = await res.json();
-            const info = data.data || {};
-            const label = info.label ? ` (${info.label})` : '';
-            const limit = info.limit != null ? `$${info.limit}` : 'Unlimited';
-            const usage = info.usage != null ? `$${Number(info.usage).toFixed(3)}` : '$0';
-
-            if (statusMsg) {
-                statusMsg.innerHTML = `<span style="color: #10b981; font-weight: 600;"><i class="fa-solid fa-circle-check"></i> Key is Valid & Active${label}! Usage: ${usage} / Limit: ${limit}</span>`;
-            }
-
-            // Store verified key
-            appState.settings.apiKeys.openrouter = key;
-            localStorage.setItem("ambu_key_openrouter", key);
-            updateGatewayStatusBadge();
-
-            // Refresh model catalog using the verified key
-            await fetchLatestModelsAuto(false);
-            if (typeof CortexLiveSyncEngine !== "undefined" && CortexLiveSyncEngine.pushSync) {
-                CortexLiveSyncEngine.pushSync();
-            }
-        } else {
-            const errData = await res.json().catch(() => ({}));
-            const errMsg = errData.error?.message || (res.status === 401 ? 'Unauthorized: Invalid or revoked API key' : `HTTP Error ${res.status}`);
-            if (statusMsg) {
-                statusMsg.innerHTML = `<span style="color: #ef4444; font-weight: 600;"><i class="fa-solid fa-circle-xmark"></i> Authentication Failed (${res.status}): ${errMsg}</span>`;
-            }
-        }
-    } catch (err) {
-        if (statusMsg) {
-            statusMsg.innerHTML = `<span style="color: #ef4444; font-weight: 600;"><i class="fa-solid fa-triangle-exclamation"></i> Network connection error: ${err.message}</span>`;
-        }
-    } finally {
-        if (btn) btn.innerHTML = `<i class="fa-solid fa-bolt text-cyan"></i> Test Key & Load Models`;
-    }
+    return;
 }
 
 // Webhook Tester (Discord, Microsoft Teams, Slack)
@@ -10080,20 +9639,7 @@ function saveSettingsForm(e) {
     const apiKeyInput = document.getElementById("apiKeyInput");
     const discordInput = document.getElementById("discordWebhookInput");
 
-    if (apiKeyInput) {
-        const key = apiKeyInput.value.trim();
-        if (key && key.length > 0) {
-            if (key.length < 20 || (!key.startsWith("sk-or-") && !key.startsWith("sk-"))) {
-                alert("⚠️ Invalid API Key format. OpenRouter keys start with sk-or-v1- and are 25+ characters.");
-                return;
-            }
-            appState.settings.apiKeys.openrouter = key;
-            localStorage.setItem("ambu_key_openrouter", key);
-        } else {
-            appState.settings.apiKeys.openrouter = "";
-            localStorage.removeItem("ambu_key_openrouter");
-        }
-    }
+    purgeBrowserOpenRouterKeys();
     if (discordInput) {
         localStorage.setItem("ambu_discord_webhook", discordInput.value.trim());
     }
@@ -10128,7 +9674,7 @@ function saveSettingsForm(e) {
 // ==========================================================================
 
 var CortexAuthVault = {
-    STORAGE_KEY: "cortex_encrypted_vault_v1",
+    STORAGE_KEY: "",
     SESSION_KEY: "cortex_session_unlocked_key",
     REMEMBER_KEY: "cortex_remember_vault_key",
     LEGACY_REMEMBER_KEY: "cortex_auth_remembered_key",
@@ -10223,79 +9769,55 @@ var CortexAuthVault = {
     // Retrieve active vault payload. A baked-in default vault is ignored so a
     // public page can never ship an encrypted key that unlocks every visitor.
     getVaultPayload() {
-        return localStorage.getItem(this.STORAGE_KEY) || null;
+        return null;
+    },
+
+    purgeStoredProviderKeys() {
+        try { localStorage.removeItem("ambu_key_openrouter"); } catch (e) {}
+        try { localStorage.removeItem("openrouter_api_key"); } catch (e) {}
+        try { localStorage.removeItem("ambu_key_openai"); } catch (e) {}
+        try { localStorage.removeItem("ambu_key_claude"); } catch (e) {}
+        try { localStorage.removeItem("ambu_key_deepseek"); } catch (e) {}
+        try { localStorage.removeItem("cortex_encrypted_vault_v1"); } catch (e) {}
+        try { localStorage.removeItem("cortex_session_unlocked_key"); } catch (e) {}
+        try { localStorage.removeItem("cortex_remember_vault_key"); } catch (e) {}
+        try { localStorage.removeItem("cortex_auth_remembered_key"); } catch (e) {}
+        try { localStorage.removeItem("cortex_is_authenticated"); } catch (e) {}
+        try { sessionStorage.removeItem("ambu_key_openrouter"); } catch (e) {}
+        try { sessionStorage.removeItem("openrouter_api_key"); } catch (e) {}
+        try { sessionStorage.removeItem("ambu_key_openai"); } catch (e) {}
+        try { sessionStorage.removeItem("ambu_key_claude"); } catch (e) {}
+        try { sessionStorage.removeItem("ambu_key_deepseek"); } catch (e) {}
+        try { sessionStorage.removeItem("cortex_encrypted_vault_v1"); } catch (e) {}
+        try { sessionStorage.removeItem("cortex_session_unlocked_key"); } catch (e) {}
+        try { sessionStorage.removeItem("cortex_remember_vault_key"); } catch (e) {}
+        try { sessionStorage.removeItem("cortex_auth_remembered_key"); } catch (e) {}
+        if (typeof appState === "object" && appState) {
+            if (appState.settings && appState.settings.apiKeys) {
+                appState.settings.apiKeys.openrouter = "";
+                appState.settings.apiKeys.openai = "";
+                appState.settings.apiKeys.claude = "";
+                appState.settings.apiKeys.deepseek = "";
+            }
+            if (appState.auth) {
+                appState.auth.activeKey = null;
+                appState.auth.isLoggedIn = false;
+            }
+        }
     },
 
     deviceKeySources() {
-        return [
-            appState?.auth?.activeKey,
-            appState?.settings?.apiKeys?.openrouter,
-            localStorage.getItem("ambu_key_openrouter")
-        ];
+        return [];
     },
 
-    hasConfiguredDeviceKey() {
-        if (window.CortexDeviceKey && typeof window.CortexDeviceKey.readConfiguredDeviceKey === "function") {
-            return Boolean(window.CortexDeviceKey.readConfiguredDeviceKey(this.deviceKeySources()));
-        }
-        const key = (appState?.settings?.apiKeys?.openrouter || localStorage.getItem("ambu_key_openrouter") || "").trim();
-        return key.startsWith("sk-") && key.length >= 20;
+    async saveVault() {
+        purgeBrowserOpenRouterKeys();
+        throw new Error("This browser does not store an API key.");
     },
 
-    // Save/Update encrypted key vault
-    async saveVault(apiKey, password) {
-        if (!apiKey || !password) throw new Error("Both API Key and Master Password/PIN are required.");
-        const cleanKey = apiKey.trim();
-        const cleanPass = password.trim();
-        const encrypted = await this.encrypt(cleanKey, cleanPass);
-        localStorage.setItem(this.STORAGE_KEY, encrypted);
-        if (window.CortexFirebaseSync && window.CortexFirebaseSync.isSignedIn()) {
-            window.CortexFirebaseSync.syncWorkspaceProfile(false);
-        }
-        if (typeof CortexLiveSyncEngine !== "undefined" && CortexLiveSyncEngine.pushSync) {
-            CortexLiveSyncEngine.pushSync();
-        }
-        return encrypted;
-    },
-
-    // Unlock Pro Tier using password
-    async login(password, rememberMe = true) {
-        const payload = this.getVaultPayload();
-        let decryptedKey = "";
-
-        if (payload) {
-            decryptedKey = await this.decrypt(payload, password);
-        } else {
-            // Direct key fallback if no vault saved yet
-            const direct = localStorage.getItem("ambu_key_openrouter") || "";
-            if (direct && direct.startsWith("sk-")) {
-                decryptedKey = direct;
-                // Auto-create vault for future logins
-                await this.saveVault(direct, password);
-            } else {
-                throw new Error("No vault configured yet. Please use the 'Vault Setup & Key' tab to set your key.");
-            }
-        }
-
-        if (!decryptedKey) {
-            throw new Error("Decryption returned empty key.");
-        }
-
-        appState.auth = appState.auth || {};
-        appState.auth.isLoggedIn = true;
-        appState.auth.activeKey = decryptedKey;
-        appState.settings.apiKeys.openrouter = decryptedKey;
-
-        // Keep decrypted keys strictly in memory (encrypted ciphertext stays in STORAGE_KEY).
-        this.purgePlaintextStorage();
-        localStorage.setItem("cortex_is_authenticated", "true");
-
-        this.updateAuthUI();
-        updateGatewayStatusBadge();
-        if (typeof CortexLiveSyncEngine !== "undefined" && CortexLiveSyncEngine.pushSync) {
-            CortexLiveSyncEngine.pushSync();
-        }
-        return decryptedKey;
+    async login() {
+        purgeBrowserOpenRouterKeys();
+        throw new Error("This browser does not store an API key.");
     },
 
     // Lock device / Logout
@@ -10305,10 +9827,8 @@ var CortexAuthVault = {
         appState.auth.activeKey = null;
         appState.settings.apiKeys.openrouter = "";
 
+        purgeBrowserOpenRouterKeys();
         this.purgePlaintextStorage();
-        localStorage.removeItem("cortex_is_authenticated");
-        localStorage.removeItem("ambu_key_openrouter");
-        localStorage.removeItem("openrouter_api_key");
 
         this.updateAuthUI();
         updateGatewayStatusBadge();
@@ -10316,15 +9836,15 @@ var CortexAuthVault = {
 
     // Return the key stored on this device. Empty unless it looks like a real provider key.
     getActiveKey() {
-        if (window.CortexDeviceKey && typeof window.CortexDeviceKey.readConfiguredDeviceKey === "function") {
-            return window.CortexDeviceKey.readConfiguredDeviceKey(this.deviceKeySources());
-        }
-        const key = (appState?.settings?.apiKeys?.openrouter || localStorage.getItem("ambu_key_openrouter") || "").trim();
-        return (key.startsWith("sk-") && key.length >= 20) ? key : "";
+        return "";
+    },
+
+    hasConfiguredDeviceKey() {
+        return false;
     },
 
     isLoggedIn() {
-        return this.hasConfiguredDeviceKey();
+        return false;
     },
 
     // Restore persistent session or incoming cross-device sync hash on page load
@@ -10346,11 +9866,6 @@ var CortexAuthVault = {
                     appState.threads = [...newThreads, ...appState.threads];
                     saveThreadsToLocalStorage();
                     renderThreadHistory();
-                    if (parsed.vault) {
-                        localStorage.setItem(this.STORAGE_KEY, typeof parsed.vault === "string" ? parsed.vault : JSON.stringify(parsed.vault));
-                    }
-                } else if (parsed.salt && parsed.iv && parsed.data) {
-                    localStorage.setItem(this.STORAGE_KEY, jsonStr);
                 }
 
                 if (window.history && window.history.replaceState) {
@@ -10359,28 +9874,17 @@ var CortexAuthVault = {
                 setTimeout(() => {
                     openAuthModal();
                     switchAuthTab("unlock");
-                    showAuthAlert("authUnlockAlert", "📱 All Search Threads & Vault Imported! Enter your PIN to unlock Pro.", "success");
+                    showAuthAlert("authUnlockAlert", "Search threads imported on this device.", "success");
                 }, 350);
             } catch (e) {
                 console.warn("Invalid vault sync hash payload", e);
             }
         }
 
-        // 2. Restore a real device key only. A flag or short placeholder never unlocks the panel.
-        const remembered = this.getActiveKey();
-        if (remembered) {
-            appState.auth = appState.auth || {};
-            appState.auth.isLoggedIn = true;
-            appState.auth.activeKey = remembered;
-            if (appState.settings && appState.settings.apiKeys) {
-                appState.settings.apiKeys.openrouter = remembered;
-            }
-        } else {
-            appState.auth = appState.auth || {};
-            appState.auth.isLoggedIn = false;
-            appState.auth.activeKey = null;
-            localStorage.removeItem("cortex_is_authenticated");
-        }
+        this.purgeStoredProviderKeys();
+        appState.auth = appState.auth || {};
+        appState.auth.isLoggedIn = false;
+        appState.auth.activeKey = null;
         this.updateAuthUI();
         this.syncUnlockedPanel();
     },
@@ -10971,65 +10475,8 @@ async function handleAuthUnlockSubmit(e) {
 
 async function handleAuthSetupSubmit(e) {
     if (e && e.preventDefault) e.preventDefault();
-    const passInput = document.getElementById("authSetupPassword");
-    const keyInput = document.getElementById("authSetupApiKey");
-    const submitBtn = document.getElementById("btnSubmitSetup");
-
-    if (!keyInput) return;
-    const password = passInput ? passInput.value.trim() : "";
-    const apiKey = keyInput.value.trim();
-
-    if (password && password.length < 4) {
-        showAuthAlert("authSetupAlert", "Optional Local PIN must be at least 4 characters (or leave blank).");
-        return;
-    }
-    if (!apiKey || (!apiKey.startsWith("sk-or-") && !apiKey.startsWith("sk-"))) {
-        showAuthAlert("authSetupAlert", "Please enter a valid OpenRouter API Key starting with sk-or-v1-");
-        return;
-    }
-
-    if (submitBtn) {
-        submitBtn.disabled = true;
-        submitBtn.innerHTML = `<i class="fa-solid fa-circle-notch fa-spin"></i> Saving Key...`;
-    }
-
-    try {
-        if (password) {
-            await CortexAuthVault.saveVault(apiKey, password);
-            await CortexAuthVault.login(password, true);
-        } else {
-            appState.auth = appState.auth || {};
-            appState.auth.isLoggedIn = true;
-            appState.auth.activeKey = apiKey;
-            appState.settings.apiKeys.openrouter = apiKey;
-            // Session-only in memory unless user configures an encrypted vault password.
-            CortexAuthVault.purgePlaintextStorage();
-            localStorage.setItem("cortex_is_authenticated", "true");
-            CortexAuthVault.updateAuthUI();
-            updateGatewayStatusBadge();
-            if (window.CortexFirebaseSync && window.CortexFirebaseSync.isSignedIn()) {
-                await window.CortexFirebaseSync.syncWorkspaceProfile(false);
-            }
-        }
-
-        showAuthAlert("authSetupAlert", "API Key saved & synced! Frontier Pro Unlocked.", "success");
-        if (passInput) passInput.value = "";
-        keyInput.value = "";
-
-        setTimeout(() => {
-            closeAuthModal();
-            if (typeof showToast === "function") {
-                showToast("⚡ OpenRouter Pro Key Saved & Synced", "success");
-            }
-        }, 650);
-    } catch (err) {
-        showAuthAlert("authSetupAlert", err.message || "Failed to save API key.");
-    } finally {
-        if (submitBtn) {
-            submitBtn.disabled = false;
-            submitBtn.innerHTML = `<i class="fa-solid fa-check"></i> Save & Sync Key`;
-        }
-    }
+    purgeBrowserOpenRouterKeys();
+    showAuthAlert("authSetupAlert", "This browser does not store an API key.");
 }
 
 function handleAuthLogout() {
@@ -11257,10 +10704,7 @@ function importWorkspaceJSON(event) {
                     renderViewport();
                 }
             }
-            if (data.vault && typeof CortexAuthVault !== "undefined") {
-                localStorage.setItem(CortexAuthVault.STORAGE_KEY, typeof data.vault === "string" ? data.vault : JSON.stringify(data.vault));
-                CortexAuthVault.updateAuthUI();
-            }
+            purgeBrowserOpenRouterKeys();
             if (event.target) event.target.value = "";
             alert(`✅ Successfully imported ${importedCount} threads and synchronized workspace settings!`);
         } catch (err) {
@@ -11813,6 +11257,8 @@ window.deleteThread = deleteThread;
 window.switchThread = switchThread;
 window.testOpenRouterApiKeyNow = testOpenRouterApiKeyNow;
 window.removeOpenRouterApiKey = removeOpenRouterApiKey;
+window.exportLocalThreads = exportLocalThreads;
+window.purgeBrowserOpenRouterKeys = purgeBrowserOpenRouterKeys;
 window.normalizeSourceUrl = normalizeSourceUrl;
 window.formatSourceDomainLabel = formatSourceDomainLabel;
 window.isPrivateBackendHost = isPrivateBackendHost;
@@ -11874,6 +11320,7 @@ window.handleAuthLogout = handleAuthLogout;
 window.CortexAuthVault = CortexAuthVault;
 
 // Initialize Auth Vault state on load & hashchange
+purgeBrowserOpenRouterKeys();
 if (typeof CortexAuthVault !== "undefined" && CortexAuthVault.init) {
     CortexAuthVault.init();
     window.addEventListener("hashchange", () => CortexAuthVault.init());

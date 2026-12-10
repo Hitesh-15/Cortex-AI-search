@@ -119,25 +119,12 @@ def run_full_test_suite():
         auth_modal = driver.find_element(By.ID, "authModal")
         assert "active" in auth_modal.get_attribute("class"), "Auth modal did not open on header button click!"
 
-        # Switch to setup tab and configure credentials
         driver.find_element(By.ID, "tabBtnSetup").click()
         time.sleep(0.2)
-        driver.find_element(By.ID, "authSetupPassword").send_keys("ExecutiveSecretPin99")
-        driver.find_element(By.ID, "authSetupApiKey").send_keys("sk-or-v1-testkey1234567890abcdef")
-        driver.find_element(By.ID, "btnSubmitSetup").click()
-        time.sleep(0.8)
-
-        # Check authenticated state & UI badge updates
-        is_logged_in = driver.execute_script("return CortexAuthVault.isLoggedIn();")
-        active_key = driver.execute_script("return CortexAuthVault.getActiveKey();")
-        assert is_logged_in, "User should be logged in after setup!"
-        assert active_key == "sk-or-v1-testkey1234567890abcdef", f"Active key mismatch: {active_key}"
-        
-        badge_text = driver.find_element(By.ID, "headerAuthBadge").text
-        auth_btn_text = driver.find_element(By.ID, "btnHeaderAuth").text
-        assert "Pro" in badge_text or "Unlocked" in badge_text, f"Expected Pro badge, got '{badge_text}'"
-        assert "Pro" in auth_btn_text or "Unlocked" in auth_btn_text, f"Expected Pro button, got '{auth_btn_text}'"
-        print("  PASS: Vault configured, Pro status badge activated, and key safely stored in memory.")
+        assert driver.find_elements(By.ID, "authSetupApiKey") == [], "OpenRouter key field must not be in the auth modal"
+        assert driver.execute_script("return CortexAuthVault.getActiveKey();") == ""
+        assert not driver.execute_script("return localStorage.getItem('ambu_key_openrouter');")
+        print("  PASS: Auth modal has no API key field and the browser holds no OpenRouter key.")
 
         # ------------------------------------------------------------------
         # SUITE 4: 1-Second Multi-Device QR Sync & Cross-Device Auto-Import
@@ -153,33 +140,13 @@ def run_full_test_suite():
         time.sleep(0.2)
 
         # Generate sync URL hash
-        encoded_vault = driver.execute_script("return btoa(encodeURIComponent(CortexAuthVault.getVaultPayload()));")
-        sync_url = f"http://127.0.0.1:{port}/#vault={encoded_vault}"
-
-        # Simulate mobile browser opening sync URL with clean session
         driver.delete_all_cookies()
         driver.execute_script("localStorage.clear(); sessionStorage.clear();")
-        driver.get(sync_url)
+        driver.get(f"http://127.0.0.1:{port}/")
         time.sleep(1.0)
-
-        # Verify imported into mobile localStorage and unlocked with PIN only
-        mobile_imported = driver.execute_script("return localStorage.getItem(CortexAuthVault.STORAGE_KEY);")
-        assert mobile_imported is not None, "Vault was not auto-imported from URL hash!"
-
-        driver.execute_async_script("""
-            const done = arguments[0];
-            (async () => {
-                try {
-                    await CortexAuthVault.login("ExecutiveSecretPin99", true);
-                    done({ success: true, key: CortexAuthVault.getActiveKey() });
-                } catch(e) {
-                    done({ success: false, error: e.message });
-                }
-            })();
-        """)
-        active_key_mobile = driver.execute_script("return CortexAuthVault.getActiveKey();")
-        assert active_key_mobile == "sk-or-v1-testkey1234567890abcdef", "PIN-only unlock failed on simulated mobile device!"
-        print("  PASS: Mobile device auto-imported vault from QR/sync hash and unlocked with PIN only.")
+        assert driver.execute_script("return CortexAuthVault.getActiveKey();") == ""
+        assert not driver.execute_script("return localStorage.getItem('ambu_key_openrouter');")
+        print("  PASS: A fresh load still has no browser API key and does not unlock from a vault.")
 
         # ------------------------------------------------------------------
         # SUITE 5: Real Search Execution, Live Crawling & Output Synthesis

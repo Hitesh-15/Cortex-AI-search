@@ -285,6 +285,7 @@
                         </p>
                         <div id="demoStatusPanel" data-demo-status="off" style="margin: 14px auto 0; max-width: 720px; padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(148, 163, 184, 0.28); background: rgba(15, 23, 42, 0.35); color: #cbd5e1; font-size: 0.78rem; line-height: 1.45; text-align: center;">
                             <span id="demoStatusText">Live demo is off</span>
+                            <span id="threadSyncStatus" style="display: block; margin-top: 2px; color: #94a3b8;"></span>
                         </div>
 
                         <!-- CLEAN BLOCK SECTION: TRENDING RESEARCH PROMPT CARDS -->
@@ -506,7 +507,7 @@
                     <i class="fa-solid fa-mobile-screen-button"></i> Mobile QR
                 </button>
                 <button type="button" class="auth-tab-btn" id="tabBtnSetup" onclick="switchAuthTab('setup')">
-                    <i class="fa-solid fa-key"></i> API Key
+                    <i class="fa-solid fa-laptop"></i> Laptop
                 </button>
             </div>
 
@@ -583,58 +584,18 @@
                 </div>
             </div>
 
-            <!-- TAB 3: DIRECT API KEY CONFIG (Zero Redundant PIN Required) -->
+            <!-- TAB 3: LAPTOP ROUTE (no API key in the browser) -->
             <div id="authTabSetup" class="auth-tab-pane" style="display: none;">
                 <form id="authSetupForm" onsubmit="handleAuthSetupSubmit(event)">
                     <p style="font-size: 0.8rem; color: #94a3b8; line-height: 1.5; margin: 10px 0 14px 0;">
-                        Enter your <strong>OpenRouter API Key</strong> once to unlock Frontier Pro models. If you are
-                        signed into <strong>Account &amp; Cloud Sync</strong>, your key syncs automatically to your
-                        other devices.
+                        This browser does not store an API key. Your laptop holds the key in its own
+                        <code>.env</code> and answers over Tailscale. When the laptop is off, public questions use the
+                        demo proxy, then a source summary.
                     </p>
 
-                    <div class="form-group" style="margin-bottom: 12px;">
-                        <label for="authSetupApiKey"><i class="fa-solid fa-bolt text-cyan"></i> OpenRouter API Key
-                            (sk-or-v1-...)</label>
-                        <div style="position: relative; margin-top: 4px;">
-                            <input type="password" id="authSetupApiKey" class="text-input" placeholder="sk-or-v1-..."
-                                required
-                                style="width: 100%; padding: 11px 42px 11px 12px; font-size: 0.92rem; border-radius: 8px; background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.15); color: #fff;">
-                            <button type="button"
-                                onclick="toggleAuthPasswordVisibility('authSetupApiKey', 'authKeyEyeIcon')"
-                                style="position: absolute; right: 10px; top: 50%; transform: translateY(-50%); background: none; border: none; color: #94a3b8; cursor: pointer; padding: 4px;">
-                                <i class="fa-solid fa-eye" id="authKeyEyeIcon"></i>
-                            </button>
-                        </div>
-                    </div>
-
-                    <details style="margin-bottom: 12px; font-size: 0.78rem; color: #94a3b8;">
-                        <summary style="cursor: pointer; color: #cbd5e1; font-weight: 500;">Optional: Lock with an
-                            Offline Local PIN</summary>
-                        <div class="form-group" style="margin-top: 8px;">
-                            <label for="authSetupPassword"><i class="fa-solid fa-key text-gold"></i> Optional Local
-                                Passcode / PIN</label>
-                            <div style="position: relative; margin-top: 4px;">
-                                <input type="password" id="authSetupPassword" class="text-input"
-                                    placeholder="Leave blank if using Google Cloud Sync..." autocomplete="new-password"
-                                    style="width: 100%; padding: 10px 42px 10px 12px; font-size: 0.88rem; border-radius: 8px; background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.15); color: #fff;">
-                                <button type="button"
-                                    onclick="toggleAuthPasswordVisibility('authSetupPassword', 'authSetupEyeIcon')"
-                                    style="position: absolute; right: 10px; top: 50%; transform: translateY(-50%); background: none; border: none; color: #94a3b8; cursor: pointer; padding: 4px;">
-                                    <i class="fa-solid fa-eye" id="authSetupEyeIcon"></i>
-                                </button>
-                            </div>
-                        </div>
-                    </details>
-
                     <div id="authSetupAlert" class="auth-feedback-msg" style="display: none;"></div>
-
-                    <div class="modal-footer"
-                        style="margin-top: 16px; display: flex; gap: 10px; justify-content: flex-end;">
-                        <button type="button" class="btn-secondary" onclick="closeAuthModal()">Cancel</button>
-                        <button type="submit" class="btn-primary" id="btnSubmitSetup"
-                            style="background: linear-gradient(135deg, #059669, #10b981); color: #fff; padding: 10px 20px; font-weight: 600;">
-                            <i class="fa-solid fa-check"></i> Save &amp; Sync Key
-                        </button>
+                    <div class="modal-footer" style="margin-top: 16px; display: flex; gap: 10px; justify-content: flex-end;">
+                        <button type="button" class="btn-secondary" onclick="closeAuthModal()">Close</button>
                     </div>
                 </form>
             </div>
@@ -827,38 +788,16 @@
                     </div>
                 </div>
 
-                <!-- API KEY GROUP -->
                 <div class="form-group">
-                    <div
-                        style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                        <label for="apiKeyInput" id="apiKeyLabel"><i class="fa-solid fa-key text-gold"></i> OpenRouter
-                            API Key</label>
-                        <div style="display: flex; align-items: center; gap: 6px;">
-                            <button type="button" id="btnTestApiKey" class="btn-secondary"
-                                onclick="testOpenRouterApiKeyNow()"
-                                style="font-size: 0.75rem; padding: 4px 10px; border-radius: 4px;">
-                                <i class="fa-solid fa-bolt text-cyan"></i> Test Key
-                            </button>
-                            <button type="button" id="btnRemoveApiKey" class="btn-secondary"
-                                onclick="removeOpenRouterApiKey()"
-                                style="font-size: 0.75rem; padding: 4px 10px; border-radius: 4px; color: #fca5a5; border-color: rgba(239, 68, 68, 0.35);">
-                                <i class="fa-solid fa-trash-can"></i> Remove key
-                            </button>
-                        </div>
-                    </div>
-                    <div style="position: relative;">
-                        <input type="password" id="apiKeyInput" class="text-input" placeholder="sk-or-v1-..."
-                            style="width: 100%; padding: 10px 40px 10px 12px; font-size: 0.88rem; border-radius: 6px; background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.15); color: #fff;">
-                        <button type="button" id="btnToggleKeyVis" onclick="toggleApiKeyVisibility()"
-                            style="position: absolute; right: 10px; top: 50%; transform: translateY(-50%); background: none; border: none; color: #94a3b8; cursor: pointer;">
-                            <i class="fa-solid fa-eye" id="apiKeyEyeIcon"></i>
-                        </button>
-                    </div>
-                    <div id="apiKeyStatusMessage"
-                        style="font-size: 0.78rem; margin-top: 6px; min-height: 18px; color: #94a3b8;">
-                        Optional (public web queries only — never used for personal data). Leave blank to stay 100%
-                        local ($0.00).
-                    </div>
+                    <p id="apiKeyStatusMessage" style="font-size: 0.82rem; color: #cbd5e1; line-height: 1.5; margin: 0 0 10px 0;">
+                        This browser does not store an API key. Public answers use the demo proxy. Your laptop answers
+                        over Tailscale when it is awake. The laptop URL is set in
+                        <code>src/core/owner_backend_client.js</code>.
+                    </p>
+                    <button type="button" id="btnExportLocalThreads" class="btn-secondary" onclick="exportLocalThreads()"
+                        style="font-size: 0.78rem; padding: 6px 12px; border-radius: 6px;">
+                        Export threads
+                    </button>
                 </div>
 
                 <div class="form-group" style="margin-top: 18px;">
@@ -1293,11 +1232,18 @@
                     style="background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.38); border-radius: 8px; padding: 12px 16px; margin-bottom: 14px;">
                     <div
                         style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-                        <strong style="color: #34d399; font-size: 0.95rem;">🛡️ Version 7.4.2 (Public Demo Proxy)</strong>
+                        <strong style="color: #34d399; font-size: 0.95rem;">🛡️ Version 7.4.3 (Laptop Route, No Browser Key)</strong>
                         <span
                             style="font-size: 0.72rem; color: #34d399; background: rgba(52, 211, 153, 0.15); padding: 2px 8px; border-radius: 12px; font-weight: 600;">LATEST</span>
                     </div>
-                    <p style="margin: 0; font-size: 0.82rem; color: #cbd5e1;">Visitors without a saved key can be answered by the public demo (<code>Answered by the public demo</code>) through <code>POST /api/demo/chat</code>. Visitors may use only fixed, named cheap models (<code>google/gemini-2.5-flash</code>, <code>openai/gpt-4o-mini</code>); <code>openrouter/auto</code> is not a permitted visitor model. The proxy stays off until <code>DEMO_PROXY_ENABLED=true</code> (<code>Live demo is off</code>, or <code>Demo limit reached, try tomorrow</code> when a cap is hit) and never invents an AI answer. A saved <code>ambu_key_openrouter</code> key still uses <code>Using your OpenRouter key</code> on the existing <code>browser_direct</code> route. The Worker is not deployed.</p>
+                    <p style="margin: 0; font-size: 0.82rem; color: #cbd5e1;">This browser does not store an API key. On load it deletes <code>ambu_key_openrouter</code>, <code>openrouter_api_key</code>, <code>ambu_key_openai</code>, <code>ambu_key_claude</code>, and any encrypted vault payload. No page path calls a provider. When the laptop is reachable over Tailscale the status line is <code>Answered by your laptop</code>. If the laptop is off, the page uses the public demo (<code>Answered by the public demo</code>) and otherwise a source summary. Threads save on this device and sync to the laptop when it is up; otherwise the page shows <code>sync paused</code>. Visitors may use only fixed, named cheap models (<code>google/gemini-2.5-flash</code>, <code>openai/gpt-4o-mini</code>); <code>openrouter/auto</code> is not a permitted visitor model.</p>
+                </div>
+                <div
+                    style="background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 8px; padding: 12px 16px; margin-bottom: 14px;">
+                    <div style="margin-bottom: 4px;">
+                        <strong style="color: #38bdf8; font-size: 0.95rem;">🛡️ Version 7.4.2 (Public Demo Proxy)</strong>
+                    </div>
+                    <p style="margin: 0; font-size: 0.82rem; color: #cbd5e1;">Added the undeployed public demo Worker. Visitors may use only fixed, named cheap models (<code>google/gemini-2.5-flash</code>, <code>openai/gpt-4o-mini</code>); <code>openrouter/auto</code> is not a permitted visitor model. <code>DEMO_PROXY_ENABLED</code> defaults to false.</p>
                 </div>
                 <div
                     style="background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 8px; padding: 12px 16px; margin-bottom: 14px;">
@@ -1729,8 +1675,10 @@
     <script src="src/core/agent_harness.js"></script>
     <script src="src/core/device_key.js?v=2026.12.02.03"></script>
     <script src="src/core/browser_spend_guard.js?v=7.4.1"></script>
+    <script src="src/core/thread_merge.js?v=7.4.3"></script>
+    <script src="src/core/owner_backend_client.js?v=7.4.3"></script>
     <script src="src/core/demo_proxy_client.js?v=7.4.2"></script>
-    <script src="src/core/local_ai_gateway.js?v=7.4.2"></script>
+    <script src="src/core/local_ai_gateway.js?v=7.4.3"></script>
     <script src="src/retrieval/institutional_radar.js?v=7.3.3"></script>
     <script src="src/core/autonomous_bot.js?v=7.4.1"></script>
     <script src="src/core/pwa_manager.js?v=2026.11.18.04"></script>
@@ -1739,7 +1687,7 @@
     <script src="src/core/private_assistant_client.js?v=7.4.1"></script>
     <script src="src/core/private_stage2_ui.js?v=7.3.9"></script>
     <!-- Application Script -->
-    <script src="app.js?v=7.4.2"></script>
+    <script src="app.js?v=7.4.3"></script>
 </body>
 
 </html>

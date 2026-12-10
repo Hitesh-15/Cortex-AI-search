@@ -464,6 +464,21 @@ def update_user_settings(conn: sqlite3.Connection, user_id: str, updates: dict[s
     return get_user_settings(conn, user_id)
 
 
+def _thread_updated_ms(value: Any) -> int:
+    if value is None or value == "":
+        return 0
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return int(value) if value > 0 else 0
+    text = str(value).strip()
+    if text.isdigit():
+        return int(text)
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        return int(parsed.timestamp() * 1000)
+    except ValueError:
+        return 0
+
+
 def upsert_thread(
     conn: sqlite3.Connection,
     user_id: str,
@@ -471,15 +486,24 @@ def upsert_thread(
     messages: list[dict[str, Any]],
     thread_id: str | None = None,
     focus_mode: str = "web",
+    updated_at_ms: int | None = None,
 ) -> dict[str, Any]:
     now = utc_now_iso()
+    now_ms = _thread_updated_ms(now)
     tid = (thread_id or "").strip() or str(uuid.uuid4())
-    msgs_json = json.dumps(messages or [])
+    incoming_ms = _thread_updated_ms(updated_at_ms) or now_ms
     with _DB_LOCK:
-        existing = conn.execute("SELECT id, user_id, created_at FROM threads WHERE id = ?", (tid,)).fetchone()
+        existing = conn.execute(
+            "SELECT id, user_id, created_at, updated_at FROM threads WHERE id = ?",
+            (tid,),
+        ).fetchone()
         if existing and existing["user_id"] != user_id:
             raise PermissionError("Thread belongs to another user")
+        if existing and _thread_updated_ms(existing["updated_at"]) > incoming_ms:
+            return get_thread(conn, user_id, tid)
         created_at = existing["created_at"] if existing else now
+        stored_at = datetime.fromtimestamp(incoming_ms / 1000, timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+        msgs_json = json.dumps(messages or [])
         conn.execute(
             """
             INSERT INTO threads(id, user_id, title, focus_mode, messages_json, created_at, updated_at)
@@ -491,7 +515,7 @@ def upsert_thread(
                 updated_at = excluded.updated_at
             WHERE threads.user_id = excluded.user_id
             """,
-            (tid, user_id, (title or "Untitled Thread")[:240], focus_mode or "web", msgs_json, created_at, now),
+            (tid, user_id, (title or "Untitled Thread")[:240], focus_mode or "web", msgs_json, created_at, stored_at),
         )
         conn.commit()
     return get_thread(conn, user_id, tid)
