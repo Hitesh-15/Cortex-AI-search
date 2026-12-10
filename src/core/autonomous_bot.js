@@ -242,14 +242,27 @@ class CortexAutonomousBotEngine {
         return Boolean(this.config.active);
     }
 
+    hasPrivateBackend() {
+        if (typeof document !== 'undefined' && document.querySelector('meta[name="cortex-backend"]')) {
+            return true;
+        }
+        return Boolean(typeof window !== 'undefined' && window.CortexPrivateAssistant && window.CortexPrivateAssistant.backendAvailable);
+    }
+
     start() {
+        if (!this.hasPrivateBackend()) {
+            this.stop();
+            this.log('info', 'Scheduler disabled on static public site (run Daily Digest on demand).');
+            return false;
+        }
         this.config.active = true;
         this.saveConfig();
         this.scheduleNextTick();
-        this.log('info', `Autonomous Bot activated (Interval: ${this.config.intervalMinutes}m).`);
+        this.log('info', `Research Bot activated (Interval: ${this.config.intervalMinutes}m).`);
         if (window.CortexEvents) {
             window.CortexEvents.emit('bot:status_change', { active: true, intervalMinutes: this.config.intervalMinutes });
         }
+        return true;
     }
 
     stop() {
@@ -280,7 +293,7 @@ class CortexAutonomousBotEngine {
             clearTimeout(this.timerId);
             this.timerId = null;
         }
-        if (!this.config.active) return;
+        if (!this.config.active || !this.hasPrivateBackend()) return;
 
         const intervalMs = this.config.intervalMinutes * 60 * 1000;
         this.timerId = setTimeout(async () => {
@@ -610,7 +623,14 @@ class CortexAutonomousBotEngine {
             const src = safeSources[i];
             let hostLabel = 'Live Web';
             try {
-                if (src.url) hostLabel = new URL(src.url).hostname.replace(/^www\./, '');
+                if (src.url || src.domain) {
+                    if (typeof window !== 'undefined' && typeof window.formatSourceDomainLabel === 'function') {
+                        hostLabel = window.formatSourceDomainLabel(src.domain || '', src.url || '');
+                    } else if (src.url) {
+                        const rawHost = new URL(src.url).hostname.replace(/^www\./, '').toLowerCase();
+                        hostLabel = (rawHost === 'twitter.com' || rawHost === 'mobile.twitter.com' || rawHost === 'x.com' || rawHost === 't.co') ? 'X' : rawHost;
+                    }
+                }
             } catch (e) {}
             pillars.push({
                 title: this._esc(src.title || `Source ${i + 1}`),
@@ -727,12 +747,20 @@ ${safeSources.map((s, idx) => `${idx + 1}. [${s.title}](${s.url || '#'}) — *${
                 <div class="brief-sources-section">
                     <div class="sources-label"><i class="fa-solid fa-shield-halved text-emerald"></i> Verified Primary Sources:</div>
                     <div class="sources-pill-row">
-                        ${safeSources.map((s, idx) => `
-                            <a href="${s.url || '#'}" target="_blank" rel="noopener" class="brief-source-chip" title="${s.title}">
+                        ${safeSources.map((s, idx) => {
+                            const href = (typeof window !== 'undefined' && typeof window.normalizeSourceUrl === 'function')
+                                ? window.normalizeSourceUrl(s.url || '#')
+                                : String(s.url || '#').replace(/^(https?:\/\/)(?:www\.|mobile\.)?twitter\.com(?=\/|\?|#|$)/i, '$1x.com');
+                            const domLbl = (typeof window !== 'undefined' && typeof window.formatSourceDomainLabel === 'function')
+                                ? window.formatSourceDomainLabel(s.domain, href)
+                                : '';
+                            const nameTxt = domLbl === 'X' ? `X · ${(s.title || 'Post').substring(0, 28)}` : `${(s.title || 'Source').substring(0, 32)}...`;
+                            return `
+                            <a href="${href}" target="_blank" rel="noopener" class="brief-source-chip" title="${s.title}">
                                 <span class="chip-num">[${idx + 1}]</span>
-                                <span class="chip-name">${(s.title || 'Source').substring(0, 32)}...</span>
-                            </a>
-                        `).join('')}
+                                <span class="chip-name">${nameTxt}</span>
+                            </a>`;
+                        }).join('')}
                     </div>
                 </div>
             </div>

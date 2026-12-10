@@ -462,6 +462,7 @@ function initCortexApp() {
     setupNavigationListeners();
     setupSearchForm();
     setupSettingsModal();
+    syncSidebarFooterForHost();
     if (typeof CortexAuthVault !== "undefined" && CortexAuthVault.init) {
         CortexAuthVault.init();
     }
@@ -2625,10 +2626,16 @@ async function runAsyncSearchPipeline(userQuery) {
         <!-- Main Answer Box (100% visible at the top!) -->
         <div class="ai-answer-box" id="${stepId}_answer">
             <span class="text-muted"><i class="fa-solid fa-brain fa-pulse text-cyan"></i> ${(() => {
-                const hasKey = Boolean(localStorage.getItem("ambu_key_openrouter") || appState.settings.apiKeys.openrouter || (window.CortexAuthVault?.getActiveKey && CortexAuthVault.getActiveKey()) || (window.CortexPrivateAssistant && window.CortexPrivateAssistant.openRouterConfiguredInEnv));
-                if (hasKey) return "Synthesizing response with OpenRouter...";
-                if (window.CortexLocalAI && window.CortexLocalAI.isEnabled()) return "Synthesizing response with Local Ollama (gpt-oss:20b on CPU)...";
-                return "Gathering live web sources (Free Extractive Fallback)...";
+                const pa = window.CortexPrivateAssistant || null;
+                const serverReady = Boolean(pa && pa.backendAvailable && pa.openRouterConfiguredInEnv && pa.cloudCallsEnabled);
+                const hasOwnerKey = Boolean(localStorage.getItem("ambu_key_openrouter") || appState.settings.apiKeys.openrouter || (window.CortexAuthVault?.getActiveKey && CortexAuthVault.getActiveKey()));
+                if (serverReady || (hasOwnerKey && !(pa && pa.backendAvailable))) return "Synthesizing response with OpenRouter...";
+                const localVerified = Boolean(
+                    (window.CortexLocalAI && typeof window.CortexLocalAI.isOllamaVerified === "function" && window.CortexLocalAI.isOllamaVerified()) ||
+                    (pa && pa.backendAvailable && pa.ollamaReachable)
+                );
+                if (localVerified) return "Running on local Ollama (gpt-oss:20b)...";
+                return "Gathering live web sources...";
             })()}</span>
         </div>
     `;
@@ -2978,6 +2985,50 @@ function saveThreadsToLocalStorage() {
     }
 }
 
+function normalizeSourceUrl(rawUrl) {
+    const s = String(rawUrl || "").trim();
+    if (!s || s === "#") return s;
+    try {
+        const u = new URL(s);
+        const host = u.hostname.toLowerCase().replace(/^www\./, "");
+        if (host === "twitter.com" || host === "mobile.twitter.com") {
+            u.hostname = "x.com";
+            return u.toString();
+        }
+        return s;
+    } catch (e) {
+        return s.replace(/^(https?:\/\/)(?:www\.|mobile\.)?twitter\.com(?=\/|\?|#|$)/i, "$1x.com");
+    }
+}
+
+function formatSourceDomainLabel(rawDomain, rawUrl = "") {
+    let dom = String(rawDomain || "").trim().toLowerCase().replace(/^www\./, "");
+    let urlHost = "";
+    const uStr = String(rawUrl || "").trim();
+    if (uStr) {
+        try {
+            urlHost = new URL(uStr).hostname.toLowerCase().replace(/^www\./, "");
+        } catch (e) {
+            const m = uStr.match(/^https?:\/\/([^/?#]+)/i);
+            if (m) urlHost = m[1].toLowerCase().replace(/^www\./, "");
+        }
+    }
+    const candidate = dom || urlHost || "verified-source";
+    if (
+        candidate === "twitter.com" ||
+        candidate === "mobile.twitter.com" ||
+        candidate === "x.com" ||
+        candidate === "t.co" ||
+        urlHost === "twitter.com" ||
+        urlHost === "mobile.twitter.com" ||
+        urlHost === "x.com" ||
+        urlHost === "t.co"
+    ) {
+        return "X";
+    }
+    return candidate;
+}
+
 // Deep Multi-Angle Web Sources Search Engine
 async function fetchWebSources(query, focusMode, effortLevel) {
     // 1. Extract clean core subject keywords by stripping command/desk prefixes only (preserve news headlines with colons!)
@@ -3049,7 +3100,9 @@ async function fetchWebSources(query, focusMode, effortLevel) {
 
     const addSource = (title, domain, url, snippet, extraMeta = null) => {
         if (!title || !url) return;
-        const normalizedUrl = url.toLowerCase().split('?')[0];
+        const normalizedHref = normalizeSourceUrl(url);
+        const displayDomain = formatSourceDomainLabel(domain, normalizedHref);
+        const normalizedUrl = normalizedHref.toLowerCase().split('?')[0];
         const normalizedTitle = title.toLowerCase().trim();
         if (seenUrls.has(normalizedUrl) || seenTitles.has(normalizedTitle)) return;
         seenUrls.add(normalizedUrl);
@@ -3060,8 +3113,8 @@ async function fetchWebSources(query, focusMode, effortLevel) {
             id: sNum,
             num: sNum,
             title: title.trim(),
-            domain: domain || "verified-source.org",
-            url: url,
+            domain: displayDomain || "verified-source.org",
+            url: normalizedHref,
             snippet: snippet ? snippet.trim() : title.trim(),
             ...(extraMeta && typeof extraMeta === "object" ? extraMeta : {})
         });
@@ -3475,7 +3528,9 @@ async function fetchWebSources(query, focusMode, effortLevel) {
                             if (rawUrl.toLowerCase().endsWith('.pdf')) {
                                 rawUrl = `https://news.ycombinator.com/item?id=${hit.objectID}`;
                             }
-                            const dom = rawUrl.match(/https?:\/\/([^\/]+)/)?.[1]?.replace(/^www\./, '') || "news.ycombinator.com";
+                            rawUrl = normalizeSourceUrl(rawUrl);
+                            const rawDom = rawUrl.match(/https?:\/\/([^\/]+)/)?.[1]?.replace(/^www\./, '') || "news.ycombinator.com";
+                            const dom = formatSourceDomainLabel(rawDom, rawUrl);
                             const urlTopic = extractReadableUrlContext(rawUrl);
 
                             let storySnippet = "";
@@ -3509,11 +3564,11 @@ async function fetchWebSources(query, focusMode, effortLevel) {
                             if (!finalSnippet) {
                                 if (isOutageOrStatusQuery && Number.isFinite(createdMs)) {
                                     const utcStamp = new Date(createdMs).toISOString().replace("T", " ").slice(0, 16) + " UTC";
-                                    finalSnippet = `Incident report "${cleanStoryTitle}" via ${dom} (logged ${utcStamp}; ${pts} upvotes, ${cmts} technical status reports).`;
+                                    finalSnippet = `Incident report "${cleanStoryTitle}" via ${dom} (logged ${utcStamp}; HN: ${pts} points, ${cmts} comments).`;
                                 } else if (urlTopic && urlTopic.toLowerCase() !== cleanStoryTitle.toLowerCase()) {
-                                    finalSnippet = `Reported by ${dom}${dateStr ? ` (${dateStr})` : ''}: "${cleanStoryTitle}" — topic details: ${urlTopic} (${pts} HN points, ${cmts} comments).`;
+                                    finalSnippet = `Reported by ${dom}${dateStr ? ` (${dateStr})` : ''}: "${cleanStoryTitle}" — topic details: ${urlTopic} (HN: ${pts} points, ${cmts} comments).`;
                                 } else {
-                                    finalSnippet = `Reported by ${dom}${dateStr ? ` on ${dateStr}` : ''}: "${cleanStoryTitle}" (${pts} HN points, ${cmts} comments).`;
+                                    finalSnippet = `Reported by ${dom}${dateStr ? ` on ${dateStr}` : ''}: "${cleanStoryTitle}" (HN: ${pts} points, ${cmts} comments).`;
                                 }
                             }
                             if (cleanStoryTitle.length > 5) {
@@ -3936,7 +3991,7 @@ function renderSourcesGrid(stepId, sources) {
         const seenDomains = new Set();
 
         for (const s of sources) {
-            const dKey = (s.domain || "").toLowerCase().replace(/^www\./i, '').trim();
+            const dKey = formatSourceDomainLabel(s.domain, s.url).toLowerCase();
             if (!seenDomains.has(dKey)) {
                 seenDomains.add(dKey);
                 previewSources.push(s);
@@ -3955,11 +4010,12 @@ function renderSourcesGrid(stepId, sources) {
         }
 
         chipsContainer.innerHTML = previewSources.map(s => {
-            const cleanDom = (s.domain || "verified-source").replace(/^www\./i, '');
+            const cleanDom = formatSourceDomainLabel(s.domain, s.url);
+            const safeUrl = normalizeSourceUrl(s.url);
             return `
-                <a href="${s.url}" target="_blank" rel="noopener" class="source-chip" data-source-num="${s.num}" id="source_chip_${s.num}" title="${s.title}">
+                <a href="${escapeHTML(safeUrl)}" target="_blank" rel="noopener" class="source-chip" data-source-num="${s.num}" id="source_chip_${s.num}" title="${escapeHTML(s.title)}">
                     <span class="source-chip-num">${s.num}</span>
-                    <span>${cleanDom}</span>
+                    <span>${escapeHTML(cleanDom)}</span>
                 </a>
             `;
         }).join('');
@@ -3973,15 +4029,16 @@ function renderSourcesGrid(stepId, sources) {
     // Populate full drawer with all verified sources
     if (drawerGrid) {
         drawerGrid.innerHTML = sources.map(s => {
-            const cleanDom = (s.domain || "verified-source").replace(/^www\./i, '');
+            const cleanDom = formatSourceDomainLabel(s.domain, s.url);
+            const safeUrl = normalizeSourceUrl(s.url);
             return `
-                <a href="${s.url}" target="_blank" rel="noopener" class="source-drawer-item" data-source-num="${s.num}">
+                <a href="${escapeHTML(safeUrl)}" target="_blank" rel="noopener" class="source-drawer-item" data-source-num="${s.num}">
                     <div class="source-drawer-item-top">
                         <span class="source-chip-num">${s.num}</span>
-                        <strong style="color: #38bdf8;">${cleanDom}</strong>
+                        <strong style="color: #38bdf8;">${escapeHTML(cleanDom)}</strong>
                     </div>
-                    <div class="source-drawer-item-title">${s.title}</div>
-                    <div class="source-drawer-item-desc">${s.snippet}</div>
+                    <div class="source-drawer-item-title">${escapeHTML(s.title)}</div>
+                    <div class="source-drawer-item-desc">${escapeHTML(s.snippet)}</div>
                 </a>
             `;
         }).join('');
@@ -4174,23 +4231,46 @@ const outputCost = (completionTokens / 1000000) * outputRate;
 }
 
 // Render Quiet Single-Row Answer Footer + Export Popover Menu
-function renderUnifiedTelemetryBar(modelDisplay, costUSD, totalTokens, effortClass) {
-    const cleanModelLabel = String(modelDisplay || "Extractive Fallback (No AI Key)")
-        .replace(/Cortex Neural Extractive Engine\s*\(Free\)/i, "Extractive Fallback (No AI Key)")
-        .replace(/Cortex Neural Extractive Engine/i, "Extractive Fallback (No AI Key)")
-        .replace(/^Cortex Neural Engine$/i, "Extractive Fallback (No AI Key)");
+function renderUnifiedTelemetryBar(modelDisplay, costUSD, totalTokens, effortClass, telemetryMeta = {}) {
+    const cleanModelLabel = String(modelDisplay || "Source Summary (Extractive)")
+        .replace(/Extractive Fallback\s*\(No AI Key\)/i, "Source Summary (Extractive)")
+        .replace(/Cortex Neural Extractive Engine\s*\(Free\)/i, "Source Summary (Extractive)")
+        .replace(/Cortex Neural Extractive Engine\s*\(local server unreachable\)/i, "Source Summary (Extractive)")
+        .replace(/Cortex Neural Extractive Engine/i, "Source Summary (Extractive)")
+        .replace(/^Cortex Neural Engine$/i, "Source Summary (Extractive)");
+    const safeMeta = (telemetryMeta && typeof telemetryMeta === "object") ? telemetryMeta : {};
+    const pTok = Number(safeMeta.promptTokens || 0);
+    const cTok = Number(safeMeta.completionTokens || 0);
+    const tTok = Number(safeMeta.totalTokens || totalTokens || 0);
+    const latencyMs = Number(safeMeta.latencyMs || 0);
+    const costSource = String(safeMeta.costSource || "");
+    const routeStatus = String(safeMeta.statusLine || "");
+    const isCloudAnswer = Boolean(tTok > 0 || safeMeta.routeMode === "browser_direct" || safeMeta.routeMode === "server");
     const hasPaidSpend = typeof costUSD === "number" && !isNaN(costUSD) && costUSD > 0;
-    const spendTagHTML = hasPaidSpend
-        ? `<span class="quiet-spend-tag" title="Exact Query Spend">• $${costUSD.toFixed(5)}</span>`
+    const costSuffix = costSource === "estimated" ? " (estimated)" : "";
+    const spendTagHTML = (hasPaidSpend || (isCloudAnswer && typeof costUSD === "number" && !isNaN(costUSD)))
+        ? `<span class="quiet-spend-tag" title="Query Cost (${escapeHTML(costSource || "reported")})">• $${Number(costUSD || 0).toFixed(5)}${costSuffix}</span>`
+        : "";
+    const tokenTagHTML = tTok > 0
+        ? `<span class="quiet-token-tag" title="Prompt / Completion / Total Tokens">• ${pTok} in / ${cTok} out (${tTok} tokens)</span>`
+        : "";
+    const latencyTagHTML = (isCloudAnswer && latencyMs > 0)
+        ? `<span class="quiet-latency-tag" title="Response Latency">• ${Math.round(latencyMs)} ms</span>`
+        : "";
+    const routeTagHTML = (safeMeta.routeMode === "browser_direct" && routeStatus)
+        ? `<span class="quiet-route-tag" style="color: #34d399;">• ${escapeHTML(routeStatus)}</span>`
         : "";
 
     return `
         <div class="unified-telemetry-bar" data-footer="quiet">
             <div class="unified-telemetry-left">
-                <span class="quiet-model-label" title="Synthesized via ${cleanModelLabel}">
-                    <i class="fa-solid fa-sparkles text-cyan"></i> ${cleanModelLabel}
+                <span class="quiet-model-label" title="Synthesized via ${escapeHTML(cleanModelLabel)}">
+                    <i class="fa-solid fa-sparkles text-cyan"></i> ${escapeHTML(cleanModelLabel)}
                 </span>
+                ${routeTagHTML}
+                ${tokenTagHTML}
                 ${spendTagHTML}
+                ${latencyTagHTML}
             </div>
             <div class="unified-telemetry-actions">
                 <button type="button" class="btn-memo-action btn-memo-copy" onclick="copyMemoContent(this)" title="Copy Answer to Clipboard">
@@ -4264,20 +4344,24 @@ async function synthesizeAIResponse(query, sources, focusMode, effortLevel, effo
     const customModel = appState.settings.customModel;
     const activeModel = modelOverride || (modelSelect === "custom" ? (customModel || "openrouter/auto") : modelSelect);
 
-    // Estimate Tokens based on Effort Level
-    let promptTokens = effortLevel === "low" ? 380 : effortLevel === "medium" ? 950 : 2600;
-    let completionTokens = effortLevel === "low" ? 220 : effortLevel === "medium" ? 520 : 1350;
-
-    if (appState.isProSearch) {
-        promptTokens += 400;
-        completionTokens += 300;
-    }
-
-    const spendMetrics = calculateTokenSpend(activeModel, promptTokens, completionTokens);
+    const spendMetrics = {
+        costUSD: 0,
+        costFormatted: "$0.00000",
+        promptTokens: 0,
+        completionTokens: 0,
+        totalTokens: 0
+    };
+    let promptTokens = 0;
+    let completionTokens = 0;
+    let costSource = "free";
+    let latencyMs = 0;
+    let routeMode = "";
+    let statusLine = "";
 
     let contentHTML = "";
     const activeAuthKey = (typeof CortexAuthVault !== "undefined" && CortexAuthVault.getActiveKey) ? CortexAuthVault.getActiveKey() : "";
     const orKey = activeAuthKey || appState.settings.apiKeys.openrouter || localStorage.getItem("ambu_key_openrouter") || "";
+    const pa = window.CortexPrivateAssistant || null;
     const localGateway = window.CortexLocalAI;
     const localRoute = (localGateway && typeof localGateway.tryDeskAnswer === "function")
         ? await localGateway.tryDeskAnswer(query, sources, onStreamChunk, {
@@ -4291,10 +4375,10 @@ async function synthesizeAIResponse(query, sources, focusMode, effortLevel, effo
                 }
             }
         })
-        : { active: false, allowCloud: true };
+        : { active: false, allowCloud: !Boolean(pa && pa.backendAvailable), ownerBrowserKey: Boolean(!Boolean(pa && pa.backendAvailable) && (apiKey || orKey)) };
     const allowCloudFallback = localRoute.allowCloud !== false;
     const hasCustomKey = Boolean((allowCloudFallback && (apiKey || orKey)) || localRoute.active);
-    let activeModelDisplay = formatSingleModelName(activeModel);
+    let activeModelDisplay = "Source Summary (Extractive)";
     let localFailedClosed = false;
 
     if (localRoute.active && localRoute.html) {
@@ -4303,20 +4387,39 @@ async function synthesizeAIResponse(query, sources, focusMode, effortLevel, effo
         const routeCost = Number(localRoute.costUSD || 0);
         spendMetrics.costUSD = routeCost > 0 ? routeCost : 0;
         spendMetrics.costFormatted = routeCost > 0 ? `$${routeCost.toFixed(5)}` : "$0.00000";
-        spendMetrics.totalTokens = 0;
+        promptTokens = Number(localRoute.promptTokens || 0);
+        completionTokens = Number(localRoute.completionTokens || 0);
+        spendMetrics.totalTokens = Number(localRoute.totalTokens || (promptTokens + completionTokens) || 0);
+        costSource = localRoute.costSource || (routeCost > 0 ? "estimated" : "free");
+        latencyMs = Number(localRoute.latencyMs || 0);
+        routeMode = localRoute.routeMode || "server";
+        statusLine = localRoute.statusLine || "";
     } else if (localRoute.useExtractive) {
         localFailedClosed = true;
-        const reason = localRoute.error || "The local model did not respond.";
+        const reason = localRoute.statusLine || localRoute.error || "Showing a summary of the sources.";
         const needsSignInBtn = /sign\s*in/i.test(reason)
             ? ' <button type="button" onclick="if(typeof openAuthModal===\'function\') openAuthModal()" style="margin-left:8px;padding:3px 10px;border-radius:6px;border:1px solid rgba(56,189,248,0.45);background:rgba(56,189,248,0.16);color:#38bdf8;font-size:0.78rem;font-weight:600;cursor:pointer;">Sign In</button>'
             : '';
         const neuralResponse = await callEmbeddedFreeNeuralEngine(query, sources, activeModel);
         const extractive = (neuralResponse && neuralResponse.html) ? neuralResponse.html : generateLocalSynthesizedAnswer(query, sources, appState.activeFocusMode, effortLevel, activeModel);
-        const noticeBanner = localRoute.isOpenRouterNotice
-            ? `<div class="api-key-error-card" style="background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.35); padding: 12px 14px; border-radius: 8px; margin-bottom: 12px;"><h4 style="color: #38bdf8; margin: 0 0 6px 0; font-size: 0.9rem;"><i class="fa-solid fa-key"></i> OpenRouter Server Key Ready</h4><p style="color: #cbd5e1; font-size: 0.82rem; margin: 0;">${escapeHTML(reason)}${needsSignInBtn}</p></div>`
-            : `<div class="api-key-error-card" style="background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.35); padding: 12px 14px; border-radius: 8px; margin-bottom: 12px;"><h4 style="color: #fbbf24; margin: 0 0 6px 0; font-size: 0.9rem;"><i class="fa-solid fa-microchip"></i> Private local AI did not answer</h4><p style="color: #cbd5e1; font-size: 0.82rem; margin: 0;">${escapeHTML(reason)} The cloud gateway was not called because fallback is off.${needsSignInBtn}</p></div>`;
+        const serverKeyTrulyReady = Boolean(pa && pa.backendAvailable && pa.openRouterConfiguredInEnv && pa.cloudCallsEnabled && localRoute.isOpenRouterNotice);
+        let noticeBanner = "";
+        if (serverKeyTrulyReady) {
+            noticeBanner = `<div class="api-key-error-card" style="background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.35); padding: 12px 14px; border-radius: 8px; margin-bottom: 12px;"><h4 style="color: #38bdf8; margin: 0 0 6px 0; font-size: 0.9rem;"><i class="fa-solid fa-key"></i> OpenRouter Server Key Ready</h4><p style="color: #cbd5e1; font-size: 0.82rem; margin: 0;">${escapeHTML(reason)}${needsSignInBtn}</p></div>`;
+        } else if (localRoute.routeMode === "public_extractive") {
+            noticeBanner = `<div class="cortex-status-line" data-status-mode="public_extractive" style="background: rgba(148, 163, 184, 0.08); border: 1px solid rgba(148, 163, 184, 0.25); padding: 10px 14px; border-radius: 8px; margin-bottom: 12px; color: #cbd5e1; font-size: 0.82rem;"><i class="fa-solid fa-circle-info text-cyan"></i> ${escapeHTML(reason)}</div>`;
+        } else if (localRoute.routeMode === "cloud_disabled") {
+            const titleTxt = localRoute.noticeTitle || "Key found, cloud calls switched off";
+            noticeBanner = `<div class="api-key-error-card" style="background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.35); padding: 12px 14px; border-radius: 8px; margin-bottom: 12px;"><h4 style="color: #fbbf24; margin: 0 0 6px 0; font-size: 0.9rem;"><i class="fa-solid fa-power-off"></i> ${escapeHTML(titleTxt)}</h4><p style="color: #cbd5e1; font-size: 0.82rem; margin: 0;">${escapeHTML(reason)}${needsSignInBtn}</p></div>`;
+        } else {
+            const titleTxt = localRoute.noticeTitle || "Private local AI did not answer";
+            const suffix = localRoute.routeMode === "server_error" ? "" : " The cloud gateway was not called because fallback is off.";
+            noticeBanner = `<div class="api-key-error-card" style="background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.35); padding: 12px 14px; border-radius: 8px; margin-bottom: 12px;"><h4 style="color: #fbbf24; margin: 0 0 6px 0; font-size: 0.9rem;"><i class="fa-solid fa-microchip"></i> ${escapeHTML(titleTxt)}</h4><p style="color: #cbd5e1; font-size: 0.82rem; margin: 0;">${escapeHTML(reason)}${suffix}${needsSignInBtn}</p></div>`;
+        }
         contentHTML = `${noticeBanner}${extractive}`;
-        activeModelDisplay = localRoute.modelUsed || "Cortex Neural Extractive Engine (local server unreachable)";
+        activeModelDisplay = localRoute.modelUsed || "Source Summary (Extractive)";
+        routeMode = localRoute.routeMode || "extractive";
+        statusLine = reason;
         spendMetrics.costUSD = 0;
         spendMetrics.costFormatted = "$0.00000";
         spendMetrics.totalTokens = 0;
@@ -4324,34 +4427,69 @@ async function synthesizeAIResponse(query, sources, focusMode, effortLevel, effo
     if (!contentHTML && allowCloudFallback && !localFailedClosed && provider === "openai" && apiKey) {
         contentHTML = await callOpenAIProvider(query, sources, activeModel, apiKey);
         activeModelDisplay = "OpenAI GPT-4o";
+        routeMode = "browser_direct";
     } else if (!contentHTML && allowCloudFallback && !localFailedClosed && provider === "claude" && apiKey) {
         contentHTML = await callClaudeProvider(query, sources, activeModel, apiKey);
         activeModelDisplay = "Claude Sonnet 5";
+        routeMode = "browser_direct";
     } else if (!contentHTML && allowCloudFallback && !localFailedClosed && orKey) {
-        const orResult = await callOpenRouterProvider(query, sources, activeModel, orKey, onStreamChunk);
+        const orResult = await callOpenRouterProvider(query, sources, activeModel, orKey, onStreamChunk, {
+            ownerBrowserKey: Boolean(localRoute.ownerBrowserKey || !(pa && pa.backendAvailable))
+        });
+        const isCloudSuccess = Boolean(orResult && orResult.routeMode === "browser_direct" && !orResult.blocked && orResult.html && orResult.html !== "undefined");
         contentHTML = (orResult && orResult.html && orResult.html !== "undefined") ? orResult.html : generateLocalSynthesizedAnswer(query, sources, appState.activeFocusMode, effortLevel, activeModel);
-        activeModelDisplay = (orResult && orResult.modelUsed && orResult.modelUsed !== "undefined") ? formatModelDisplayName(orResult.modelUsed) : formatSingleModelName(activeModel);
+        if (isCloudSuccess) {
+            activeModelDisplay = (orResult.modelUsed && orResult.modelUsed !== "undefined") ? orResult.modelUsed : formatSingleModelName(activeModel);
+            promptTokens = Number(orResult.promptTokens || 0);
+            completionTokens = Number(orResult.completionTokens || 0);
+            spendMetrics.totalTokens = Number(orResult.totalTokens || (promptTokens + completionTokens));
+            spendMetrics.costUSD = Number(orResult.costUSD || 0);
+            spendMetrics.costFormatted = `$${spendMetrics.costUSD.toFixed(5)}`;
+            costSource = orResult.costSource || "estimated";
+            latencyMs = Number(orResult.latencyMs || 0);
+            routeMode = "browser_direct";
+            statusLine = orResult.statusLine || "Using your OpenRouter key";
+            contentHTML = `<div class="cortex-status-line" data-status-mode="browser_direct" style="background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.30); padding: 8px 12px; border-radius: 8px; margin-bottom: 12px; color: #34d399; font-size: 0.82rem; font-weight: 600;"><i class="fa-solid fa-key"></i> ${escapeHTML(statusLine)}</div>${contentHTML}`;
+        } else {
+            activeModelDisplay = (orResult && orResult.modelUsed && orResult.modelUsed !== "undefined") ? orResult.modelUsed : "Source Summary (Extractive)";
+            routeMode = orResult?.blocked ? "cloud_blocked" : "public_extractive";
+            statusLine = orResult?.error || "Live AI answers aren't on for this public demo yet. Showing a summary of the sources.";
+            spendMetrics.costUSD = 0;
+            spendMetrics.costFormatted = "$0.00000";
+            spendMetrics.totalTokens = 0;
+        }
     } else if (!contentHTML) {
         const neuralResponse = await callEmbeddedFreeNeuralEngine(query, sources, activeModel);
         contentHTML = (neuralResponse && neuralResponse.html && neuralResponse.html !== "undefined") ? neuralResponse.html : generateLocalSynthesizedAnswer(query, sources, appState.activeFocusMode, effortLevel, activeModel);
-        activeModelDisplay = "Cortex Neural Extractive Engine (Free)";
+        activeModelDisplay = "Source Summary (Extractive)";
+        routeMode = "public_extractive";
+        statusLine = "Live AI answers aren't on for this public demo yet. Showing a summary of the sources.";
     }
 
-    if (!hasCustomKey) {
+    if (!hasCustomKey && !localFailedClosed) {
         spendMetrics.costUSD = 0;
         spendMetrics.costFormatted = "$0.00000";
         spendMetrics.totalTokens = 0;
-        activeModelDisplay = "Cortex Neural Extractive Engine (Free)";
+        activeModelDisplay = "Source Summary (Extractive)";
     }
 
     if (!contentHTML || contentHTML.trim() === "" || contentHTML === "undefined") {
         contentHTML = generateLocalSynthesizedAnswer(query, sources, appState.activeFocusMode, effortLevel, activeModel);
     }
     if (!activeModelDisplay || activeModelDisplay === "undefined") {
-        activeModelDisplay = "Cortex Neural Extractive Engine";
+        activeModelDisplay = "Source Summary (Extractive)";
     }
 
-    const telemetryFooter = renderUnifiedTelemetryBar(activeModelDisplay, spendMetrics.costUSD, spendMetrics.totalTokens, effortClass);
+    const telemetryMeta = {
+        promptTokens,
+        completionTokens,
+        totalTokens: spendMetrics.totalTokens,
+        costSource,
+        latencyMs,
+        routeMode,
+        statusLine
+    };
+    const telemetryFooter = renderUnifiedTelemetryBar(activeModelDisplay, spendMetrics.costUSD, spendMetrics.totalTokens, effortClass, telemetryMeta);
 
     return {
         answerHTML: contentHTML + telemetryFooter,
@@ -4359,9 +4497,12 @@ async function synthesizeAIResponse(query, sources, focusMode, effortLevel, effo
         costUSD: spendMetrics.costUSD,
         telemetry: {
             modelName: activeModelDisplay,
-            latencyMs: 380,
+            latencyMs,
             costUSD: spendMetrics.costUSD,
             costFormatted: spendMetrics.costFormatted,
+            costSource,
+            statusLine,
+            routeMode,
             totalTokens: spendMetrics.totalTokens,
             promptTokens: promptTokens,
             completionTokens: completionTokens,
@@ -5231,7 +5372,7 @@ function isRefusalOrDeficient(txt) {
            lower.includes("as of my last reliable knowledge");
 }
 
-function enforceBrowserCloudSpendCap(provider, model, promptText, maxOutputTokens = 1400) {
+function enforceBrowserCloudSpendCap(provider, model, promptText, maxOutputTokens = 1400, extraOptions = {}) {
     const guard = typeof window !== "undefined" ? window.CortexBrowserSpendGuard : null;
     if (!guard || typeof guard.checkAndReserve !== "function") {
         return {
@@ -5244,21 +5385,60 @@ function enforceBrowserCloudSpendCap(provider, model, promptText, maxOutputToken
         provider,
         model,
         promptChars: String(promptText || "").length,
-        maxOutputTokens
+        maxOutputTokens,
+        ownerBrowserKey: Boolean(extraOptions && extraOptions.ownerBrowserKey)
     });
 }
 
+function finalizeOpenRouterProviderResult(html, actualModel, promptText, rawOutputText, usageObj, latencyMs, spendCheck) {
+    const guard = typeof window !== "undefined" ? window.CortexBrowserSpendGuard : null;
+    const u = (usageObj && typeof usageObj === "object") ? usageObj : {};
+    const promptTokens = Number.isFinite(Number(u.prompt_tokens)) && Number(u.prompt_tokens) > 0
+        ? Math.round(Number(u.prompt_tokens))
+        : Math.max(1, Math.ceil(String(promptText || "").length / 4));
+    const completionTokens = Number.isFinite(Number(u.completion_tokens)) && Number(u.completion_tokens) > 0
+        ? Math.round(Number(u.completion_tokens))
+        : Math.max(1, Math.ceil(String(rawOutputText || "").length / 4));
+    const totalTokens = Number.isFinite(Number(u.total_tokens)) && Number(u.total_tokens) > 0
+        ? Math.round(Number(u.total_tokens))
+        : (promptTokens + completionTokens);
+    const hasReportedCost = u.cost !== undefined && u.cost !== null && String(u.cost).trim() !== "" && Number.isFinite(Number(u.cost)) && Number(u.cost) >= 0;
+    const computedCost = (guard && typeof guard.computeCostUsd === "function")
+        ? guard.computeCostUsd(actualModel, promptTokens, completionTokens)
+        : calculateTokenSpend(actualModel, promptTokens, completionTokens).costUSD;
+    const costUSD = hasReportedCost ? Number(Number(u.cost).toFixed(6)) : Number(Number(computedCost || 0).toFixed(6));
+    const costSource = hasReportedCost ? "openrouter" : "estimated";
+    if (guard && typeof guard.settle === "function" && spendCheck && typeof spendCheck.reservedUsd === "number") {
+        guard.settle(spendCheck.reservedUsd, costUSD);
+    }
+    return {
+        html,
+        modelUsed: formatModelDisplayName(actualModel),
+        rawModel: actualModel,
+        promptTokens,
+        completionTokens,
+        totalTokens,
+        costUSD,
+        costSource,
+        latencyMs: Math.max(1, Math.round(Number(latencyMs || 1))),
+        routeMode: "browser_direct",
+        statusLine: "Using your OpenRouter key"
+    };
+}
+
 // Ultra-Fast OpenRouter Gateway with Real-Time SSE Token Streaming
-async function callOpenRouterProvider(query, sources, model, key, onStreamChunk = null) {
+async function callOpenRouterProvider(query, sources, model, key, onStreamChunk = null, options = {}) {
     const cleanKey = (key || "").trim();
     if (!cleanKey) {
         const fallback = await callEmbeddedFreeNeuralEngine(query, sources);
         return {
             html: (fallback && fallback.html) ? fallback.html : generateLocalSynthesizedAnswer(query, sources, appState.activeFocusMode, appState.activeEffortLevel),
-            modelUsed: fallback?.modelName || "Cortex Local Engine"
+            modelUsed: "Source Summary (Extractive)"
         };
     }
-    const spendCheck = enforceBrowserCloudSpendCap("openrouter", model || "openrouter/auto", query, 1400);
+    const spendCheck = enforceBrowserCloudSpendCap("openrouter", model || "openrouter/auto", query, 1400, {
+        ownerBrowserKey: Boolean(options && options.ownerBrowserKey)
+    });
     if (!spendCheck.allowed) {
         const msg = spendCheck.error || "Direct browser OpenRouter call blocked by spend guard.";
         const fallbackHtml = generateLocalSynthesizedAnswer(query, sources, appState.activeFocusMode, appState.activeEffortLevel);
@@ -5335,8 +5515,20 @@ Cortex Structured Answering Guidelines (4-Part Architecture):
 9. NO BIBLIOGRAPHY LIST: Do NOT append a duplicate "References" or "Sources" list at the bottom.
 10. LANGUAGE: Clear, crisp, professional English.`;
 
+    const t0 = Date.now();
     try {
         const wantsStreaming = typeof onStreamChunk === "function";
+        const bodyPayload = {
+            model: primaryModel,
+            models: fallbackChain,
+            stream: wantsStreaming,
+            max_tokens: 1600,
+            temperature: 0.2,
+            messages: [{ role: "user", content: prompt }]
+        };
+        if (wantsStreaming) {
+            bodyPayload.stream_options = { include_usage: true };
+        }
 
         const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
             method: "POST",
@@ -5346,14 +5538,7 @@ Cortex Structured Answering Guidelines (4-Part Architecture):
                 "HTTP-Referer": "https://ai.ambulkar.com",
                 "X-Title": "Cortex Market Research Desk"
             },
-            body: JSON.stringify({
-                model: primaryModel,
-                models: fallbackChain,
-                stream: wantsStreaming,
-                max_tokens: 1600,
-                temperature: 0.2,
-                messages: [{ role: "user", content: prompt }]
-            })
+            body: JSON.stringify(bodyPayload)
         });
 
         if (res.ok) {
@@ -5363,6 +5548,8 @@ Cortex Structured Answering Guidelines (4-Part Architecture):
                 const decoder = new TextDecoder("utf-8");
                 let accumulatedText = "";
                 let buffer = "";
+                let streamedUsage = null;
+                let streamedModel = primaryModel;
 
                 while (true) {
                     const { done, value } = await reader.read();
@@ -5377,6 +5564,8 @@ Cortex Structured Answering Guidelines (4-Part Architecture):
                         if (trimmed.startsWith("data: ")) {
                             try {
                                 const json = JSON.parse(trimmed.substring(6));
+                                if (json.model) streamedModel = json.model;
+                                if (json.usage && typeof json.usage === "object") streamedUsage = json.usage;
                                 const delta = json.choices?.[0]?.delta?.content || "";
                                 if (delta) {
                                     accumulatedText += delta;
@@ -5388,45 +5577,63 @@ Cortex Structured Answering Guidelines (4-Part Architecture):
                 }
 
                 if (accumulatedText && accumulatedText.trim().length > 15) {
+                    const latencyMs = Date.now() - t0;
                     if (isRefusalOrDeficient(accumulatedText)) {
                         return {
                             html: generateLocalSynthesizedAnswer(query, sources, appState.activeFocusMode, appState.activeEffortLevel),
-                            modelUsed: "Cortex Verified Intelligence Engine"
+                            modelUsed: "Source Summary (Extractive)"
                         };
                     }
-                    return {
-                        html: formatAIResponseHTML(accumulatedText, sources),
-                        modelUsed: formatModelDisplayName(primaryModel)
-                    };
+                    return finalizeOpenRouterProviderResult(
+                        formatAIResponseHTML(accumulatedText, sources),
+                        streamedModel,
+                        prompt,
+                        accumulatedText,
+                        streamedUsage,
+                        latencyMs,
+                        spendCheck
+                    );
                 }
             }
 
             // Fallback non-streaming parse
             const data = await res.json();
+            const latencyMs = Date.now() - t0;
             const text = data.choices?.[0]?.message?.content || "";
             const actualModel = data.model || primaryModel;
             if (isRefusalOrDeficient(text)) {
                 return {
                     html: generateLocalSynthesizedAnswer(query, sources, appState.activeFocusMode, appState.activeEffortLevel),
-                    modelUsed: "Cortex Verified Intelligence Engine"
+                    modelUsed: "Source Summary (Extractive)"
                 };
             }
-            return {
-                html: formatAIResponseHTML(text, sources),
-                modelUsed: formatModelDisplayName(actualModel)
-            };
+            return finalizeOpenRouterProviderResult(
+                formatAIResponseHTML(text, sources),
+                actualModel,
+                prompt,
+                text,
+                data.usage,
+                latencyMs,
+                spendCheck
+            );
         } else {
+            if (window.CortexBrowserSpendGuard && typeof window.CortexBrowserSpendGuard.settle === "function" && spendCheck && typeof spendCheck.reservedUsd === "number") {
+                window.CortexBrowserSpendGuard.settle(spendCheck.reservedUsd, 0);
+            }
             const fallback = await callEmbeddedFreeNeuralEngine(query, sources);
             return fallback || {
                 html: generateLocalSynthesizedAnswer(query, sources, appState.activeFocusMode, appState.activeEffortLevel),
-                modelUsed: "Cortex Local Engine"
+                modelUsed: "Source Summary (Extractive)"
             };
         }
     } catch (err) {
+        if (window.CortexBrowserSpendGuard && typeof window.CortexBrowserSpendGuard.settle === "function" && spendCheck && typeof spendCheck.reservedUsd === "number") {
+            window.CortexBrowserSpendGuard.settle(spendCheck.reservedUsd, 0);
+        }
         const fallback = await callEmbeddedFreeNeuralEngine(query, sources);
         return fallback || {
             html: generateLocalSynthesizedAnswer(query, sources, appState.activeFocusMode, appState.activeEffortLevel),
-            modelUsed: "Cortex Local Engine"
+            modelUsed: "Source Summary (Extractive)"
         };
     }
 }
@@ -5566,9 +5773,11 @@ function generateLocalSynthesizedAnswer(query, sources, focusMode, effortLevel, 
                             <button type="button" class="btn-digest-accordion" onclick="toggleDigestAccordion('acc-card-1-${uid}', this)">
                                 <i class="fa-solid fa-chevron-down"></i> Breakdown
                             </button>
-                            <button type="button" class="btn-digest-deepdive" onclick="openAutonomousBotModal(); switchBotTab('smartmoney'); runLiveSmartMoneyRadarUI();">
+                            ${isPrivateBackendHost() ? `<button type="button" class="btn-digest-deepdive" onclick="openAutonomousBotModal(); switchBotTab('smartmoney'); runLiveSmartMoneyRadarUI();">
                                 <i class="fa-solid fa-satellite-dish"></i> Open Smart Money 50
-                            </button>
+                            </button>` : `<button type="button" class="btn-digest-deepdive" onclick="executeSearch('SEC 13F superinvestor consensus buys and Form 4 insider cluster activity')">
+                                <i class="fa-solid fa-arrow-right"></i> Explore Smart Money
+                            </button>`}
                         </div>
                     </div>
 
@@ -5661,9 +5870,9 @@ function generateLocalSynthesizedAnswer(query, sources, focusMode, effortLevel, 
                             <button type="button" class="btn-digest-accordion" onclick="toggleDigestAccordion('acc-card-4-${uid}', this)">
                                 <i class="fa-solid fa-chevron-up"></i> Collapse
                             </button>
-                            <button type="button" class="btn-digest-deepdive" onclick="openAutonomousBotModal()">
-                                <i class="fa-solid fa-bolt"></i> Open Watchdog Bot
-                            </button>
+                            ${isPrivateBackendHost() ? `<button type="button" class="btn-digest-deepdive" onclick="openAutonomousBotModal()">
+                                <i class="fa-solid fa-bolt"></i> Open Research Bot
+                            </button>` : ``}
                         </div>
                     </div>
                 </div>
@@ -7579,13 +7788,14 @@ async def execute_async_pipeline(payload: PipelineRequest):
             const urlCtx = (nonStubSource.urlTopicContext && nonStubSource.urlTopicContext.toLowerCase() !== cleanTitle.toLowerCase())
                 ? ` Covering: <em>${nonStubSource.urlTopicContext}</em>.`
                 : "";
-            const engagement = (typeof nonStubSource.metaPoints === "number" && nonStubSource.metaPoints > 0)
-                ? ` (${nonStubSource.metaPoints} upvotes, ${nonStubSource.metaComments || 0} comments).`
+            const engagement = (typeof nonStubSource.metaPoints === "number" && nonStubSource.metaPoints > 0 && nonStubSource.hnDiscussionUrl && /^https:\/\/news\.ycombinator\.com\/item\?id=/i.test(nonStubSource.hnDiscussionUrl))
+                ? ` (<a href="${escapeHTML(nonStubSource.hnDiscussionUrl)}" target="_blank" rel="noopener noreferrer">HN: ${nonStubSource.metaPoints.toLocaleString()} points, ${Number(nonStubSource.metaComments || 0).toLocaleString()} comments</a>).`
                 : ".";
             const excerpt = nonStubSource.snippet && !isEchoOfQuery(nonStubSource.snippet) && nonStubSource.snippet.length > 35 && !nonStubSource.snippet.startsWith("Reported by ")
                 ? ` ${nonStubSource.snippet}`
                 : "";
-            return `Primary source on <strong>${nonStubSource.domain || "web"}</strong>${metaDate ? ` (${metaDate})` : ""}: <strong>${cleanTitle}</strong>${engagement}${urlCtx}${excerpt}`;
+            const primaryDomLabel = formatSourceDomainLabel(nonStubSource.domain, nonStubSource.url);
+            return `Primary source on <strong>${escapeHTML(primaryDomLabel)}</strong>${metaDate ? ` (${metaDate})` : ""}: <strong>${cleanTitle}</strong>${engagement}${urlCtx}${excerpt}`;
         }
         return `No full article text was returned for <strong>${cleanTitle || subject}</strong> via free public search indexes; connect an OpenRouter key (via your private Cortex server or Settings) for live LLM synthesis.`;
     };
@@ -8400,10 +8610,10 @@ function showCitationPreview(num, anchorEl) {
         });
     }
 
-    const cleanDom = (sourceData.domain || 'verified-source').replace(/^www\./i, '');
+    const cleanDom = formatSourceDomainLabel(sourceData.domain, sourceData.url);
     const cleanTitle = sourceData.title || `Source [${n}]`;
     const cleanSnip = sourceData.snippet || `Verified source reporting via ${cleanDom}.`;
-    const cleanUrl = sourceData.url || '#';
+    const cleanUrl = normalizeSourceUrl(sourceData.url || '#');
 
     // Deep Passage Grounding: extract claim context from surrounding DOM node
     const claimEl = anchorEl.closest('li, p, .cortex-search-paragraph') || anchorEl.parentElement;
@@ -8999,8 +9209,20 @@ function generateRelatedQuestions(query, focusMode, answerHTML = "", sources = [
     }
     const currentStepCount = previousSteps.length;
 
-    // Multi-Domain Intent Learning from Query AND Answer Content
-    const combinedSignals = (qLower + " " + answerLower);
+    const combinedSourcesText = (Array.isArray(sources) ? sources : [])
+        .map(s => `${s?.title || ""} ${s?.urlTopicContext || ""} ${s?.snippet || ""}`)
+        .join(" ")
+        .toLowerCase();
+
+    // Multi-Domain Intent Learning from Query, Answer Content, and Retrieved Sources
+    const combinedSignals = (qLower + " " + answerLower + " " + combinedSourcesText);
+    const trimmedQuery = String(query || "").trim();
+    const isTechnicalAcronym = /^(?:AI|ML|LLM|RAG|GIL|DNA|RNA|MRNA|CRISPR|GPU|CPU|TPU|NPU|SQL|API|SDK|CLI|HTML|HTTP|HTTPS|TCP|UDP|CSS|JSON|YAML|XML|NASA|NATO|POSIX|UTF)$/i.test(trimmedQuery);
+    const hasFinanceEvidence = focusMode === "finance" ||
+        /\b(stock|shares|ticker|nasdaq|nyse|s&p|earnings|revenue|market cap|valuation|dividend|eps|10-k|10-q|sec\.gov|investor|quarterly|ebitda|pe ratio|operating margin)\b/i.test(combinedSignals);
+    const isPureTickerQuery = trimmedQuery.startsWith("$") ||
+        (/^[A-Z]{1,5}$/.test(trimmedQuery) && !isTechnicalAcronym && hasFinanceEvidence);
+    const isGenerativeMediaQuery = /\b(nano\s*banana|imagen|midjourney|dall-?e|stable\s*diffusion|flux|ideogram|recraft|sora|veo|image\s+generation|image\s+generator|image\s+editing|image\s+synthesis|text-to-image|text-to-video|visual\s+generation|photorealistic)\b/i.test(combinedSignals);
 
     let questionPool = [];
 
@@ -9014,6 +9236,27 @@ function generateRelatedQuestions(query, focusMode, answerHTML = "", sources = [
             topEntity ? `How does ${topEntity} specifically differ in implementation between ${itemA} and ${itemB}?` : `How do benchmarks in memory efficiency and execution speed compare for ${itemA} vs ${itemB}?`,
             `What are the most common migration hurdles when transitioning from ${itemA} to ${itemB}?`,
             `How do the long-term community support and enterprise adoption trends compare between ${itemA} and ${itemB}?`
+        ];
+    }
+    // 1b. Non-AI Stock Ticker Queries (e.g. "AAPL", "MSFT", "NVDA")
+    else if (isPureTickerQuery) {
+        const ticker = trimmedQuery.replace(/^\$/, "");
+        questionPool = [
+            `What were the key takeaways, revenue growth, and guidance from ${ticker}'s latest earnings report?`,
+            `How does ${ticker}'s current valuation and P/E multiple compare against its sector peers?`,
+            topEntity ? `How does ${topEntity} impact ${ticker}'s revenue outlook and operating margins?` : `What are the main growth drivers and margin risks across ${ticker}'s core business segments?`,
+            `What recent SEC filings, buybacks, or capital allocation updates has ${ticker} announced?`,
+            `What upcoming product launches or earnings dates are key catalysts for ${ticker}?`
+        ];
+    }
+    // 1c. Generative Image / Video / Creative Media Models (never route image models to SWE-bench LLM templates)
+    else if (isGenerativeMediaQuery) {
+        questionPool = [
+            `What visual quality, prompt adherence, and editing improvements does ${coreSubject} introduce over prior versions?`,
+            topEntity ? `How does ${topEntity} work inside ${coreSubject}'s image generation and editing pipeline?` : `How well does ${coreSubject} handle complex typography, aspect ratios, and multi-subject consistency?`,
+            `How is ${coreSubject} accessed (consumer apps, Vertex AI, API pricing) and what usage limits apply?`,
+            `What provenance watermarking (such as SynthID) and content safety controls are built into ${coreSubject}?`,
+            secondEntity ? `How does ${coreSubject} compare against ${secondEntity} on speed and photorealism?` : `How does ${coreSubject} compare against competing image models in latency and output quality?`
         ];
     }
     // 2. Executive Intelligence Briefing, Cross-Asset Macro & Cloud CapEx
@@ -9140,10 +9383,11 @@ function generateRelatedQuestions(query, focusMode, answerHTML = "", sources = [
             `What were the immediate consequences and succession following the era of ${coreSubject}?`
         ];
     }
-    // 13. Frontier AI & Machine Learning
-    else if (!/\b(grapheneos|calyxos|lineageos|android|ios|operating system|firmware|linux|kernel|clipboard)\b/i.test(qLower) &&
-             (/\b(llm|gpt|claude|gemini|deepseek|transformer|swe-bench|embedding|rag|fine-tuning|prompt engineering|reasoning model|frontier model|chain of thought|rlhf)\b/i.test(combinedSignals) ||
-              (/\b(ai|inference|reasoning|agent|neural)\b/i.test(combinedSignals) && /\b(ai|model|llm|agent|prompt|reasoning|benchmark)\b/i.test(qLower)))) {
+    // 13. Frontier Reasoning & Coding LLMs (strictly gated away from image/media models & financial tickers)
+    else if (!isGenerativeMediaQuery && !isPureTickerQuery &&
+             !/\b(grapheneos|calyxos|lineageos|android|ios|operating system|firmware|linux|kernel|clipboard)\b/i.test(qLower) &&
+             (/\b(llm|gpt|claude|deepseek|transformer|swe-bench|embedding|rag|fine-tuning|prompt engineering|reasoning model|frontier model|chain of thought|rlhf)\b/i.test(combinedSignals) ||
+              (/\b(coding agent|software engineering|code generation|reasoning)\b/i.test(combinedSignals) && /\b(ai|model|llm|agent|benchmark)\b/i.test(qLower)))) {
         questionPool = [
             `How does ${coreSubject} benchmark against competing frontier reasoning models on SWE-bench Verified?`,
             `What are the inference latency, memory bandwidth, and token cost trade-offs for ${coreSubject}?`,
@@ -9219,15 +9463,24 @@ function generateRelatedQuestions(query, focusMode, answerHTML = "", sources = [
             secondEntity ? `How does ${coreSubject} compare against ${secondEntity} in market share and profitability?` : `What upcoming catalyst dates or corporate disclosures should investors monitor for ${coreSubject}?`
         ];
     }
-    // 20. Universal Adaptive Discovery Engine
+    // 20. Source-Grounded Universal Adaptive Discovery Engine (never falls back to off-topic AI templates)
     else {
+        const topicSource = (Array.isArray(sources) ? sources : []).find(s => s && s.title && !/site-search|\/search\?/i.test(String(s.url || "")));
+        const cleanedSourceTitle = topicSource
+            ? String(topicSource.title).replace(/\s+[-–—|]\s+.*$/, "").trim().slice(0, 55)
+            : "";
         questionPool = [
-            `What are the primary real-world applications and production use cases of ${coreSubject}?`,
-            `What are the most critical architectural trade-offs and performance bottlenecks in ${coreSubject}?`,
-            `How do recent 2026 technological breakthroughs alter the roadmap for ${coreSubject}?`,
-            `What are the common implementation pitfalls or misconceptions regarding ${coreSubject}?`,
-            `How do industry leaders approach security, scaling, and cost optimization with ${coreSubject}?`,
-            `What regulatory, compliance, or ecosystem trends are shaping the future of ${coreSubject}?`
+            cleanedSourceTitle
+                ? `What are the main facts and recent announcements covered in "${cleanedSourceTitle}" for ${coreSubject}?`
+                : `What are the most important verified facts and recent developments regarding ${coreSubject}?`,
+            topEntity
+                ? `What role does ${topEntity} play in ${coreSubject} based on primary reporting?`
+                : `What practical trade-offs, requirements, or limitations apply to ${coreSubject}?`,
+            secondEntity
+                ? `How does ${coreSubject} relate to ${secondEntity} across recent coverage?`
+                : `How does ${coreSubject} compare to leading alternatives in real-world usage?`,
+            `What official documentation, primary sources, or specifications detail ${coreSubject}?`,
+            `What pricing, availability, or rollout details matter most for ${coreSubject}?`
         ];
     }
 
@@ -9251,7 +9504,9 @@ function generateRelatedQuestions(query, focusMode, answerHTML = "", sources = [
         }
     }
 
-    return finalQuestions;
+    return finalQuestions.map(q =>
+        String(q).replace(/\b(?:https?:\/\/)?(?:www\.|mobile\.)?twitter\.com\b/gi, "X")
+    );
 }
 
 function renderRelatedQuestions(parentContainer, questions) {
@@ -9305,9 +9560,9 @@ function renderViewport() {
                             <span class="sources-label"><i class="fa-solid fa-link text-cyan"></i> Sources (${step.sources.length})</span>
                             <div class="source-chips-row">
                                 ${step.sources.slice(0, 4).map(s => `
-                                    <a href="${s.url}" target="_blank" rel="noopener" class="source-chip" data-source-num="${s.num}" title="${s.title}">
+                                    <a href="${escapeHTML(normalizeSourceUrl(s.url))}" target="_blank" rel="noopener" class="source-chip" data-source-num="${s.num}" title="${escapeHTML(s.title)}">
                                         <span class="source-chip-num">${s.num}</span>
-                                        <span>${s.domain}</span>
+                                        <span>${escapeHTML(formatSourceDomainLabel(s.domain, s.url))}</span>
                                     </a>
                                 `).join('')}
                             </div>
@@ -9427,6 +9682,40 @@ function deleteThread(threadId) {
     }
 }
 
+function isPrivateBackendHost() {
+    return Boolean(
+        (typeof document !== "undefined" && document.querySelector('meta[name="cortex-backend"]')) ||
+        (typeof window !== "undefined" && window.CortexPrivateAssistant && window.CortexPrivateAssistant.backendAvailable)
+    );
+}
+
+function syncSidebarFooterForHost() {
+    if (typeof document === "undefined") return false;
+    const hasBackend = isPrivateBackendHost();
+    const vaultBtn = document.getElementById("btnOpenPrivateStage2");
+    const botBtn = document.getElementById("btnOpenAutonomousBot");
+    const digestBtn = document.getElementById("btnGenerateMorningDigest");
+
+    if (vaultBtn) {
+        vaultBtn.hidden = !hasBackend;
+        vaultBtn.style.display = hasBackend ? "" : "none";
+    }
+    if (botBtn) {
+        botBtn.hidden = !hasBackend;
+        botBtn.style.display = hasBackend ? "" : "none";
+    }
+    if (digestBtn) {
+        digestBtn.hidden = hasBackend;
+        digestBtn.style.display = hasBackend ? "none" : "";
+    }
+    if (!hasBackend && typeof window !== "undefined" && window.CortexAutonomousBot) {
+        if (window.CortexAutonomousBot.timerId && typeof window.CortexAutonomousBot.stop === "function") {
+            window.CortexAutonomousBot.stop();
+        }
+    }
+    return hasBackend;
+}
+
 function updateGatewayStatusBadge() {
     const badge = document.getElementById("gatewayStatusBadge");
     if (!badge) return;
@@ -9435,20 +9724,37 @@ function updateGatewayStatusBadge() {
     const openaiKey = (appState.settings?.apiKeys?.openai || localStorage.getItem("ambu_key_openai") || "").trim();
     const claudeKey = (appState.settings?.apiKeys?.claude || localStorage.getItem("ambu_key_claude") || "").trim();
     const localOn = Boolean(window.CortexLocalAI && window.CortexLocalAI.isEnabled());
+    const localVerified = Boolean(
+        window.CortexLocalAI &&
+        typeof window.CortexLocalAI.isOllamaVerified === "function" &&
+        window.CortexLocalAI.isOllamaVerified()
+    );
+    const pa = window.CortexPrivateAssistant || null;
+    const hasBackend = Boolean(pa && pa.backendAvailable);
 
-    if (localOn) {
+    if ((localOn || hasBackend) && localVerified) {
         const lCfg = window.CortexLocalAI.getConfig();
-        const modelLabel = lCfg.model || "no model selected";
+        const modelLabel = window.CortexLocalAI.lastOllamaModel || (pa && pa.ollamaSelectedModel) || lCfg.model || "gpt-oss:20b";
         const fallbackLabel = lCfg.allowOpenRouterFallback ? "Cloud fallback on" : "Cloud fallback off";
         badge.style.background = "rgba(16, 185, 129, 0.08)";
         badge.style.borderColor = "rgba(16, 185, 129, 0.25)";
-        badge.innerHTML = `<span class="status-dot-pulse"></span> <span id="gatewayStatusText">Local AI · ${modelLabel}</span>`;
-        badge.title = `Private local server ${lCfg.endpoint || "localhost"} · ${fallbackLabel}`;
+        badge.innerHTML = `<span class="status-dot-pulse"></span> <span id="gatewayStatusText">Running on local Ollama · ${escapeHTML(modelLabel)}</span>`;
+        badge.title = `Running on local Ollama (${modelLabel}) · ${fallbackLabel}`;
+    } else if (hasBackend && pa.openRouterConfiguredInEnv && pa.cloudCallsEnabled) {
+        badge.style.background = "rgba(16, 185, 129, 0.08)";
+        badge.style.borderColor = "rgba(16, 185, 129, 0.25)";
+        badge.innerHTML = `<span class="status-dot-pulse"></span> <span id="gatewayStatusText">OpenRouter Server Key Ready</span>`;
+        badge.title = "OpenRouter server key configured and enabled in .env";
+    } else if (hasBackend && pa.openRouterConfiguredInEnv && !pa.cloudCallsEnabled) {
+        badge.style.background = "rgba(245, 158, 11, 0.08)";
+        badge.style.borderColor = "rgba(245, 158, 11, 0.25)";
+        badge.innerHTML = `<span style="width: 6px; height: 6px; border-radius: 50%; background: #fbbf24; display: inline-block;"></span> <span id="gatewayStatusText" style="color: #fbbf24;">Key found, cloud calls switched off</span>`;
+        badge.title = "Server OpenRouter key found in .env, but CLOUD_CALLS_ENABLED=false";
     } else if (orKey) {
         badge.style.background = "rgba(16, 185, 129, 0.08)";
         badge.style.borderColor = "rgba(16, 185, 129, 0.25)";
-        badge.innerHTML = `<span class="status-dot-pulse"></span> <span id="gatewayStatusText">OpenRouter Connected</span>`;
-        badge.title = "OpenRouter Multi-Model Frontier Gateway Active";
+        badge.innerHTML = `<span class="status-dot-pulse"></span> <span id="gatewayStatusText">Using your OpenRouter key</span>`;
+        badge.title = "Using your OpenRouter key saved in this browser";
     } else if (openaiKey || claudeKey) {
         const providerName = openaiKey ? "OpenAI" : "Claude";
         badge.style.background = "rgba(16, 185, 129, 0.08)";
@@ -9458,8 +9764,8 @@ function updateGatewayStatusBadge() {
     } else {
         badge.style.background = "rgba(255, 255, 255, 0.04)";
         badge.style.borderColor = "rgba(255, 255, 255, 0.1)";
-        badge.innerHTML = `<span style="width: 6px; height: 6px; border-radius: 50%; background: #94a3b8; display: inline-block;"></span> <span id="gatewayStatusText" style="color: #94a3b8;">Local Engine (No API Key)</span>`;
-        badge.title = "Operating on Built-in Local Engine. Add API Key in Settings to connect Frontier Models.";
+        badge.innerHTML = `<span style="width: 6px; height: 6px; border-radius: 50%; background: #94a3b8; display: inline-block;"></span> <span id="gatewayStatusText" style="color: #94a3b8;">Source Summary (No AI Key)</span>`;
+        badge.title = "Live AI answers aren't on for this public demo yet. Showing a summary of the sources.";
     }
 }
 
@@ -9607,7 +9913,34 @@ function toggleApiKeyVisibility() {
     }
 }
 
-// Interactive OpenRouter API Key Tester
+function removeOpenRouterApiKey() {
+    if (typeof appState === "object" && appState) {
+        if (appState.settings && appState.settings.apiKeys) {
+            appState.settings.apiKeys.openrouter = "";
+        }
+        if (appState.auth) {
+            appState.auth.activeKey = null;
+        }
+    }
+    try {
+        localStorage.removeItem("ambu_key_openrouter");
+        localStorage.removeItem("openrouter_api_key");
+    } catch (e) {}
+    if (typeof CortexAuthVault !== "undefined" && typeof CortexAuthVault.purgePlaintextStorage === "function") {
+        CortexAuthVault.purgePlaintextStorage();
+    }
+    const input = document.getElementById("apiKeyInput");
+    if (input) input.value = "";
+    const statusMsg = document.getElementById("apiKeyStatusMessage");
+    if (statusMsg) {
+        statusMsg.innerHTML = `<span style="color: #94a3b8;"><i class="fa-solid fa-trash-can"></i> Removed OpenRouter key from this browser.</span>`;
+    }
+    updateGatewayStatusBadge();
+    if (typeof CortexAuthVault !== "undefined" && typeof CortexAuthVault.updateAuthUI === "function") {
+        CortexAuthVault.updateAuthUI();
+    }
+}
+
 // Interactive OpenRouter API Key Tester (Strict Live Auth Verification)
 async function testOpenRouterApiKeyNow() {
     const input = document.getElementById("apiKeyInput");
@@ -11479,6 +11812,12 @@ window.clearWorkspaceHistory = clearWorkspaceHistory;
 window.deleteThread = deleteThread;
 window.switchThread = switchThread;
 window.testOpenRouterApiKeyNow = testOpenRouterApiKeyNow;
+window.removeOpenRouterApiKey = removeOpenRouterApiKey;
+window.normalizeSourceUrl = normalizeSourceUrl;
+window.formatSourceDomainLabel = formatSourceDomainLabel;
+window.isPrivateBackendHost = isPrivateBackendHost;
+window.syncSidebarFooterForHost = syncSidebarFooterForHost;
+window.updateGatewayStatusBadge = updateGatewayStatusBadge;
 window.toggleApiKeyVisibility = toggleApiKeyVisibility;
 window.testDiscordWebhook = testDiscordWebhook;
 window.fetchLatestModelsAuto = fetchLatestModelsAuto;

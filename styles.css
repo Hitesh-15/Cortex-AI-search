@@ -2582,6 +2582,7 @@ option:active {
 
     /* Hide desktop-only export, save, and print actions on mobile & tablet screens */
     .btn-memo-action.desktop-only-action,
+    .memo-export-dropdown-wrap.desktop-only-action,
     .btn-memo-action.btn-studio-ppt,
     .btn-memo-action.btn-studio-doc,
     .btn-memo-action.btn-memo-save,

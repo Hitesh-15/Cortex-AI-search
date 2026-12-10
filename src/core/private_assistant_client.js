@@ -10,9 +10,14 @@
             );
             this.openRouterConfiguredInEnv = false;
             this.cloudCallsEnabled = false;
+            this.ollamaReachable = false;
+            this.ollamaSelectedModel = '';
             this.serverConfig = null;
             if (this.backendAvailable && typeof fetch === 'function') {
                 this.loadServerConfig();
+            }
+            if (typeof window !== 'undefined' && typeof window.syncSidebarFooterForHost === 'function') {
+                window.syncSidebarFooterForHost();
             }
         }
 
@@ -28,6 +33,12 @@
                         this.openRouterConfiguredInEnv = Boolean(cfg.openrouter_configured);
                         if (window.CortexBrowserSpendGuard && typeof window.CortexBrowserSpendGuard.setServerConfig === 'function') {
                             window.CortexBrowserSpendGuard.setServerConfig(cfg);
+                        }
+                        if (typeof window.syncSidebarFooterForHost === 'function') {
+                            window.syncSidebarFooterForHost();
+                        }
+                        if (typeof window.updateGatewayStatusBadge === 'function') {
+                            window.updateGatewayStatusBadge();
                         }
                         return cfg;
                     }
@@ -340,7 +351,10 @@
                         modelUsed: data.model_used || 'openrouter/auto',
                         citations: Array.isArray(data.citations) ? data.citations : [],
                         webSearchUsed: Boolean(data.web_search_used),
-                        estimatedCostUsd: Number(data.estimated_cost_usd || 0)
+                        estimatedCostUsd: Number(data.estimated_cost_usd || 0),
+                        promptTokens: Number(data.prompt_tokens || 0),
+                        completionTokens: Number(data.completion_tokens || 0),
+                        totalTokens: Number(data.total_tokens || 0)
                     };
                 }
                 return { success: false, authRequired: false, error: data.error || 'OpenRouter request failed.' };
@@ -373,7 +387,9 @@
                         ? `⚠️ ${data.warning}`
                         : (data.configured
                             ? `OpenRouter MTD: $${mtd} / $${bud} budget (Public tasks only; Personal stays $0.00 local)`
-                            : `Local Ollama Mode ($0.00/mo) • OpenRouter budget cap: $${bud}`);
+                            : (this.ollamaReachable
+                                ? `Running on local Ollama ($0.00/mo) • OpenRouter budget cap: $${bud}`
+                                : `Local-first mode ($0.00/mo) • OpenRouter budget cap: $${bud}`));
                 }
                 return data;
             } catch (e) {
@@ -410,13 +426,23 @@
                     window.CortexBrowserSpendGuard.setServerConfig(comp.openrouter);
                 }
                 if (this.openRouterConfiguredInEnv && apiStatus) {
-                    apiStatus.style.color = '#34d399';
-                    apiStatus.textContent = '✓ Public-only OpenRouter key configured via server .env (personal data stays 100% local).';
+                    if (this.cloudCallsEnabled) {
+                        apiStatus.style.color = '#34d399';
+                        apiStatus.textContent = '✓ OpenRouter Server Key Ready (personal data stays 100% local).';
+                    } else {
+                        apiStatus.style.color = '#fbbf24';
+                        apiStatus.textContent = '⚠ Key found, cloud calls switched off (CLOUD_CALLS_ENABLED=false).';
+                    }
                 }
 
                 if (comp.ollama && comp.ollama.status === 'ok') {
                     const models = Array.isArray(comp.ollama.installed_models) ? comp.ollama.installed_models : [];
                     const selected = comp.ollama.selected_model || models[0] || '';
+                    this.ollamaReachable = models.length > 0;
+                    this.ollamaSelectedModel = selected;
+                    if (window.CortexLocalAI && typeof window.CortexLocalAI.markOllamaVerified === 'function') {
+                        window.CortexLocalAI.markOllamaVerified(this.ollamaReachable, selected);
+                    }
                     if (models.length && typeof window.fillLocalModelChoices === 'function') {
                         window.fillLocalModelChoices(models, selected);
                     }

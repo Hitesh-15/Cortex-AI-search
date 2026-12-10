@@ -15,7 +15,23 @@ class CortexLocalAIGatewayEngine {
         this.LEGACY_DEFAULT_MODEL = 'qwen2.5:7b';
         this.PERSONAL_DATA_SCOPES = new Set(['email', 'emails', 'notes', 'note', 'threads', 'thread', 'vault', 'holdings', 'plans', 'user_data', 'personal', 'logs']);
         this.PUBLIC_DATA_SCOPES = new Set(['public', 'public_web', 'public_market', 'public_news']);
+        this.lastOllamaVerified = false;
+        this.lastOllamaModel = '';
         this.config = this.loadConfig();
+    }
+
+    markOllamaVerified(ok, model = '') {
+        this.lastOllamaVerified = Boolean(ok);
+        if (ok && model) {
+            this.lastOllamaModel = String(model).trim();
+        } else if (!ok) {
+            this.lastOllamaModel = '';
+        }
+        return this.lastOllamaVerified;
+    }
+
+    isOllamaVerified() {
+        return Boolean(this.lastOllamaVerified);
     }
 
     loadConfig() {
@@ -196,12 +212,14 @@ class CortexLocalAIGatewayEngine {
                 const models = Array.isArray(data && data.models)
                     ? data.models.map((m) => m.name || m.model).filter(Boolean)
                     : [];
+                const suggested = this.chooseInstalledModel(models, this.config.model);
+                this.markOllamaVerified(models.length > 0, suggested);
                 return {
                     reachable: true,
                     protocol: 'native-local',
                     endpoint: cleanBase,
                     models,
-                    suggestedModel: this.chooseInstalledModel(models, this.config.model),
+                    suggestedModel: suggested,
                     latencyMs: elapsed(),
                     localhostOnly: this.isLoopbackEndpoint(cleanBase)
                 };
@@ -222,12 +240,14 @@ class CortexLocalAIGatewayEngine {
                 const models = Array.isArray(data && data.data)
                     ? data.data.map((m) => m.id).filter(Boolean)
                     : [];
+                const suggested = this.chooseInstalledModel(models, this.config.model);
+                this.markOllamaVerified(models.length > 0, suggested);
                 return {
                     reachable: true,
                     protocol: 'openai-compatible',
                     endpoint: base,
                     models,
-                    suggestedModel: this.chooseInstalledModel(models, this.config.model),
+                    suggestedModel: suggested,
                     latencyMs: elapsed(),
                     localhostOnly: this.isLoopbackEndpoint(base)
                 };
@@ -237,6 +257,7 @@ class CortexLocalAIGatewayEngine {
             lastError = e;
         }
 
+        this.markOllamaVerified(false);
         return {
             reachable: false,
             protocol: 'offline',
@@ -312,6 +333,7 @@ class CortexLocalAIGatewayEngine {
                     }, 120000);
                     const text = this.extractNativeText(data);
                     if (res.ok && text && text.trim()) {
+                        this.markOllamaVerified(true, model);
                         return { success: true, text, modelUsed: model, error: '' };
                     }
                     if (!res.ok) {
@@ -329,6 +351,7 @@ class CortexLocalAIGatewayEngine {
                     }, 120000);
                     const text = this.extractOpenAIText(data);
                     if (res.ok && text && text.trim()) {
+                        this.markOllamaVerified(true, model);
                         return { success: true, text, modelUsed: model, error: '' };
                     }
                     if (!res.ok) {
@@ -341,6 +364,7 @@ class CortexLocalAIGatewayEngine {
             }
         }
 
+        this.markOllamaVerified(false);
         return {
             success: false,
             text: '',
@@ -570,11 +594,12 @@ class CortexLocalAIGatewayEngine {
         if (local.success && local.text && local.text.trim().length > 20) {
             if (typeof onStreamChunk === 'function') onStreamChunk(local.text);
             const formatted = typeof formatAIResponseHTML === 'function' ? formatAIResponseHTML(local.text) : local.text;
+            const resolvedModel = local.modelUsed || model;
             return {
                 success: true,
                 html: formatted,
                 text: local.text,
-                modelUsed: `Local Runtime (${local.modelUsed || model})`,
+                modelUsed: `Running on local Ollama • ${resolvedModel} ($0.00)`,
                 costUSD: 0,
                 error: ''
             };
@@ -594,28 +619,63 @@ class CortexLocalAIGatewayEngine {
         openRouterConfiguredInEnv = false,
         hasBrowserCloudKey = false,
         allowDirectBrowserCloud = false,
-        cloudCallsEnabled = null
+        cloudCallsEnabled = null,
+        serverConfigLoaded = null
     } = {}) {
         const globalEnabled = cloudCallsEnabled !== null
             ? Boolean(cloudCallsEnabled)
             : this.isGlobalCloudSwitchEnabled();
-        if (!globalEnabled) {
+        const guard = (typeof window !== 'undefined') ? window.CortexBrowserSpendGuard : null;
+        const cfgLoaded = (serverConfigLoaded !== null && serverConfigLoaded !== undefined)
+            ? Boolean(serverConfigLoaded)
+            : Boolean(guard && typeof guard.isServerConfigLoaded === 'function' && guard.isServerConfigLoaded());
+
+        // Backend connected: preserve existing capped server routing unchanged.
+        if (hasBackend) {
+            if (!globalEnabled) {
+                return {
+                    route: 'cloud_disabled',
+                    skipServerCap: false,
+                    keyFoundCloudOff: Boolean(openRouterConfiguredInEnv)
+                };
+            }
+            if (!allowDirectBrowserCloud) {
+                return {
+                    route: openRouterConfiguredInEnv ? 'server' : 'local_or_extractive',
+                    skipServerCap: false
+                };
+            }
+            if (hasBrowserCloudKey) {
+                return {
+                    route: 'browser_direct',
+                    skipServerCap: false,
+                    ownerBrowserKey: false
+                };
+            }
+            return {
+                route: 'local_or_extractive',
+                skipServerCap: false
+            };
+        }
+
+        // Static public site (no backend)
+        if (cfgLoaded && !globalEnabled) {
             return {
                 route: 'cloud_disabled',
-                skipServerCap: false
+                skipServerCap: false,
+                keyFoundCloudOff: false
             };
         }
-        // Default: ALWAYS route public cloud chats through the capped server /api/public/chat
-        // even when a browser key is stored, unless user explicitly opts into direct browser calls.
-        if (hasBackend && !allowDirectBrowserCloud) {
-            return {
-                route: openRouterConfiguredInEnv ? 'server' : 'local_or_extractive',
-                skipServerCap: false
-            };
-        }
-        if (hasBrowserCloudKey && (allowDirectBrowserCloud || !hasBackend)) {
+        if (hasBrowserCloudKey && (!cfgLoaded || globalEnabled)) {
             return {
                 route: 'browser_direct',
+                skipServerCap: false,
+                ownerBrowserKey: !cfgLoaded
+            };
+        }
+        if (!hasBrowserCloudKey) {
+            return {
+                route: 'public_extractive',
                 skipServerCap: false
             };
         }
@@ -659,16 +719,20 @@ class CortexLocalAIGatewayEngine {
                 const { systemPrompt, userPrompt } = this.buildDeskPrompts(query, sources);
                 const backendRes = await pa.askLocalOllama(userPrompt, systemPrompt, 'personal', onStatus);
                 if (backendRes && backendRes.success && backendRes.text && backendRes.text.trim().length > 10) {
+                    this.markOllamaVerified(true, backendRes.modelUsed || 'gpt-oss:20b');
                     if (typeof onStreamChunk === 'function') onStreamChunk(backendRes.text);
                     const formatted = typeof formatAIResponseHTML === 'function' ? formatAIResponseHTML(backendRes.text) : backendRes.text;
                     return {
                         active: true,
                         allowCloud: false,
                         html: formatted,
-                        modelUsed: `Local Ollama • ${backendRes.modelUsed || 'gpt-oss:20b'} (Offline · $0.00)`,
+                        routeMode: 'local_ollama',
+                        statusLine: 'Running on local Ollama',
+                        modelUsed: `Running on local Ollama • ${backendRes.modelUsed || 'gpt-oss:20b'} ($0.00)`,
                         costUSD: 0
                     };
                 }
+                this.markOllamaVerified(false);
                 return {
                     active: true,
                     allowCloud: false,
@@ -701,31 +765,66 @@ class CortexLocalAIGatewayEngine {
         }
 
         // Public web search & live trends path
+        const guard = (typeof window !== 'undefined') ? window.CortexBrowserSpendGuard : null;
+        const serverConfigLoaded = Boolean(guard && typeof guard.isServerConfigLoaded === 'function' && guard.isServerConfigLoaded());
+        const envKeyPresent = Boolean(pa && pa.openRouterConfiguredInEnv);
         const paCloudEnabled = (pa && pa.backendAvailable)
             ? Boolean(pa.cloudCallsEnabled)
             : this.isGlobalCloudSwitchEnabled();
         const routeDecision = this.decidePublicCloudRoute({
             hasBackend,
-            openRouterConfiguredInEnv: Boolean(pa && pa.openRouterConfiguredInEnv),
+            openRouterConfiguredInEnv: envKeyPresent,
             hasBrowserCloudKey,
             allowDirectBrowserCloud,
-            cloudCallsEnabled: paCloudEnabled
+            cloudCallsEnabled: (pa && pa.backendAvailable) ? paCloudEnabled : (serverConfigLoaded ? paCloudEnabled : null),
+            serverConfigLoaded
         });
 
-        if (routeDecision.route === 'cloud_disabled' && !this.isEnabled()) {
+        if (routeDecision.route === 'public_extractive' && !this.isEnabled()) {
+            const msg = "Live AI answers aren't on for this public demo yet. Showing a summary of the sources.";
             return {
                 active: false,
                 allowCloud: false,
                 useExtractive: true,
-                isOpenRouterNotice: true,
-                modelUsed: 'Extractive Fallback (Cloud Calls Disabled)',
+                isOpenRouterNotice: false,
+                routeMode: 'public_extractive',
+                noticeTitle: '',
+                statusLine: msg,
+                modelUsed: 'Source Summary (Extractive)',
                 costUSD: 0,
-                error: 'Cloud LLM calls are disabled by global kill switch (CLOUD_CALLS_ENABLED=false).'
+                costSource: 'free',
+                error: msg
+            };
+        }
+
+        if (routeDecision.route === 'cloud_disabled' && !this.isEnabled()) {
+            const keyFoundOff = Boolean(hasBackend && envKeyPresent);
+            const msg = keyFoundOff
+                ? 'Key found, cloud calls switched off.'
+                : 'Cloud LLM calls are disabled by global kill switch (CLOUD_CALLS_ENABLED=false).';
+            return {
+                active: false,
+                allowCloud: false,
+                useExtractive: true,
+                isOpenRouterNotice: false,
+                routeMode: 'cloud_disabled',
+                noticeTitle: keyFoundOff ? 'Key found, cloud calls switched off' : 'Cloud calls switched off',
+                statusLine: keyFoundOff ? 'Key found, cloud calls switched off' : msg,
+                modelUsed: 'Source Summary (Cloud Calls Off)',
+                costUSD: 0,
+                costSource: 'free',
+                error: msg
             };
         }
 
         if (routeDecision.route === 'browser_direct') {
-            return { active: false, allowCloud: true };
+            return {
+                active: false,
+                allowCloud: true,
+                routeMode: 'browser_direct',
+                ownerBrowserKey: Boolean(routeDecision.ownerBrowserKey),
+                statusLine: 'Using your OpenRouter key'
+            };
         }
 
         if (
@@ -736,7 +835,9 @@ class CortexLocalAIGatewayEngine {
             const explicitModel = (options && options.explicitModel) ? String(options.explicitModel).trim() : '';
             if (onStatus) onStatus(`Searching live web & synthesizing (${explicitModel || 'auto'})...`);
             const { systemPrompt, userPrompt } = this.buildDeskPrompts(query, sources, { liveWebSearch: true });
+            const t0 = Date.now();
             const orRes = await pa.askPublicOpenRouter(userPrompt, systemPrompt, explicitModel);
+            const latencyMs = Math.max(1, Date.now() - t0);
             if (orRes && orRes.success && orRes.text && orRes.text.trim().length > 10) {
                 if (Array.isArray(orRes.citations) && orRes.citations.length > 0 && Array.isArray(sources)) {
                     const isSearchStub = (u) => /\/(?:site-search|search\b)|[?&]q=/i.test(String(u || ''));
@@ -745,12 +846,20 @@ class CortexLocalAIGatewayEngine {
                     const merged = [];
                     const pushUnique = (item) => {
                         if (!item || !item.url) return;
-                        const key = String(item.url).split('#')[0].replace(/\/+$/, '').toLowerCase();
+                        const normUrl = (typeof window !== 'undefined' && typeof window.normalizeSourceUrl === 'function')
+                            ? window.normalizeSourceUrl(item.url)
+                            : String(item.url).replace(/^(https?:\/\/)(?:www\.|mobile\.)?twitter\.com(?=\/|\?|#|$)/i, '$1x.com');
+                        const normDom = (typeof window !== 'undefined' && typeof window.formatSourceDomainLabel === 'function')
+                            ? window.formatSourceDomainLabel(item.domain, normUrl)
+                            : (/(?:^|\.)(?:twitter\.com|x\.com|t\.co)$/i.test(String(item.domain || '').replace(/^www\./i, '')) ? 'X' : (item.domain || 'web'));
+                        const key = normUrl.split('#')[0].replace(/\/+$/, '').toLowerCase();
                         if (seen.has(key)) return;
                         seen.add(key);
                         const num = merged.length + 1;
                         merged.push({
                             ...item,
+                            url: normUrl,
+                            domain: normDom,
                             id: num,
                             num
                         });
@@ -772,18 +881,30 @@ class CortexLocalAIGatewayEngine {
                     active: true,
                     allowCloud: false,
                     html: formatted,
+                    routeMode: 'server',
+                    statusLine: 'OpenRouter Server Key Ready',
                     modelUsed: `${orRes.modelUsed || explicitModel || 'auto'}`,
-                    costUSD: Number(orRes.estimatedCostUsd || 0)
+                    costUSD: Number(orRes.estimatedCostUsd || 0),
+                    costSource: 'estimated',
+                    promptTokens: Number(orRes.promptTokens || 0),
+                    completionTokens: Number(orRes.completionTokens || 0),
+                    totalTokens: Number(orRes.totalTokens || 0),
+                    latencyMs
                 };
             }
             if (orRes && orRes.authRequired) {
+                const serverReady = Boolean(hasBackend && envKeyPresent && paCloudEnabled);
                 return {
                     active: false,
                     allowCloud: false,
                     useExtractive: true,
-                    isOpenRouterNotice: true,
-                    modelUsed: 'Extractive Fallback (Sign in required)',
+                    isOpenRouterNotice: serverReady,
+                    routeMode: 'server_auth_required',
+                    noticeTitle: serverReady ? 'OpenRouter Server Key Ready' : 'Sign in required',
+                    statusLine: serverReady ? 'OpenRouter Server Key Ready' : 'Sign in on this origin to use live web AI synthesis.',
+                    modelUsed: 'Source Summary (Sign in required)',
                     costUSD: 0,
+                    costSource: 'free',
                     error: 'Sign in on this origin to use live web AI synthesis.'
                 };
             }
@@ -792,9 +913,13 @@ class CortexLocalAIGatewayEngine {
                     active: false,
                     allowCloud: false,
                     useExtractive: true,
-                    isOpenRouterNotice: true,
-                    modelUsed: 'Extractive Fallback (AI Notice)',
+                    isOpenRouterNotice: false,
+                    routeMode: 'server_error',
+                    noticeTitle: 'OpenRouter Server Key Notice',
+                    statusLine: orRes.error,
+                    modelUsed: 'Source Summary (Extractive)',
                     costUSD: 0,
+                    costSource: 'free',
                     error: orRes.error
                 };
             }
@@ -820,16 +945,20 @@ class CortexLocalAIGatewayEngine {
             const { systemPrompt, userPrompt } = this.buildDeskPrompts(query, sources);
             const backendRes = await pa.askLocalOllama(userPrompt, systemPrompt, 'public', onStatus);
             if (backendRes && backendRes.success && backendRes.text && backendRes.text.trim().length > 10) {
+                this.markOllamaVerified(true, backendRes.modelUsed || 'gpt-oss:20b');
                 if (typeof onStreamChunk === 'function') onStreamChunk(backendRes.text);
                 const formatted = typeof formatAIResponseHTML === 'function' ? formatAIResponseHTML(backendRes.text) : backendRes.text;
                 return {
                     active: true,
                     allowCloud: false,
                     html: formatted,
-                    modelUsed: `Local Ollama • ${backendRes.modelUsed || 'gpt-oss:20b'} (Offline · $0.00)`,
+                    routeMode: 'local_ollama',
+                    statusLine: 'Running on local Ollama',
+                    modelUsed: `Running on local Ollama • ${backendRes.modelUsed || 'gpt-oss:20b'} ($0.00)`,
                     costUSD: 0
                 };
             }
+            this.markOllamaVerified(false);
             if (backendRes && backendRes.authRequired) {
                 return {
                     active: true,
@@ -859,8 +988,35 @@ class CortexLocalAIGatewayEngine {
                 active: true,
                 allowCloud: false,
                 html: localRes.html,
+                routeMode: 'local_ollama',
+                statusLine: 'Running on local Ollama',
                 modelUsed: localRes.modelUsed,
                 costUSD: 0
+            };
+        }
+        if (!hasBackend) {
+            if (hasBrowserCloudKey && !serverConfigLoaded) {
+                return {
+                    active: false,
+                    allowCloud: true,
+                    routeMode: 'browser_direct',
+                    ownerBrowserKey: true,
+                    statusLine: 'Using your OpenRouter key'
+                };
+            }
+            const publicMsg = "Live AI answers aren't on for this public demo yet. Showing a summary of the sources.";
+            return {
+                active: false,
+                allowCloud: false,
+                useExtractive: true,
+                isOpenRouterNotice: false,
+                routeMode: 'public_extractive',
+                noticeTitle: '',
+                statusLine: publicMsg,
+                modelUsed: 'Source Summary (Extractive)',
+                costUSD: 0,
+                costSource: 'free',
+                error: publicMsg
             };
         }
         if (!this.isCloudAllowed(dataScope)) {
@@ -868,7 +1024,7 @@ class CortexLocalAIGatewayEngine {
                 active: true,
                 allowCloud: false,
                 html: '',
-                modelUsed: 'Cortex Neural Extractive Engine (local server unreachable)',
+                modelUsed: 'Source Summary (Extractive)',
                 costUSD: 0,
                 error: (localRes && localRes.error) || 'The local model did not respond.',
                 useExtractive: true
@@ -947,12 +1103,18 @@ async function testLocalAiGatewayNow() {
             if (resp.ok && data && data.ok) {
                 const models = Array.isArray(data.models) ? data.models : [];
                 const chosen = fillLocalModelChoices(models, data.selected_model || (modelEl ? modelEl.value : ''));
+                if (window.CortexLocalAI && typeof window.CortexLocalAI.markOllamaVerified === 'function') {
+                    window.CortexLocalAI.markOllamaVerified(models.length > 0, chosen);
+                }
                 if (models.length > 0) {
                     statusEl.innerHTML = '<span style="color: #34d399; font-weight: 600;"><i class="fa-solid fa-circle-check"></i> Connected via Cortex backend (' + elapsed + 'ms)</span> • ' + models.length + ' model' + (models.length === 1 ? '' : 's') + ' installed. Selected <code>' + escapeLocalAiText(chosen) + '</code>.';
                 } else {
                     statusEl.innerHTML = '<span style="color: #fbbf24; font-weight: 600;"><i class="fa-solid fa-circle-check"></i> Connected via Cortex backend</span>, but no models are installed. Run <code>ollama pull gpt-oss:20b</code>, then Detect &amp; Test again.';
                 }
             } else {
+                if (window.CortexLocalAI && typeof window.CortexLocalAI.markOllamaVerified === 'function') {
+                    window.CortexLocalAI.markOllamaVerified(false);
+                }
                 statusEl.innerHTML = '<span style="color: #fbbf24;"><i class="fa-solid fa-circle-exclamation"></i> ' + escapeLocalAiText((data && data.error) || 'Ollama is not running on the Cortex server.') + '</span>';
             }
             return;

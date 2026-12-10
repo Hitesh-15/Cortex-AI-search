@@ -86,11 +86,29 @@
         return Number(Math.max(0.001, raw).toFixed(6));
     }
 
+    function computeCostUsd(model, promptTokens = 0, completionTokens = 0) {
+        const cleanModel = String(model || '').trim().toLowerCase();
+        const rate = KNOWN_MODEL_RATES[cleanModel] || {
+            promptPerM: WORST_CASE_PROMPT_PER_M,
+            completionPerM: WORST_CASE_COMPLETION_PER_M
+        };
+        const pRaw = Number(promptTokens);
+        const cRaw = Number(completionTokens);
+        const pTok = Number.isFinite(pRaw) ? Math.max(0, pRaw) : 0;
+        const cTok = Number.isFinite(cRaw) ? Math.max(0, cRaw) : 0;
+        const raw =
+            (pTok / 1_000_000) * rate.promptPerM +
+            (cTok / 1_000_000) * rate.completionPerM;
+        return Number(Math.max(0, raw).toFixed(6));
+    }
+
     const guard = {
         STORAGE_KEY,
         HARD_MAX_DAILY_CALLS,
         HARD_MAX_MONTHLY_USD,
+        KNOWN_MODEL_RATES,
         estimateCallUsd,
+        computeCostUsd,
 
         setServerConfig(cfg = {}) {
             if (!cfg || typeof cfg !== 'object') return;
@@ -119,7 +137,10 @@
         },
 
         checkAndReserve(options = {}) {
-            const forceDisabled = options.cloudCallsEnabled === false || (!cloudCallsEnabled && options.cloudCallsEnabled !== true);
+            const ownerStaticAllowed = Boolean(!serverConfigLoaded && options.ownerBrowserKey === true && options.cloudCallsEnabled !== false);
+            const forceDisabled =
+                options.cloudCallsEnabled === false ||
+                (!cloudCallsEnabled && options.cloudCallsEnabled !== true && !ownerStaticAllowed);
             if (forceDisabled) {
                 return {
                     allowed: false,
@@ -174,6 +195,19 @@
                 monthlyUsd: state.monthlyUsd,
                 maxDailyCalls: effectiveDaily,
                 maxMonthlyUsd: effectiveMonthly
+            };
+        },
+
+        settle(reservedUsd, actualUsd, options = {}) {
+            const nowMs = Number(options.nowMs || Date.now());
+            const state = readState(nowMs);
+            const res = Math.max(0, Number(reservedUsd || 0));
+            const act = Math.max(0, Number(actualUsd || 0));
+            state.monthlyUsd = Number(Math.max(0, state.monthlyUsd - res + act).toFixed(6));
+            writeState(state);
+            return {
+                callsToday: state.callsToday,
+                monthlyUsd: state.monthlyUsd
             };
         },
 
