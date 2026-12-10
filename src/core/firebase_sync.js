@@ -375,10 +375,11 @@
             this.user = null;
 
             if (cleanLocalDevice) {
+                if (typeof window.purgeBrowserOpenRouterKeys === 'function') {
+                    window.purgeBrowserOpenRouterKeys();
+                }
                 const keysToPurge = [
-                    'ambu_threads', 'ambu_key_openrouter', 'ambu_key_openai', 'ambu_key_claude',
-                    'ambu_key_deepseek', 'ambu_discord_webhook', 'cortex_encrypted_vault_v1',
-                    'cortex_remember_vault_key', 'cortex_session_unlocked_key', 'cortex_auth_remembered_key', 'cortex_is_authenticated', 'cortex_library_memos',
+                    'ambu_threads', 'ambu_discord_webhook', 'cortex_library_memos',
                     'cortex_bot_config', 'cortex_local_ai_config'
                 ];
                 keysToPurge.forEach((k) => {

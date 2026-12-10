@@ -263,16 +263,12 @@ console.log(JSON.stringify({
         self.assertFalse(out["m2"]["allowed"])
         self.assertEqual(out["m2"]["code"], "BROWSER_MONTHLY_BUDGET_EXCEEDED")
 
-        # Also prove all 3 providers in app.js + openRouterComplete check CortexBrowserSpendGuard before fetch
+        # Browser provider calls no longer reach a cloud API. Spend caps stay on the laptop and the demo proxy.
         app_src = (REPO_ROOT / "app.js").read_text(encoding="utf-8")
-        for fn_name in ("callOpenRouterProvider", "callOpenAIProvider", "callClaudeProvider"):
-            m = re.search(rf"async function {fn_name}\(.*?\n\s*try\b|\basync function {fn_name}\(.*?fetch\(", app_src, re.DOTALL)
-            self.assertIsNotNone(m, fn_name)
-            self.assertIn("enforceBrowserCloudSpendCap", m.group(0), f"{fn_name} must enforce browser spend cap before fetch")
         gw_src = (REPO_ROOT / "src/core/local_ai_gateway.js").read_text(encoding="utf-8")
-        or_match = re.search(r"async openRouterComplete\(.*?https://openrouter\.ai", gw_src, re.DOTALL)
-        self.assertIsNotNone(or_match)
-        self.assertIn("CortexBrowserSpendGuard", or_match.group(0))
+        for banned in ("https://openrouter.ai", "https://api.openai.com", "https://api.anthropic.com"):
+            self.assertNotIn(banned, app_src)
+            self.assertNotIn(banned, gw_src)
 
     def test_step3_unlisted_model_rejected_and_allowlisted_priced_accurately(self) -> None:
         cfg = AppConfig.from_env(Path(tempfile.gettempdir()) / "nonexistent_spend_guards.env")

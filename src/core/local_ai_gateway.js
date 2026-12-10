@@ -387,68 +387,13 @@ class CortexLocalAIGatewayEngine {
                 error: 'Personal data is strictly blocked from leaving your laptop to any cloud provider.'
             };
         }
-        const guard = typeof window !== 'undefined' ? window.CortexBrowserSpendGuard : null;
-        if (!guard || typeof guard.checkAndReserve !== 'function') {
-            return {
-                success: false,
-                text: '',
-                modelUsed: '',
-                cloudBlocked: true,
-                error: 'Browser spend guard is unavailable — cloud call blocked fail-closed.'
-            };
-        }
-        const guardRes = guard.checkAndReserve({
-            provider: 'openrouter',
-            model: 'openrouter/auto',
-            promptChars: String(systemPrompt || '').length + String(userPrompt || '').length,
-            maxOutputTokens: 1200
-        });
-        if (!guardRes.allowed) {
-            return {
-                success: false,
-                text: '',
-                modelUsed: '',
-                cloudBlocked: true,
-                error: guardRes.error || 'Direct browser OpenRouter call blocked by spend guard.'
-            };
-        }
-        const key = this.readDeviceOpenRouterKey();
-        const valid = window.CortexDeviceKey
-            ? window.CortexDeviceKey.looksLikeProviderKey(key)
-            : (typeof key === 'string' && key.startsWith('sk-') && key.length >= 20);
-        if (!valid) {
-            return { success: false, text: '', modelUsed: '', error: 'Cloud fallback is allowed, but this device has no provider key saved.' };
-        }
-        try {
-            const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-                method: 'POST',
-                headers: {
-                    'Authorization': `Bearer ${key}`,
-                    'Content-Type': 'application/json',
-                    'HTTP-Referer': this.siteOrigin(),
-                    'X-Title': 'Cortex Market Research Desk'
-                },
-                body: JSON.stringify({
-                    model: 'openrouter/auto',
-                    max_tokens: 1200,
-                    temperature: 0.2,
-                    messages: [
-                        { role: 'system', content: systemPrompt || '' },
-                        { role: 'user', content: userPrompt || '' }
-                    ]
-                }),
-                signal: this.abortAfter(45000)
-            });
-            const data = await this.readJsonResponse(res);
-            const text = this.extractOpenAIText(data);
-            if (res.ok && text && text.trim()) {
-                return { success: true, text, modelUsed: (data && data.model) || 'openrouter/auto', error: '' };
-            }
-            const detail = (data && data.error && (data.error.message || data.error)) || `HTTP ${res.status}`;
-            return { success: false, text: '', modelUsed: '', error: typeof detail === 'string' ? detail : 'Cloud gateway request failed' };
-        } catch (err) {
-            return { success: false, text: '', modelUsed: '', error: err.message || 'Cloud gateway request failed' };
-        }
+        return {
+            success: false,
+            text: '',
+            modelUsed: '',
+            cloudBlocked: true,
+            error: 'This browser does not call a cloud provider.'
+        };
     }
 
     parseBriefJson(text) {
