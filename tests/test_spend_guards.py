@@ -210,11 +210,12 @@ ctx.window.CortexPrivateAssistant = {
         res = subprocess.run([node_exe, "-e", js_probe], cwd=REPO_ROOT, capture_output=True, text=True, check=False)
         self.assertEqual(res.returncode, 0, res.stderr)
         out = json.loads(res.stdout.strip())
-        self.assertEqual(out["serverCalls"], 1)
+        self.assertEqual(out["serverCalls"], 2)
         self.assertTrue(out["defaultRes"]["active"])
         self.assertFalse(out["defaultRes"]["allowCloud"])
-        self.assertFalse(out["optInRes"]["active"])
-        self.assertTrue(out["optInRes"]["allowCloud"])
+        self.assertTrue(out["optInRes"]["active"])
+        self.assertFalse(out["optInRes"]["allowCloud"])
+        self.assertNotEqual(out["optInRes"].get("routeMode"), "browser_direct")
 
     def test_step2_browser_spend_guard_enforces_daily_and_monthly_caps(self) -> None:
         node_exe = _find_node_exe()

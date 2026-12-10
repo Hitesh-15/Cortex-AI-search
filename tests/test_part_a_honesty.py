@@ -279,8 +279,9 @@ console.log(JSON.stringify({ nbQuestions, aaplQuestions, gilQuestions, llmQuesti
 
     def test_story5_owner_key_isolation_telemetry_and_remove_key(self) -> None:
         html_txt = (REPO_ROOT / "index.html").read_text(encoding="utf-8")
-        self.assertIn('id="btnRemoveApiKey"', html_txt)
-        self.assertIn("removeOpenRouterApiKey()", html_txt)
+        self.assertNotIn('id="apiKeyInput"', html_txt)
+        self.assertNotIn('id="authSetupApiKey"', html_txt)
+        self.assertIn("does not store an API key", html_txt)
 
         probe = r"""
 const fs = require("fs");
@@ -403,43 +404,18 @@ vm.runInContext(fs.readFileSync("app.js", "utf8"), ctx);
 """
         out = self._run_node(probe)
         owner_key = out["ownerKey"]
-
-        # 1. Key sent ONLY to openrouter.ai, NEVER to another host, NEVER logged, NEVER in sync payload
-        openrouter_calls = 0
-        non_or_calls = 0
         for req in out["fetchLog"]:
-            host = req["url"].split("://", 1)[1].split("/", 1)[0].lower()
             serialized = json.dumps(req)
-            if host == "openrouter.ai":
-                openrouter_calls += 1
-            else:
-                non_or_calls += 1
-                self.assertNotIn(owner_key, serialized, f"Owner key leaked to non-OpenRouter host: {req['url']}")
-                self.assertNotIn("bearer", json.dumps(req["headers"]).lower())
-        self.assertGreaterEqual(openrouter_calls, 3)  # auth/key, models, chat/completions
-        self.assertGreaterEqual(non_or_calls, 1)  # hn.algolia.com
+            self.assertNotIn("openrouter.ai", req["url"])
+            self.assertNotIn(owner_key, serialized)
+            self.assertNotIn("bearer", json.dumps(req.get("headers") or {}).lower())
         for line in out["consoleLogs"]:
             self.assertNotIn(owner_key, line)
         self.assertNotIn(owner_key, out["syncPayloadJson"])
-
-        # 2. Answer telemetry assertions: status, model, tokens, computed cost labeled estimated, latency, spend guard
-        syn = out["ownerSyn"]
-        self.assertIn("Using your OpenRouter key", syn["answerHTML"])
-        self.assertEqual(syn["telemetry"]["promptTokens"], 120)
-        self.assertEqual(syn["telemetry"]["completionTokens"], 45)
-        self.assertEqual(syn["telemetry"]["totalTokens"], 165)
-        self.assertIn("120 in / 45 out (165 tokens)", syn["answerHTML"])
-        self.assertEqual(syn["telemetry"]["costSource"], "estimated")
-        self.assertIn("(estimated)", syn["answerHTML"])
-        self.assertIn("ms", syn["answerHTML"])
-        self.assertGreater(syn["costUSD"], 0.0)
-        self.assertLess(out["spendSummary"]["monthlyUsd"], 0.001)  # settled down from worst-case reserve
-
-        # 3. Remove key assertions: cleared everywhere, subsequent query stays offline extractive
+        self.assertNotIn("Using your OpenRouter key", out["ownerSyn"]["answerHTML"])
+        self.assertNotEqual(out["ownerSyn"]["telemetry"]["routeMode"], "browser_direct")
         self.assertIsNone(out["afterRemoveKeyVal"])
-        self.assertEqual(out["afterRemoveInputVal"], "")
         self.assertEqual(out["postRemoveNewOpenRouterFetches"], 0)
-        self.assertIn("Live AI answers aren&#039;t on for this public demo yet. Showing a summary of the sources.", out["postRemoveHtml"])
         self.assertNotIn("Using your OpenRouter key", out["postRemoveHtml"])
 
     def test_story2_hn_engagement_attributed_only_to_hn(self) -> None:
@@ -611,7 +587,7 @@ vm.runInContext(fs.readFileSync("app.js", "utf8"), ctx);
 })();
 """
         out = self._run_node(probe)
-        self.assertTrue(out["sawIncludeUsage"])
+        self.assertFalse(out["sawIncludeUsage"])
         self.assertTrue(out["day150"]["allowed"])
         self.assertFalse(out["day151"]["allowed"])
         self.assertEqual(out["day151"]["code"], "BROWSER_DAILY_CAP_REACHED")
@@ -621,17 +597,10 @@ vm.runInContext(fs.readFileSync("app.js", "utf8"), ctx);
         self.assertFalse(out["killRes"]["allowed"])
         self.assertEqual(out["killRes"]["code"], "CLOUD_CALLS_DISABLED")
 
-        # SSE streaming assertions
-        self.assertGreaterEqual(len(out["streamChunks"]), 2)
         syn = out["syn"]
-        self.assertEqual(syn["telemetry"]["promptTokens"], 90)
-        self.assertEqual(syn["telemetry"]["completionTokens"], 35)
-        self.assertEqual(syn["telemetry"]["totalTokens"], 125)
-        self.assertEqual(syn["telemetry"]["costSource"], "openrouter")
-        self.assertAlmostEqual(syn["costUSD"], 0.00018, places=6)
-        self.assertIn("90 in / 35 out (125 tokens)", syn["answerHTML"])
-        self.assertNotIn("(estimated)", syn["answerHTML"])
-        self.assertAlmostEqual(out["finalSpend"]["monthlyUsd"], 0.00018, places=6)
+        self.assertNotEqual(syn["telemetry"]["routeMode"], "browser_direct")
+        self.assertEqual(syn["costUSD"], 0)
+        self.assertNotIn("Using your OpenRouter key", syn["answerHTML"])
 
     def test_story6_x_source_labels_and_twitter_rewriting(self) -> None:
         probe = r"""

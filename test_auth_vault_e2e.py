@@ -88,29 +88,13 @@ def run_tests():
         assert modal.is_displayed() or "active" in modal.get_attribute("class"), "Auth modal failed to open!"
         print("PASS: Auth modal opened successfully via header button.")
 
-        # Test setup tab & saving vault
         driver.execute_script("window.switchAuthTab('setup');")
         time.sleep(0.2)
-        driver.find_element(By.ID, "authSetupPassword").send_keys("MySecurePass123")
-        driver.find_element(By.ID, "authSetupApiKey").send_keys("sk-or-v1-999888777666555444333222111")
-        driver.find_element(By.ID, "btnSubmitSetup").click()
-        time.sleep(1.0)
-        
-        # Verify authenticated state
-        is_logged_in = driver.execute_script("return CortexAuthVault.isLoggedIn();")
-        active_key = driver.execute_script("return CortexAuthVault.getActiveKey();")
-        assert is_logged_in, "User should be logged in after setup!"
-        assert active_key == "sk-or-v1-999888777666555444333222111", f"Active key mismatch: {active_key}"
-        print("PASS: Setup, encryption and auto-login verified. Active key securely loaded in memory.")
+        assert driver.find_elements(By.ID, "authSetupApiKey") == []
+        assert driver.execute_script("return CortexAuthVault.getActiveKey();") == ""
+        assert not driver.execute_script("return localStorage.getItem('ambu_key_openrouter');")
+        print("PASS: Setup tab has no API key field and the browser stores none.")
 
-        # Check UI badge
-        badge_text = driver.find_element(By.ID, "headerAuthBadge").text
-        auth_btn_text = driver.find_element(By.ID, "btnHeaderAuth").text
-        assert "Pro" in badge_text or "Unlocked" in badge_text, f"Badge text unexpected: {badge_text}"
-        assert "Pro" in auth_btn_text, f"Header auth button text unexpected: {auth_btn_text}"
-        print(f"PASS: Header badge updated to '{badge_text}' and button to '{auth_btn_text}'.")
-
-        # Test Logout
         driver.execute_script("CortexAuthVault.logout();")
         time.sleep(0.3)
         assert not driver.execute_script("return CortexAuthVault.isLoggedIn();"), "User should be logged out!"
@@ -135,41 +119,10 @@ def run_tests():
         assert "citation-ref" in synthesis_html, "Synthesis should include interactive citation references."
         print("PASS: Fallback synthesis extracts genuine facts from crawled snippets without any robotic boilerplate.")
 
-        print("\n--- TEST 5: Cross-Device QR & URL Hash Auto-Import to Mobile ---")
-        # Open Sync Tab and generate sync payload
-        driver.execute_script("window.switchAuthTab('sync');")
-        time.sleep(0.3)
-        vault_payload = driver.execute_script("return CortexAuthVault.getVaultPayload();")
-        assert vault_payload is not None, "Vault payload should be present after setup!"
-        
-        encoded_vault = driver.execute_script("return btoa(encodeURIComponent(CortexAuthVault.getVaultPayload()));")
-        sync_url = f"http://127.0.0.1:{port}/#vault={encoded_vault}"
-        
-        # Simulate mobile browser opening sync URL
-        driver.delete_all_cookies()
-        driver.execute_script("localStorage.clear(); sessionStorage.clear();")
-        driver.get(sync_url)
-        time.sleep(1.0)
-        
-        # Verify imported into mobile localStorage
-        mobile_imported = driver.execute_script("return localStorage.getItem(CortexAuthVault.STORAGE_KEY);")
-        assert mobile_imported is not None, "Vault should have been imported from sync URL hash!"
-        
-        # Test unlocking on mobile with PIN only
-        driver.execute_async_script("""
-            const done = arguments[0];
-            (async () => {
-                try {
-                    await CortexAuthVault.login("MySecurePass123", true);
-                    done({ success: true, key: CortexAuthVault.getActiveKey() });
-                } catch(e) {
-                    done({ success: false, error: e.message });
-                }
-            })();
-        """)
-        active_key_mobile = driver.execute_script("return CortexAuthVault.getActiveKey();")
-        assert active_key_mobile == "sk-or-v1-999888777666555444333222111", f"Key was not unlocked on mobile with PIN! Got: {active_key_mobile}"
-        print("PASS: Cross-device 1-second sync URL auto-imported into mobile and unlocked with PIN only.")
+        print("\n--- TEST 5: Browser does not keep an API key vault ---")
+        assert driver.execute_script("return CortexAuthVault.getVaultPayload();") in (None, "")
+        assert driver.execute_script("return CortexAuthVault.getActiveKey();") == ""
+        print("PASS: No API key vault remains in this browser.")
 
         print("\n========================================================")
         print("SUCCESS: ALL 5 TEST SUITES PASSED FLAWLESSLY WITH 100% SUCCESS!")

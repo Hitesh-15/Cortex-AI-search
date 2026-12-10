@@ -276,12 +276,11 @@ function proxyFetch(payload) {
         self.assertNotIn("Answered by the public demo", out["cap"]["html"])
         self.assertEqual(out["cap"]["model"], "Source Summary (Extractive)")
 
-        self.assertEqual(out["owner"]["route"], "browser_direct")
-        self.assertEqual(out["owner"]["telemetry"]["statusLine"], "Using your OpenRouter key")
-        self.assertEqual(out["owner"]["telemetry"]["routeMode"], "browser_direct")
-        self.assertTrue(out["owner"]["fetches"])
-        self.assertTrue(all("openrouter.ai" in call["url"] for call in out["owner"]["fetches"]))
-        self.assertTrue(all("/api/demo/chat" not in call["url"] for call in out["owner"]["fetches"]))
+        self.assertNotEqual(out["owner"]["route"], "browser_direct")
+        self.assertNotEqual(out["owner"]["telemetry"]["routeMode"], "browser_direct")
+        self.assertNotIn("Using your OpenRouter key", out["owner"]["html"])
+        self.assertTrue(all("openrouter.ai" not in call["url"] for call in out["owner"]["fetches"]))
+        self.assertTrue(any(call["url"].endswith("/api/demo/chat") for call in out["owner"]["fetches"]))
 
         self.assertIn("Key found, cloud calls switched off", out["killed"]["html"])
         self.assertEqual(out["killed"]["fetches"], [])

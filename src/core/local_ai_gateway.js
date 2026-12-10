@@ -374,16 +374,7 @@ class CortexLocalAIGatewayEngine {
     }
 
     readDeviceOpenRouterKey() {
-        try {
-            if (window.CortexDeviceKey && window.CortexAuthVault && typeof window.CortexAuthVault.getActiveKey === 'function') {
-                return window.CortexAuthVault.getActiveKey();
-            }
-        } catch (e) {}
-        try {
-            return (localStorage.getItem('ambu_key_openrouter') || '').trim();
-        } catch (e) {
-            return '';
-        }
+        return '';
     }
 
     async openRouterComplete(systemPrompt, userPrompt, dataScope = 'public') {
@@ -639,21 +630,8 @@ class CortexLocalAIGatewayEngine {
                     keyFoundCloudOff: Boolean(openRouterConfiguredInEnv)
                 };
             }
-            if (!allowDirectBrowserCloud) {
-                return {
-                    route: openRouterConfiguredInEnv ? 'server' : 'local_or_extractive',
-                    skipServerCap: false
-                };
-            }
-            if (hasBrowserCloudKey) {
-                return {
-                    route: 'browser_direct',
-                    skipServerCap: false,
-                    ownerBrowserKey: false
-                };
-            }
             return {
-                route: 'local_or_extractive',
+                route: openRouterConfiguredInEnv ? 'server' : 'local_or_extractive',
                 skipServerCap: false
             };
         }
@@ -666,36 +644,63 @@ class CortexLocalAIGatewayEngine {
                 keyFoundCloudOff: false
             };
         }
-        if (hasBrowserCloudKey && (!cfgLoaded || globalEnabled)) {
+        // The browser does not hold an OpenRouter key. Visitors use the demo proxy.
+        // CLOUD_CALLS_ENABLED=false already returned cloud_disabled once server config is loaded.
+        const proxyBase = (typeof window !== 'undefined' && window.CortexDemoProxy && typeof window.CortexDemoProxy.baseUrl === 'function')
+            ? String(window.CortexDemoProxy.baseUrl() || '').trim()
+            : '';
+        if (proxyBase) {
             return {
-                route: 'browser_direct',
-                skipServerCap: false,
-                ownerBrowserKey: !cfgLoaded
-            };
-        }
-        if (!hasBrowserCloudKey) {
-            // Visitors on the static site use the public demo proxy when its URL is set.
-            // Owner keys never reach this branch. CLOUD_CALLS_ENABLED=false already
-            // returned cloud_disabled above once server config is loaded. The spend
-            // guard defaults to off before that config loads, so that default must
-            // not block the demo proxy on GitHub Pages.
-            const proxyBase = (typeof window !== 'undefined' && window.CortexDemoProxy && typeof window.CortexDemoProxy.baseUrl === 'function')
-                ? String(window.CortexDemoProxy.baseUrl() || '').trim()
-                : '';
-            if (proxyBase) {
-                return {
-                    route: 'demo_proxy',
-                    skipServerCap: false
-                };
-            }
-            return {
-                route: 'public_extractive',
+                route: 'demo_proxy',
                 skipServerCap: false
             };
         }
         return {
-            route: 'local_or_extractive',
+            route: 'public_extractive',
             skipServerCap: false
+        };
+    }
+
+    async answerViaOwnerLaptop(query, sources, options = {}) {
+        const owner = (typeof window !== 'undefined') ? window.CortexOwnerBackend : null;
+        if (!owner || typeof owner.baseUrl !== 'function' || !owner.baseUrl()) return null;
+        if (this.classifyDataScope((options && options.dataScope) || 'public') !== 'public') return null;
+        let result = null;
+        try {
+            result = await owner.ask(String(query || ''), (options && options.explicitModel) || '');
+        } catch (e) {
+            return null;
+        }
+        if (!result || result.unreachable) return null;
+        if (result.code === 'CLOUD_CALLS_DISABLED') {
+            const msg = 'Cloud LLM calls are disabled by global kill switch (CLOUD_CALLS_ENABLED=false).';
+            return {
+                active: false,
+                allowCloud: false,
+                useExtractive: true,
+                routeMode: 'cloud_disabled',
+                noticeTitle: 'Cloud calls switched off',
+                statusLine: msg,
+                modelUsed: 'Source Summary (Cloud Calls Off)',
+                costUSD: 0,
+                costSource: 'free',
+                error: msg
+            };
+        }
+        if (!(result.ok && result.answer)) return null;
+        const text = String(result.answer).trim();
+        const formatted = typeof formatAIResponseHTML === 'function' ? formatAIResponseHTML(text, sources) : text;
+        const statusLine = 'Answered by your laptop';
+        const safeStatus = typeof escapeHTML === 'function' ? escapeHTML(statusLine) : statusLine;
+        return {
+            active: true,
+            allowCloud: false,
+            html: `<div class="cortex-status-line" data-status-mode="owner_laptop" style="background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.30); padding: 8px 12px; border-radius: 8px; margin-bottom: 12px; color: #34d399; font-size: 0.82rem; font-weight: 600;"><i class="fa-solid fa-laptop"></i> ${safeStatus}</div>${formatted}`,
+            routeMode: 'owner_laptop',
+            statusLine,
+            modelUsed: result.model || 'laptop',
+            costUSD: Number(result.cost_usd || 0),
+            costSource: result.cost_source || 'estimated'
         };
     }
 
@@ -853,6 +858,9 @@ class CortexLocalAIGatewayEngine {
             cloudCallsEnabled: (pa && pa.backendAvailable) ? paCloudEnabled : (serverConfigLoaded ? paCloudEnabled : null),
             serverConfigLoaded
         });
+
+        const laptopAnswer = await this.answerViaOwnerLaptop(query, sources, options);
+        if (laptopAnswer) return laptopAnswer;
 
         if (routeDecision.route === 'demo_proxy') {
             return await this.answerViaDemoProxy(query, sources, options);

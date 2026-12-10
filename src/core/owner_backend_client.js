@@ -1,0 +1,185 @@
+/**
+ * Owner laptop backend. The URL is configured in one place: OWNER_BACKEND_BASE_URL.
+ * Leave it empty until Tailscale HTTPS is up.
+ * Example: "https://your-laptop.tailnet-name.ts.net"
+ * Tests may set window.CORTEX_OWNER_BACKEND_BASE_URL.
+ * This client never sends an API key.
+ */
+const OWNER_BACKEND_BASE_URL = "";
+
+(function (root) {
+    const PROBE_MS = 1200;
+    const CHAT_MS = 8000;
+    const CACHE_MS = 15000;
+    let probeCache = { at: 0, ok: false };
+    let syncing = false;
+
+    function baseUrl() {
+        const hasOverride = root && Object.prototype.hasOwnProperty.call(root, "CORTEX_OWNER_BACKEND_BASE_URL");
+        const raw = hasOverride ? root.CORTEX_OWNER_BACKEND_BASE_URL : OWNER_BACKEND_BASE_URL;
+        return String(raw || "").trim().replace(/\/+$/, "");
+    }
+
+    function setSyncLabel(text) {
+        const el = typeof document !== "undefined" ? document.getElementById("threadSyncStatus") : null;
+        if (!el) return;
+        el.textContent = text || "";
+    }
+
+    function toServerThread(thread) {
+        return {
+            id: thread.id,
+            title: thread.title || "Research Thread",
+            focus_mode: thread.focusMode || thread.focus_mode || "web",
+            updatedAt: root.CortexThreadMerge ? root.CortexThreadMerge.updatedMs(thread) : Number(thread.updatedAt || 0),
+            messages: Array.isArray(thread.steps) ? thread.steps : (Array.isArray(thread.messages) ? thread.messages : []),
+        };
+    }
+
+    function fromServerThread(thread) {
+        const ms = root.CortexThreadMerge
+            ? root.CortexThreadMerge.updatedMs(thread)
+            : (Date.parse(thread.updated_at || "") || Number(thread.updatedAt || 0));
+        return {
+            id: thread.id,
+            title: thread.title || "Research Thread",
+            focusMode: thread.focus_mode || thread.focusMode || "web",
+            updatedAt: ms,
+            steps: Array.isArray(thread.messages) ? thread.messages : (Array.isArray(thread.steps) ? thread.steps : []),
+        };
+    }
+
+    async function probe(force) {
+        const base = baseUrl();
+        if (!base) {
+            probeCache = { at: Date.now(), ok: false };
+            return { ok: false, reason: "unconfigured" };
+        }
+        const now = Date.now();
+        if (!force && (now - probeCache.at) < CACHE_MS) {
+            return { ok: probeCache.ok, cached: true };
+        }
+        const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+        const timer = setTimeout(() => { if (controller) controller.abort(); }, PROBE_MS);
+        try {
+            const res = await fetch(base + "/health?format=json", {
+                method: "GET",
+                cache: "no-store",
+                signal: controller ? controller.signal : undefined,
+            });
+            probeCache = { at: now, ok: Boolean(res && res.ok) };
+            return { ok: probeCache.ok };
+        } catch (e) {
+            probeCache = { at: now, ok: false };
+            return { ok: false, reason: "unreachable" };
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+
+    async function ask(question, model) {
+        const reached = await probe(false);
+        if (!reached.ok) return { ok: false, unreachable: true };
+        const base = baseUrl();
+        const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+        const timer = setTimeout(() => { if (controller) controller.abort(); }, CHAT_MS);
+        try {
+            const res = await fetch(base + "/api/owner/public-chat", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    prompt: String(question || "").trim().slice(0, 4000),
+                    data_scope: "public",
+                    model: model || "",
+                }),
+                signal: controller ? controller.signal : undefined,
+            });
+            let data = {};
+            try { data = await res.json(); } catch (e) { data = {}; }
+            if (data && data.code === "CLOUD_CALLS_DISABLED") {
+                return { ok: false, unreachable: false, code: "CLOUD_CALLS_DISABLED" };
+            }
+            if (!res.ok || !data || !String(data.text || "").trim()) {
+                return { ok: false, unreachable: true, code: (data && data.code) || "LAPTOP_UNAVAILABLE" };
+            }
+            return {
+                ok: true,
+                answer: String(data.text).trim(),
+                model: String(data.model_used || "laptop"),
+                cost_usd: Number(data.estimated_cost_usd || 0),
+                cost_source: "estimated",
+            };
+        } catch (e) {
+            probeCache = { at: Date.now(), ok: false };
+            return { ok: false, unreachable: true };
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+
+    async function syncThreads(localThreads) {
+        if (syncing) return { ok: false, busy: true, threads: localThreads };
+        if (!baseUrl()) {
+            setSyncLabel("");
+            return { ok: false, paused: false, threads: localThreads };
+        }
+        const reached = await probe(false);
+        if (!reached.ok) {
+            setSyncLabel("sync paused");
+            return { ok: false, paused: true, threads: localThreads };
+        }
+        syncing = true;
+        try {
+            const base = baseUrl();
+            const listed = await fetch(base + "/api/owner/threads", { method: "GET", cache: "no-store" });
+            const payload = listed.ok ? await listed.json() : { threads: [] };
+            const remote = (payload.threads || []).map(fromServerThread);
+            const merge = root.CortexThreadMerge;
+            const merged = merge ? merge.mergeThreadLists(localThreads, remote) : (localThreads || []);
+            const remoteById = new Map(remote.map((thread) => [String(thread.id), thread]));
+            for (const thread of merged) {
+                const other = remoteById.get(String(thread.id));
+                const localMs = merge ? merge.updatedMs(thread) : 0;
+                const remoteMs = other && merge ? merge.updatedMs(other) : 0;
+                if (!other || localMs > remoteMs) {
+                    await fetch(base + "/api/owner/threads", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify(toServerThread(thread)),
+                    });
+                }
+            }
+            setSyncLabel("synced");
+            return { ok: true, paused: false, threads: merged };
+        } catch (e) {
+            probeCache = { at: Date.now(), ok: false };
+            setSyncLabel("sync paused");
+            return { ok: false, paused: true, threads: localThreads };
+        } finally {
+            syncing = false;
+        }
+    }
+
+    function scheduleSync() {
+        const threads = (root.appState && Array.isArray(root.appState.threads)) ? root.appState.threads : [];
+        syncThreads(threads).then((result) => {
+            if (!result || !result.ok || !root.appState) return;
+            root.appState.threads = result.threads;
+            try {
+                localStorage.setItem("ambu_threads", JSON.stringify(result.threads));
+            } catch (e) {}
+            if (typeof root.renderThreadHistory === "function") root.renderThreadHistory();
+        }).catch(() => setSyncLabel("sync paused"));
+    }
+
+    root.CortexOwnerBackend = {
+        baseUrl,
+        probe,
+        ask,
+        syncThreads,
+        scheduleSync,
+        toServerThread,
+        fromServerThread,
+        PROBE_MS,
+    };
+})(typeof window !== "undefined" ? window : globalThis);

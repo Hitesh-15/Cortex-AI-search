@@ -402,8 +402,8 @@
 
         async syncThread(thread) {
             if (!thread || !thread.id) return;
-            if (window.CortexPrivateAssistant && typeof window.CortexPrivateAssistant.saveThread === 'function') {
-                await window.CortexPrivateAssistant.saveThread(thread);
+            if (window.CortexOwnerBackend && typeof window.CortexOwnerBackend.scheduleSync === 'function' && window.CortexOwnerBackend.baseUrl()) {
+                window.CortexOwnerBackend.scheduleSync();
                 this.lastSyncIso = new Date().toISOString();
                 this.updateUI();
             }

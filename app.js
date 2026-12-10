@@ -298,7 +298,7 @@ var appState = {
             openai: localStorage.getItem("ambu_key_openai") || "",
             claude: localStorage.getItem("ambu_key_claude") || "",
             deepseek: localStorage.getItem("ambu_key_deepseek") || "",
-            openrouter: localStorage.getItem("ambu_key_openrouter") || ""
+            openrouter: ""
         }
     }
 };
@@ -456,6 +456,7 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 
 function initCortexApp() {
+    purgeBrowserOpenRouterKeys();
     if (typeof cortexTemporal !== "undefined" && typeof cortexTemporal.tickClock === "function") {
         cortexTemporal.tickClock();
     }
@@ -725,11 +726,7 @@ async function fetchLatestModelsAuto(isManual = false) {
         btnRefresh.querySelector("i")?.classList.add("fa-spin");
     }
 
-    const key = appState.settings.apiKeys.openrouter || localStorage.getItem("ambu_key_openrouter") || "";
     const headers = {};
-    if (key) {
-        headers["Authorization"] = `Bearer ${key}`;
-    }
 
     try {
         const res = await fetch("https://openrouter.ai/api/v1/models", { headers });
@@ -2628,7 +2625,7 @@ async function runAsyncSearchPipeline(userQuery) {
             <span class="text-muted"><i class="fa-solid fa-brain fa-pulse text-cyan"></i> ${(() => {
                 const pa = window.CortexPrivateAssistant || null;
                 const serverReady = Boolean(pa && pa.backendAvailable && pa.openRouterConfiguredInEnv && pa.cloudCallsEnabled);
-                const hasOwnerKey = Boolean(localStorage.getItem("ambu_key_openrouter") || appState.settings.apiKeys.openrouter || (window.CortexAuthVault?.getActiveKey && CortexAuthVault.getActiveKey()));
+                const hasOwnerKey = false;
                 if (serverReady || (hasOwnerKey && !(pa && pa.backendAvailable))) return "Synthesizing response with OpenRouter...";
                 const localVerified = Boolean(
                     (window.CortexLocalAI && typeof window.CortexLocalAI.isOllamaVerified === "function" && window.CortexLocalAI.isOllamaVerified()) ||
@@ -2977,8 +2974,8 @@ function saveThreadsToLocalStorage() {
     const activeThread = (appState.threads || []).find(t => t.id === appState.activeThreadId);
     if (activeThread) activeThread.updatedAt = Date.now();
     localStorage.setItem("ambu_threads", JSON.stringify(appState.threads));
-    if (window.CortexFirebaseSync && window.CortexFirebaseSync.isSignedIn() && activeThread) {
-        window.CortexFirebaseSync.syncThread(activeThread);
+    if (window.CortexOwnerBackend && typeof window.CortexOwnerBackend.scheduleSync === "function") {
+        window.CortexOwnerBackend.scheduleSync();
     }
     if (typeof CortexLiveSyncEngine !== "undefined" && CortexLiveSyncEngine.schedulePush && localStorage.getItem("cortex_legacy_relay_enabled") === "true") {
         CortexLiveSyncEngine.schedulePush();
@@ -4359,14 +4356,14 @@ async function synthesizeAIResponse(query, sources, focusMode, effortLevel, effo
     let statusLine = "";
 
     let contentHTML = "";
-    const activeAuthKey = (typeof CortexAuthVault !== "undefined" && CortexAuthVault.getActiveKey) ? CortexAuthVault.getActiveKey() : "";
-    const orKey = activeAuthKey || appState.settings.apiKeys.openrouter || localStorage.getItem("ambu_key_openrouter") || "";
+    purgeBrowserOpenRouterKeys();
+    const orKey = "";
     const pa = window.CortexPrivateAssistant || null;
     const localGateway = window.CortexLocalAI;
     const localRoute = (localGateway && typeof localGateway.tryDeskAnswer === "function")
         ? await localGateway.tryDeskAnswer(query, sources, onStreamChunk, {
             dataScope: "public",
-            hasBrowserCloudKey: Boolean(apiKey || orKey),
+            hasBrowserCloudKey: false,
             explicitModel: (activeModel && activeModel.includes("/")) ? activeModel : "",
             onStatus: (statusMsg) => {
                 if (typeof onStreamChunk === "function" && statusMsg) {
@@ -5428,7 +5425,7 @@ function finalizeOpenRouterProviderResult(html, actualModel, promptText, rawOutp
 
 // Ultra-Fast OpenRouter Gateway with Real-Time SSE Token Streaming
 async function callOpenRouterProvider(query, sources, model, key, onStreamChunk = null, options = {}) {
-    const cleanKey = (key || "").trim();
+    const cleanKey = "";
     if (!cleanKey) {
         const fallback = await callEmbeddedFreeNeuralEngine(query, sources);
         return {
@@ -8163,8 +8160,7 @@ function generateLocalFastEntityExtraction(query, sources) {
 
 // Stage 1 Fast Extraction Runner (Gemini 3.7 Flash)
 async function executeParallelStage1Extraction(query, sources, focusMode, effortLevel, effortClass) {
-    const activeAuthKey = (typeof CortexAuthVault !== "undefined" && CortexAuthVault.getActiveKey) ? CortexAuthVault.getActiveKey() : "";
-    const orKey = activeAuthKey || appState.settings?.apiKeys?.openrouter || localStorage.getItem("ambu_key_openrouter") || "";
+    const orKey = "";
 
     if (orKey) {
         try {
@@ -8199,8 +8195,7 @@ Ground statements with inline citation badges [1], [2]. Output strictly semantic
 
 // Stage 2 Deep Reasoning Runner (Claude Sonnet 5)
 async function executeParallelStage2Reasoning(query, sources, focusMode, effortLevel, effortClass) {
-    const activeAuthKey = (typeof CortexAuthVault !== "undefined" && CortexAuthVault.getActiveKey) ? CortexAuthVault.getActiveKey() : "";
-    const orKey = activeAuthKey || appState.settings?.apiKeys?.openrouter || localStorage.getItem("ambu_key_openrouter") || "";
+    const orKey = "";
 
     if (orKey) {
         try {
@@ -9913,6 +9908,38 @@ function toggleApiKeyVisibility() {
     }
 }
 
+function exportLocalThreads() {
+    const payload = JSON.stringify((typeof appState !== "undefined" && appState.threads) ? appState.threads : [], null, 2);
+    const blob = new Blob([payload], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "cortex-threads.json";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+}
+
+function purgeBrowserOpenRouterKeys() {
+    try {
+        localStorage.removeItem("ambu_key_openrouter");
+        localStorage.removeItem("openrouter_api_key");
+        localStorage.removeItem("cortex_encrypted_vault_v1");
+        localStorage.removeItem("cortex_session_unlocked_key");
+        localStorage.removeItem("cortex_remember_vault_key");
+        localStorage.removeItem("cortex_auth_remembered_key");
+        localStorage.removeItem("cortex_is_authenticated");
+    } catch (e) {}
+    if (typeof appState === "object" && appState) {
+        if (appState.settings && appState.settings.apiKeys) appState.settings.apiKeys.openrouter = "";
+        if (appState.auth) {
+            appState.auth.activeKey = null;
+            appState.auth.isLoggedIn = false;
+        }
+    }
+}
+
 function removeOpenRouterApiKey() {
     if (typeof appState === "object" && appState) {
         if (appState.settings && appState.settings.apiKeys) {
@@ -9943,74 +9970,12 @@ function removeOpenRouterApiKey() {
 
 // Interactive OpenRouter API Key Tester (Strict Live Auth Verification)
 async function testOpenRouterApiKeyNow() {
-    const input = document.getElementById("apiKeyInput");
+    purgeBrowserOpenRouterKeys();
     const statusMsg = document.getElementById("apiKeyStatusMessage");
-    const btn = document.getElementById("btnTestApiKey");
-
-    if (!input) return;
-    const key = input.value.trim();
-
-    if (!key) {
-        if (statusMsg) {
-            statusMsg.innerHTML = `<span style="color: #ef4444; font-weight: 500;"><i class="fa-solid fa-circle-xmark"></i> Please enter an API key starting with <code>sk-or-v1-</code></span>`;
-        }
-        return;
+    if (statusMsg) {
+        statusMsg.textContent = "This browser does not store an API key.";
     }
-
-    // 1. Strict Format & Minimum Length Check
-    if (key.length < 20 || (!key.startsWith("sk-or-") && !key.startsWith("sk-"))) {
-        if (statusMsg) {
-            statusMsg.innerHTML = `<span style="color: #ef4444; font-weight: 600;"><i class="fa-solid fa-circle-xmark"></i> Invalid Key Format: OpenRouter API keys must start with <code>sk-or-v1-</code> (minimum 25 characters).</span>`;
-        }
-        return;
-    }
-
-    if (btn) btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin text-cyan"></i> Authenticating...`;
-    if (statusMsg) statusMsg.innerHTML = `<span style="color: #38bdf8;"><i class="fa-solid fa-circle-notch fa-spin"></i> Verifying with OpenRouter Auth API...</span>`;
-
-    try {
-        // 2. Strict Live Authorization Check at /api/v1/auth/key
-        const res = await fetch("https://openrouter.ai/api/v1/auth/key", {
-            headers: {
-                "Authorization": `Bearer ${key}`
-            }
-        });
-
-        if (res.ok) {
-            const data = await res.json();
-            const info = data.data || {};
-            const label = info.label ? ` (${info.label})` : '';
-            const limit = info.limit != null ? `$${info.limit}` : 'Unlimited';
-            const usage = info.usage != null ? `$${Number(info.usage).toFixed(3)}` : '$0';
-
-            if (statusMsg) {
-                statusMsg.innerHTML = `<span style="color: #10b981; font-weight: 600;"><i class="fa-solid fa-circle-check"></i> Key is Valid & Active${label}! Usage: ${usage} / Limit: ${limit}</span>`;
-            }
-
-            // Store verified key
-            appState.settings.apiKeys.openrouter = key;
-            localStorage.setItem("ambu_key_openrouter", key);
-            updateGatewayStatusBadge();
-
-            // Refresh model catalog using the verified key
-            await fetchLatestModelsAuto(false);
-            if (typeof CortexLiveSyncEngine !== "undefined" && CortexLiveSyncEngine.pushSync) {
-                CortexLiveSyncEngine.pushSync();
-            }
-        } else {
-            const errData = await res.json().catch(() => ({}));
-            const errMsg = errData.error?.message || (res.status === 401 ? 'Unauthorized: Invalid or revoked API key' : `HTTP Error ${res.status}`);
-            if (statusMsg) {
-                statusMsg.innerHTML = `<span style="color: #ef4444; font-weight: 600;"><i class="fa-solid fa-circle-xmark"></i> Authentication Failed (${res.status}): ${errMsg}</span>`;
-            }
-        }
-    } catch (err) {
-        if (statusMsg) {
-            statusMsg.innerHTML = `<span style="color: #ef4444; font-weight: 600;"><i class="fa-solid fa-triangle-exclamation"></i> Network connection error: ${err.message}</span>`;
-        }
-    } finally {
-        if (btn) btn.innerHTML = `<i class="fa-solid fa-bolt text-cyan"></i> Test Key & Load Models`;
-    }
+    return;
 }
 
 // Webhook Tester (Discord, Microsoft Teams, Slack)
@@ -10080,20 +10045,7 @@ function saveSettingsForm(e) {
     const apiKeyInput = document.getElementById("apiKeyInput");
     const discordInput = document.getElementById("discordWebhookInput");
 
-    if (apiKeyInput) {
-        const key = apiKeyInput.value.trim();
-        if (key && key.length > 0) {
-            if (key.length < 20 || (!key.startsWith("sk-or-") && !key.startsWith("sk-"))) {
-                alert("⚠️ Invalid API Key format. OpenRouter keys start with sk-or-v1- and are 25+ characters.");
-                return;
-            }
-            appState.settings.apiKeys.openrouter = key;
-            localStorage.setItem("ambu_key_openrouter", key);
-        } else {
-            appState.settings.apiKeys.openrouter = "";
-            localStorage.removeItem("ambu_key_openrouter");
-        }
-    }
+    purgeBrowserOpenRouterKeys();
     if (discordInput) {
         localStorage.setItem("ambu_discord_webhook", discordInput.value.trim());
     }
@@ -10235,15 +10187,13 @@ var CortexAuthVault = {
     },
 
     hasConfiguredDeviceKey() {
-        if (window.CortexDeviceKey && typeof window.CortexDeviceKey.readConfiguredDeviceKey === "function") {
-            return Boolean(window.CortexDeviceKey.readConfiguredDeviceKey(this.deviceKeySources()));
-        }
-        const key = (appState?.settings?.apiKeys?.openrouter || localStorage.getItem("ambu_key_openrouter") || "").trim();
-        return key.startsWith("sk-") && key.length >= 20;
+        return false;
     },
 
     // Save/Update encrypted key vault
     async saveVault(apiKey, password) {
+        purgeBrowserOpenRouterKeys();
+        throw new Error("This browser does not store an API key.");
         if (!apiKey || !password) throw new Error("Both API Key and Master Password/PIN are required.");
         const cleanKey = apiKey.trim();
         const cleanPass = password.trim();
@@ -10260,6 +10210,8 @@ var CortexAuthVault = {
 
     // Unlock Pro Tier using password
     async login(password, rememberMe = true) {
+        purgeBrowserOpenRouterKeys();
+        throw new Error("This browser does not store an API key.");
         const payload = this.getVaultPayload();
         let decryptedKey = "";
 
@@ -10316,11 +10268,7 @@ var CortexAuthVault = {
 
     // Return the key stored on this device. Empty unless it looks like a real provider key.
     getActiveKey() {
-        if (window.CortexDeviceKey && typeof window.CortexDeviceKey.readConfiguredDeviceKey === "function") {
-            return window.CortexDeviceKey.readConfiguredDeviceKey(this.deviceKeySources());
-        }
-        const key = (appState?.settings?.apiKeys?.openrouter || localStorage.getItem("ambu_key_openrouter") || "").trim();
-        return (key.startsWith("sk-") && key.length >= 20) ? key : "";
+        return "";
     },
 
     isLoggedIn() {
@@ -11813,6 +11761,8 @@ window.deleteThread = deleteThread;
 window.switchThread = switchThread;
 window.testOpenRouterApiKeyNow = testOpenRouterApiKeyNow;
 window.removeOpenRouterApiKey = removeOpenRouterApiKey;
+window.exportLocalThreads = exportLocalThreads;
+window.purgeBrowserOpenRouterKeys = purgeBrowserOpenRouterKeys;
 window.normalizeSourceUrl = normalizeSourceUrl;
 window.formatSourceDomainLabel = formatSourceDomainLabel;
 window.isPrivateBackendHost = isPrivateBackendHost;
@@ -11874,6 +11824,7 @@ window.handleAuthLogout = handleAuthLogout;
 window.CortexAuthVault = CortexAuthVault;
 
 // Initialize Auth Vault state on load & hashchange
+purgeBrowserOpenRouterKeys();
 if (typeof CortexAuthVault !== "undefined" && CortexAuthVault.init) {
     CortexAuthVault.init();
     window.addEventListener("hashchange", () => CortexAuthVault.init());

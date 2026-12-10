@@ -331,6 +331,63 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
     def ctx(self) -> ServerContext:
         return self.server.ctx  # type: ignore[attr-defined]
 
+    def _browser_origin_allowed(self) -> bool:
+        origin = (self.headers.get("Origin") or "").strip()
+        if not origin:
+            return True
+        if origin in {"https://ai.ambulkar.com", "https://lab.ambulkar.com"}:
+            return True
+        parsed_origin = urlparse(origin)
+        host = (parsed_origin.hostname or "").lower()
+        if parsed_origin.scheme == "http" and host in {"localhost", "127.0.0.1"}:
+            return True
+        if parsed_origin.scheme == "https" and host.endswith(".ts.net"):
+            return True
+        return False
+
+    def _owner_cors_headers(self) -> dict[str, str]:
+        origin = (self.headers.get("Origin") or "").strip()
+        if not origin or not self._browser_origin_allowed():
+            return {}
+        return {
+            "Access-Control-Allow-Origin": origin,
+            "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+            "Access-Control-Allow-Headers": "Content-Type",
+            "Vary": "Origin",
+        }
+
+    def _owner_tailnet_user(self) -> dict[str, Any] | None:
+        if not self._browser_origin_allowed():
+            self._send_json(
+                403,
+                format_error(
+                    "ORIGIN_NOT_ALLOWED",
+                    "This laptop only accepts the configured site origins.",
+                    "Open Cortex from ai.ambulkar.com, lab.ambulkar.com, localhost, or this tailnet.",
+                ),
+            )
+            return None
+        return ensure_user(self.ctx.conn, "tailnet-owner", "owner@local")
+
+    def do_OPTIONS(self) -> None:
+        if not self._reject_unless_tailscale_or_loopback():
+            return
+        if not self._browser_origin_allowed():
+            self._send_json(
+                403,
+                format_error(
+                    "ORIGIN_NOT_ALLOWED",
+                    "This laptop only accepts the configured site origins.",
+                    "Open Cortex from ai.ambulkar.com, lab.ambulkar.com, localhost, or this tailnet.",
+                ),
+            )
+            return
+        self.send_response(204)
+        for name, value in self._owner_cors_headers().items():
+            self.send_header(name, value)
+        self.send_header("Access-Control-Max-Age", "600")
+        self.end_headers()
+
     def _reject_unless_tailscale_or_loopback(self) -> bool:
         client_ip = (self.client_address[0] or "").strip()
         if is_client_ip_allowed(client_ip, allow_lan=self.ctx.config.allow_lan):
@@ -360,6 +417,9 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Disposition", f'attachment; filename="{download_filename}"')
         if extra_headers:
             for h_name, h_val in extra_headers.items():
+                self.send_header(h_name, h_val)
+        for h_name, h_val in self._owner_cors_headers().items():
+            if not extra_headers or h_name not in extra_headers:
                 self.send_header(h_name, h_val)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -715,6 +775,13 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             self._send_json(200, list_invites_and_users(self.ctx.conn))
             return
 
+        if path == "/api/owner/threads":
+            user = self._owner_tailnet_user()
+            if not user:
+                return
+            self._send_json(200, {"ok": True, "user_id": user["user_id"], "threads": list_threads(self.ctx.conn, user["user_id"])})
+            return
+
         user = self._require_user(bucket="api_get")
         if not user:
             return
@@ -984,7 +1051,14 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(400, format_error("INVALID_EMAIL", str(exc), "Provide a valid user email address."))
             return
 
-        user = self._require_user(bucket="api_post")
+        owner_user = None
+        if path in ("/api/owner/public-chat", "/api/owner/threads"):
+            owner_user = self._owner_tailnet_user()
+            if not owner_user:
+                return
+            path = "/api/public/chat" if path == "/api/owner/public-chat" else "/api/threads"
+
+        user = owner_user if owner_user is not None else self._require_user(bucket="api_post")
         if not user:
             return
         uid = user["user_id"]
@@ -1325,6 +1399,7 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                     messages=body.get("messages") if isinstance(body.get("messages"), list) else [],
                     thread_id=body.get("id"),
                     focus_mode=str(body.get("focus_mode") or body.get("focusMode") or "web"),
+                    updated_at_ms=body.get("updatedAt") if body.get("updatedAt") is not None else body.get("updated_at"),
                 )
                 self._send_json(200, {"ok": True, "thread": saved})
             except PermissionError as exc:
