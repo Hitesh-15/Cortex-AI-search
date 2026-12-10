@@ -59,14 +59,21 @@ print("  [PASS] Blacklist completely filters out synthesis artifacts and section
 
 print("\n=== 3. TESTING generateRelatedQuestions() DOMAIN SPECIALIZATION ===")
 test_runs = [
-    ("Executive Daily Intelligence Briefing: AI Frontier, Cloud Scale & Capital Markets", "all"),
-    ("latest clinical trials on targeted CRISPR gene editing and customized mRNA therapies", "academic"),
-    ("Federal Reserve interest rates and 10-year Treasury yields", "finance"),
-    ("Python interpreter in 1024 bytes", "code")
+    ("Executive Daily Intelligence Briefing: AI Frontier, Cloud Scale & Capital Markets", "all", None),
+    ("latest clinical trials on targeted CRISPR gene editing and customized mRNA therapies", "academic", None),
+    ("Federal Reserve interest rates and 10-year Treasury yields", "finance", None),
+    ("Python interpreter in 1024 bytes", "code", None),
+    ("Nano Banana 3", "all", [
+        {"title": "Introducing Nano Banana 3 for image generation and editing", "domain": "blog.google", "url": "https://blog.google/technology/ai/nano-banana-3/", "snippet": "Nano Banana 3 delivers photorealistic image generation, multi-subject editing, and SynthID watermarking."}
+    ]),
+    ("AAPL", "all", [
+        {"title": "Apple Inc. Quarterly Results and Services Growth", "domain": "sec.gov", "url": "https://www.sec.gov/aapl", "snippet": "Revenue growth, operating margins, and capital return updates for AAPL."}
+    ]),
 ]
 
-for query, mode in test_runs:
-    questions = driver.execute_script("return generateRelatedQuestions(arguments[0], arguments[1], arguments[2], []);", query, mode, mock_html)
+for query, mode, custom_sources in test_runs:
+    src_arg = custom_sources if custom_sources is not None else []
+    questions = driver.execute_script("return generateRelatedQuestions(arguments[0], arguments[1], arguments[2], arguments[3]);", query, mode, mock_html, src_arg)
     print(f"\n  Query: '{query}'")
     assert len(questions) == 3, f"Expected 3 questions, got {len(questions)}"
     for i, q in enumerate(questions):
@@ -76,6 +83,10 @@ for query, mode in test_runs:
         assert not ("latest clinical trials on targeted CRISPR" in q), f"Raw clinical trials query repeated: '{q}'"
         assert not ("Macro Framework" in q), f"Meta heading leaked into question: '{q}'"
         assert not ("Posterior Summarization" in q), f"Meta heading leaked into question: '{q}'"
+        if query in ("Nano Banana 3", "AAPL"):
+            q_low = q.lower()
+            assert "swe-bench" not in q_low, f"Off-topic SWE-bench leaked into '{query}': '{q}'"
+            assert "chain-of-thought" not in q_low and "chain of thought" not in q_low, f"Off-topic chain-of-thought leaked into '{query}': '{q}'"
 print("  [PASS] All generated questions are context-aware, crisp, and clean!")
 
 # Execute a search to see the rendered chips

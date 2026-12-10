@@ -340,7 +340,10 @@
                         modelUsed: data.model_used || 'openrouter/auto',
                         citations: Array.isArray(data.citations) ? data.citations : [],
                         webSearchUsed: Boolean(data.web_search_used),
-                        estimatedCostUsd: Number(data.estimated_cost_usd || 0)
+                        estimatedCostUsd: Number(data.estimated_cost_usd || 0),
+                        promptTokens: Number(data.prompt_tokens || 0),
+                        completionTokens: Number(data.completion_tokens || 0),
+                        totalTokens: Number(data.total_tokens || 0)
                     };
                 }
                 return { success: false, authRequired: false, error: data.error || 'OpenRouter request failed.' };
@@ -410,8 +413,13 @@
                     window.CortexBrowserSpendGuard.setServerConfig(comp.openrouter);
                 }
                 if (this.openRouterConfiguredInEnv && apiStatus) {
-                    apiStatus.style.color = '#34d399';
-                    apiStatus.textContent = '✓ Public-only OpenRouter key configured via server .env (personal data stays 100% local).';
+                    if (this.cloudCallsEnabled) {
+                        apiStatus.style.color = '#34d399';
+                        apiStatus.textContent = '✓ OpenRouter Server Key Ready (personal data stays 100% local).';
+                    } else {
+                        apiStatus.style.color = '#fbbf24';
+                        apiStatus.textContent = '⚠ Key found, cloud calls switched off (CLOUD_CALLS_ENABLED=false).';
+                    }
                 }
 
                 if (comp.ollama && comp.ollama.status === 'ok') {

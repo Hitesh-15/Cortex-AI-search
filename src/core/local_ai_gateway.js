@@ -594,28 +594,63 @@ class CortexLocalAIGatewayEngine {
         openRouterConfiguredInEnv = false,
         hasBrowserCloudKey = false,
         allowDirectBrowserCloud = false,
-        cloudCallsEnabled = null
+        cloudCallsEnabled = null,
+        serverConfigLoaded = null
     } = {}) {
         const globalEnabled = cloudCallsEnabled !== null
             ? Boolean(cloudCallsEnabled)
             : this.isGlobalCloudSwitchEnabled();
-        if (!globalEnabled) {
+        const guard = (typeof window !== 'undefined') ? window.CortexBrowserSpendGuard : null;
+        const cfgLoaded = (serverConfigLoaded !== null && serverConfigLoaded !== undefined)
+            ? Boolean(serverConfigLoaded)
+            : Boolean(guard && typeof guard.isServerConfigLoaded === 'function' && guard.isServerConfigLoaded());
+
+        // Backend connected: preserve existing capped server routing unchanged.
+        if (hasBackend) {
+            if (!globalEnabled) {
+                return {
+                    route: 'cloud_disabled',
+                    skipServerCap: false,
+                    keyFoundCloudOff: Boolean(openRouterConfiguredInEnv)
+                };
+            }
+            if (!allowDirectBrowserCloud) {
+                return {
+                    route: openRouterConfiguredInEnv ? 'server' : 'local_or_extractive',
+                    skipServerCap: false
+                };
+            }
+            if (hasBrowserCloudKey) {
+                return {
+                    route: 'browser_direct',
+                    skipServerCap: false,
+                    ownerBrowserKey: false
+                };
+            }
+            return {
+                route: 'local_or_extractive',
+                skipServerCap: false
+            };
+        }
+
+        // Static public site (no backend)
+        if (cfgLoaded && !globalEnabled) {
             return {
                 route: 'cloud_disabled',
-                skipServerCap: false
+                skipServerCap: false,
+                keyFoundCloudOff: false
             };
         }
-        // Default: ALWAYS route public cloud chats through the capped server /api/public/chat
-        // even when a browser key is stored, unless user explicitly opts into direct browser calls.
-        if (hasBackend && !allowDirectBrowserCloud) {
-            return {
-                route: openRouterConfiguredInEnv ? 'server' : 'local_or_extractive',
-                skipServerCap: false
-            };
-        }
-        if (hasBrowserCloudKey && (allowDirectBrowserCloud || !hasBackend)) {
+        if (hasBrowserCloudKey && (!cfgLoaded || globalEnabled)) {
             return {
                 route: 'browser_direct',
+                skipServerCap: false,
+                ownerBrowserKey: !cfgLoaded
+            };
+        }
+        if (!hasBrowserCloudKey) {
+            return {
+                route: 'public_extractive',
                 skipServerCap: false
             };
         }
@@ -701,31 +736,66 @@ class CortexLocalAIGatewayEngine {
         }
 
         // Public web search & live trends path
+        const guard = (typeof window !== 'undefined') ? window.CortexBrowserSpendGuard : null;
+        const serverConfigLoaded = Boolean(guard && typeof guard.isServerConfigLoaded === 'function' && guard.isServerConfigLoaded());
+        const envKeyPresent = Boolean(pa && pa.openRouterConfiguredInEnv);
         const paCloudEnabled = (pa && pa.backendAvailable)
             ? Boolean(pa.cloudCallsEnabled)
             : this.isGlobalCloudSwitchEnabled();
         const routeDecision = this.decidePublicCloudRoute({
             hasBackend,
-            openRouterConfiguredInEnv: Boolean(pa && pa.openRouterConfiguredInEnv),
+            openRouterConfiguredInEnv: envKeyPresent,
             hasBrowserCloudKey,
             allowDirectBrowserCloud,
-            cloudCallsEnabled: paCloudEnabled
+            cloudCallsEnabled: (pa && pa.backendAvailable) ? paCloudEnabled : (serverConfigLoaded ? paCloudEnabled : null),
+            serverConfigLoaded
         });
 
-        if (routeDecision.route === 'cloud_disabled' && !this.isEnabled()) {
+        if (routeDecision.route === 'public_extractive' && !this.isEnabled()) {
+            const msg = "Live AI answers aren't on for this public demo yet. Showing a summary of the sources.";
             return {
                 active: false,
                 allowCloud: false,
                 useExtractive: true,
-                isOpenRouterNotice: true,
-                modelUsed: 'Extractive Fallback (Cloud Calls Disabled)',
+                isOpenRouterNotice: false,
+                routeMode: 'public_extractive',
+                noticeTitle: '',
+                statusLine: msg,
+                modelUsed: 'Source Summary (Extractive)',
                 costUSD: 0,
-                error: 'Cloud LLM calls are disabled by global kill switch (CLOUD_CALLS_ENABLED=false).'
+                costSource: 'free',
+                error: msg
+            };
+        }
+
+        if (routeDecision.route === 'cloud_disabled' && !this.isEnabled()) {
+            const keyFoundOff = Boolean(hasBackend && envKeyPresent);
+            const msg = keyFoundOff
+                ? 'Key found, cloud calls switched off.'
+                : 'Cloud LLM calls are disabled by global kill switch (CLOUD_CALLS_ENABLED=false).';
+            return {
+                active: false,
+                allowCloud: false,
+                useExtractive: true,
+                isOpenRouterNotice: false,
+                routeMode: 'cloud_disabled',
+                noticeTitle: keyFoundOff ? 'Key found, cloud calls switched off' : 'Cloud calls switched off',
+                statusLine: keyFoundOff ? 'Key found, cloud calls switched off' : msg,
+                modelUsed: 'Source Summary (Cloud Calls Off)',
+                costUSD: 0,
+                costSource: 'free',
+                error: msg
             };
         }
 
         if (routeDecision.route === 'browser_direct') {
-            return { active: false, allowCloud: true };
+            return {
+                active: false,
+                allowCloud: true,
+                routeMode: 'browser_direct',
+                ownerBrowserKey: Boolean(routeDecision.ownerBrowserKey),
+                statusLine: 'Using your OpenRouter key'
+            };
         }
 
         if (
@@ -736,7 +806,9 @@ class CortexLocalAIGatewayEngine {
             const explicitModel = (options && options.explicitModel) ? String(options.explicitModel).trim() : '';
             if (onStatus) onStatus(`Searching live web & synthesizing (${explicitModel || 'auto'})...`);
             const { systemPrompt, userPrompt } = this.buildDeskPrompts(query, sources, { liveWebSearch: true });
+            const t0 = Date.now();
             const orRes = await pa.askPublicOpenRouter(userPrompt, systemPrompt, explicitModel);
+            const latencyMs = Math.max(1, Date.now() - t0);
             if (orRes && orRes.success && orRes.text && orRes.text.trim().length > 10) {
                 if (Array.isArray(orRes.citations) && orRes.citations.length > 0 && Array.isArray(sources)) {
                     const isSearchStub = (u) => /\/(?:site-search|search\b)|[?&]q=/i.test(String(u || ''));
@@ -772,18 +844,30 @@ class CortexLocalAIGatewayEngine {
                     active: true,
                     allowCloud: false,
                     html: formatted,
+                    routeMode: 'server',
+                    statusLine: 'OpenRouter Server Key Ready',
                     modelUsed: `${orRes.modelUsed || explicitModel || 'auto'}`,
-                    costUSD: Number(orRes.estimatedCostUsd || 0)
+                    costUSD: Number(orRes.estimatedCostUsd || 0),
+                    costSource: 'estimated',
+                    promptTokens: Number(orRes.promptTokens || 0),
+                    completionTokens: Number(orRes.completionTokens || 0),
+                    totalTokens: Number(orRes.totalTokens || 0),
+                    latencyMs
                 };
             }
             if (orRes && orRes.authRequired) {
+                const serverReady = Boolean(hasBackend && envKeyPresent && paCloudEnabled);
                 return {
                     active: false,
                     allowCloud: false,
                     useExtractive: true,
-                    isOpenRouterNotice: true,
-                    modelUsed: 'Extractive Fallback (Sign in required)',
+                    isOpenRouterNotice: serverReady,
+                    routeMode: 'server_auth_required',
+                    noticeTitle: serverReady ? 'OpenRouter Server Key Ready' : 'Sign in required',
+                    statusLine: serverReady ? 'OpenRouter Server Key Ready' : 'Sign in on this origin to use live web AI synthesis.',
+                    modelUsed: 'Source Summary (Sign in required)',
                     costUSD: 0,
+                    costSource: 'free',
                     error: 'Sign in on this origin to use live web AI synthesis.'
                 };
             }
@@ -792,9 +876,13 @@ class CortexLocalAIGatewayEngine {
                     active: false,
                     allowCloud: false,
                     useExtractive: true,
-                    isOpenRouterNotice: true,
-                    modelUsed: 'Extractive Fallback (AI Notice)',
+                    isOpenRouterNotice: false,
+                    routeMode: 'server_error',
+                    noticeTitle: 'OpenRouter Server Key Notice',
+                    statusLine: orRes.error,
+                    modelUsed: 'Source Summary (Extractive)',
                     costUSD: 0,
+                    costSource: 'free',
                     error: orRes.error
                 };
             }
