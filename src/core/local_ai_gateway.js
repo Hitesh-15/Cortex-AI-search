@@ -670,12 +670,9 @@ class CortexLocalAIGatewayEngine {
         if (this.classifyDataScope((options && options.dataScope) || 'public') !== 'public') {
             return off('Live demo is off');
         }
-        const model = typeof proxy.resolveVisitorModel === 'function'
-            ? proxy.resolveVisitorModel(options && options.explicitModel)
-            : 'google/gemini-2.5-flash';
         let result = null;
         try {
-            result = await proxy.chat(String(query || ''), model);
+            result = await proxy.chat(String(query || ''));
         } catch (e) {
             result = null;
         }
@@ -693,7 +690,7 @@ class CortexLocalAIGatewayEngine {
                 html: `<div class="cortex-status-line" data-status-mode="demo_proxy" style="background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.30); padding: 8px 12px; border-radius: 8px; margin-bottom: 12px; color: #38bdf8; font-size: 0.82rem; font-weight: 600;"><i class="fa-solid fa-tower-broadcast"></i> ${safeStatus}</div>${formatted}`,
                 routeMode: 'demo_proxy',
                 statusLine,
-                modelUsed: result.model || model,
+                modelUsed: result.model || 'public-demo',
                 costUSD: Number(result.cost_usd || 0),
                 costSource: result.cost_source || 'estimated',
                 promptTokens: Number(result.prompt_tokens || 0),

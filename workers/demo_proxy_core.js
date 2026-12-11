@@ -7,15 +7,33 @@
  * Questions, answers, and raw IP addresses are never written to KV.
  */
 
+export const PRICE_CAP = Object.freeze({
+    maxPromptPerM: 0.50,
+    maxCompletionPerM: 2.50,
+    catalogTtlSeconds: 86400,
+    catalogKey: "catalog:models:v1",
+    maxCandidates: 25,
+});
+
+export const FALLBACK_VISITOR_MODEL = Object.freeze({
+    id: "openai/gpt-4o-mini",
+    promptPerM: 0.15,
+    completionPerM: 0.60,
+    created: 0,
+    supportsTemperature: true,
+    supportsReasoning: false,
+});
+
 export const VISITOR_MODELS = Object.freeze([
-    "google/gemini-2.5-flash",
     "openai/gpt-4o-mini",
 ]);
 
 export const MODEL_RATES = Object.freeze({
-    "google/gemini-2.5-flash": { promptPerM: 0.30, completionPerM: 2.50 },
     "openai/gpt-4o-mini": { promptPerM: 0.15, completionPerM: 0.60 },
 });
+
+const EXCLUDED_MODEL_TOKEN = /(?:image|audio|embed|tts|whisper|realtime|search|codex|guard|preview|vision)/i;
+const ALLOWED_PROVIDERS = new Set(["openai", "google"]);
 
 export const LIMITS = Object.freeze({
     maxQuestionChars: 1000,
@@ -76,11 +94,130 @@ export function originAllowed(origin) {
 }
 
 export function isVisitorModel(model) {
-    return VISITOR_MODELS.includes(String(model || "").trim());
+    const id = String(model || "").trim();
+    if (!id || id.startsWith("openrouter/")) return false;
+    return VISITOR_MODELS.includes(id);
 }
 
-export function estimateUsd(model, promptTokens, completionTokens) {
-    const rate = MODEL_RATES[String(model || "").trim()];
+export function selectCheapModelsFromCatalog(catalogJson) {
+    const items = Array.isArray(catalogJson && catalogJson.data) ? catalogJson.data : [];
+    const seen = new Set();
+    const candidates = [];
+    for (const item of items) {
+        const id = String(item && item.id || "").trim();
+        if (!id || seen.has(id)) continue;
+        const slash = id.indexOf("/");
+        if (slash <= 0) continue;
+        const provider = id.slice(0, slash).toLowerCase();
+        if (!ALLOWED_PROVIDERS.has(provider)) continue;
+        if (id.includes(":") || EXCLUDED_MODEL_TOKEN.test(id)) continue;
+
+        const arch = item && item.architecture && typeof item.architecture === "object" ? item.architecture : null;
+        if (arch && Array.isArray(arch.output_modalities) && !arch.output_modalities.includes("text")) continue;
+        if (arch && Array.isArray(arch.input_modalities) && !arch.input_modalities.includes("text")) continue;
+
+        const pricing = item && item.pricing && typeof item.pricing === "object" ? item.pricing : null;
+        if (!pricing) continue;
+        const promptPerM = Number(pricing.prompt) * 1_000_000;
+        const completionPerM = Number(pricing.completion) * 1_000_000;
+        if (!Number.isFinite(promptPerM) || !Number.isFinite(completionPerM)) continue;
+        if (promptPerM <= 0 || promptPerM > PRICE_CAP.maxPromptPerM) continue;
+        if (completionPerM <= 0 || completionPerM > PRICE_CAP.maxCompletionPerM) continue;
+
+        const params = Array.isArray(item.supported_parameters) ? item.supported_parameters : null;
+        const supportsTemperature = params ? params.includes("temperature") : true;
+        const supportsReasoning = params ? params.includes("reasoning") : false;
+
+        seen.add(id);
+        candidates.push({
+            id,
+            promptPerM: roundUsd(promptPerM),
+            completionPerM: roundUsd(completionPerM),
+            created: Math.max(0, Number(item.created) || 0),
+            supportsTemperature,
+            supportsReasoning,
+        });
+    }
+    candidates.sort((a, b) => {
+        if (b.created !== a.created) return b.created - a.created;
+        const costA = a.promptPerM + a.completionPerM;
+        const costB = b.promptPerM + b.completionPerM;
+        if (costA !== costB) return costA - costB;
+        return a.id.localeCompare(b.id);
+    });
+    if (candidates.length <= 1) return candidates;
+    const primary = candidates[0];
+    const rest = candidates.slice(1);
+    const primaryProvider = primary.id.split("/")[0];
+    let fallbackIdx = rest.findIndex((m) => !m.supportsReasoning && m.id.split("/")[0] !== primaryProvider);
+    if (fallbackIdx < 0 && primary.supportsReasoning) {
+        fallbackIdx = rest.findIndex((m) => !m.supportsReasoning);
+    }
+    if (fallbackIdx < 0) {
+        fallbackIdx = rest.findIndex((m) => m.id.split("/")[0] !== primaryProvider);
+    }
+    if (fallbackIdx > 0) {
+        const [fallback] = rest.splice(fallbackIdx, 1);
+        rest.unshift(fallback);
+    }
+    return [primary, ...rest].slice(0, PRICE_CAP.maxCandidates);
+}
+
+function isValidCatalogEntry(entry) {
+    if (!entry || typeof entry !== "object") return false;
+    const id = String(entry.id || "").trim();
+    if (!id || id.startsWith("openrouter/")) return false;
+    const slash = id.indexOf("/");
+    if (slash <= 0 || !ALLOWED_PROVIDERS.has(id.slice(0, slash).toLowerCase())) return false;
+    const promptPerM = Number(entry.promptPerM);
+    const completionPerM = Number(entry.completionPerM);
+    return Number.isFinite(promptPerM) && Number.isFinite(completionPerM)
+        && promptPerM > 0 && promptPerM <= PRICE_CAP.maxPromptPerM
+        && completionPerM > 0 && completionPerM <= PRICE_CAP.maxCompletionPerM;
+}
+
+export async function loadVisitorCatalog(store, fetchImpl) {
+    if (store) {
+        const cachedRaw = await store.get(PRICE_CAP.catalogKey);
+        if (cachedRaw) {
+            try {
+                const parsed = JSON.parse(cachedRaw);
+                if (Array.isArray(parsed) && parsed.length > 0 && parsed.every(isValidCatalogEntry)) {
+                    return parsed;
+                }
+            } catch (e) {}
+        }
+    }
+    let res = null;
+    try {
+        res = await fetchImpl("https://openrouter.ai/api/v1/models", {
+            method: "GET",
+            headers: { Accept: "application/json" },
+        });
+    } catch (e) {
+        res = null;
+    }
+    if (res && res.ok) {
+        try {
+            const data = await res.json();
+            const models = selectCheapModelsFromCatalog(data);
+            if (models.length > 0) {
+                if (store) {
+                    await store.put(PRICE_CAP.catalogKey, JSON.stringify(models), {
+                        expirationTtl: PRICE_CAP.catalogTtlSeconds,
+                    });
+                }
+                return models;
+            }
+        } catch (e) {}
+    }
+    return [FALLBACK_VISITOR_MODEL];
+}
+
+export function estimateUsd(modelOrEntry, promptTokens, completionTokens) {
+    const rate = modelOrEntry && typeof modelOrEntry === "object"
+        ? modelOrEntry
+        : MODEL_RATES[String(modelOrEntry || "").trim()];
     if (!rate) return null;
     const prompt = Math.max(0, Number(promptTokens) || 0);
     const completion = Math.max(0, Number(completionTokens) || 0);
@@ -175,7 +312,20 @@ function jsonResponse(status, body, origin) {
     return new Response(JSON.stringify(body), { status, headers });
 }
 
-function statusPayload(env, dayStats, monthStats) {
+async function readCachedCatalog(store) {
+    if (!store) return [];
+    const cachedRaw = await store.get(PRICE_CAP.catalogKey);
+    if (!cachedRaw) return [];
+    try {
+        const parsed = JSON.parse(cachedRaw);
+        if (Array.isArray(parsed) && parsed.length > 0 && parsed.every(isValidCatalogEntry)) {
+            return parsed;
+        }
+    } catch (e) {}
+    return [];
+}
+
+function statusPayload(env, dayStats, monthStats, activeDefaultModel = "") {
     const requests = Math.max(0, Math.round(Number(dayStats.requests) || 0));
     const remaining = Math.max(0, LIMITS.globalDaily - requests);
     const latencyCount = Math.max(0, Math.round(Number(dayStats.latencyCount) || 0));
@@ -184,6 +334,7 @@ function statusPayload(env, dayStats, monthStats) {
         ok: true,
         enabled: demoEnabled(env),
         configured: configured(env),
+        active_default_model: activeDefaultModel || FALLBACK_VISITOR_MODEL.id,
         spend_today_usd: roundUsd(dayStats.spendUsd),
         spend_month_usd: roundUsd(monthStats.spendUsd),
         monthly_budget_usd: LIMITS.monthlyUsd,
@@ -248,8 +399,12 @@ export async function handleDemoProxy(request, env = {}, deps = {}) {
         if (!store) {
             return jsonResponse(200, statusPayload(env, emptyDay(), emptyMonth()), origin);
         }
-        const { dayStats, monthStats } = await loadStats(store, day, month);
-        return jsonResponse(200, statusPayload(env, dayStats, monthStats), origin);
+        const [{ dayStats, monthStats }, cached] = await Promise.all([
+            loadStats(store, day, month),
+            readCachedCatalog(store),
+        ]);
+        const activeDefault = cached.length > 0 ? cached[0].id : FALLBACK_VISITOR_MODEL.id;
+        return jsonResponse(200, statusPayload(env, dayStats, monthStats, activeDefault), origin);
     }
 
     if (!(method === "POST" && pathname === "/api/demo/chat")) {
@@ -278,14 +433,12 @@ export async function handleDemoProxy(request, env = {}, deps = {}) {
         return jsonResponse(400, { ok: false, code: "QUESTION_TOO_LONG", error: "Question is too long" }, origin);
     }
 
-    const requestedModel = payload.model == null || String(payload.model).trim() === ""
-        ? VISITOR_MODELS[0]
-        : String(payload.model).trim();
-    if (!isVisitorModel(requestedModel)) {
+    const requestedModel = payload.model == null ? "" : String(payload.model).trim();
+    if (requestedModel && requestedModel.startsWith("openrouter/")) {
         return jsonResponse(400, {
             ok: false,
             code: "OPENROUTER_MODEL_NOT_ALLOWED",
-            error: "Visitors may use only fixed, named cheap models",
+            error: "Visitors may use only price-capped cheap OpenAI or Google models",
         }, origin);
     }
 
@@ -303,7 +456,28 @@ export async function handleDemoProxy(request, env = {}, deps = {}) {
     if (dayStats.requests >= LIMITS.globalDaily) {
         return jsonResponse(429, { ok: false, code: "GLOBAL_DAILY_CAP", error: "Demo limit reached, try tomorrow" }, origin);
     }
-    const reserve = estimateUsd(requestedModel, LIMITS.reservePromptTokens, LIMITS.reserveCompletionTokens);
+
+    const fetchImpl = deps.fetchImpl || fetch;
+    const catalog = await loadVisitorCatalog(store, deps.catalogFetchImpl || fetchImpl);
+    let attempts;
+    if (requestedModel) {
+        const matched = catalog.find((entry) => entry.id === requestedModel)
+            || (requestedModel === FALLBACK_VISITOR_MODEL.id ? FALLBACK_VISITOR_MODEL : null);
+        if (!matched) {
+            return jsonResponse(400, {
+                ok: false,
+                code: "OPENROUTER_MODEL_NOT_ALLOWED",
+                error: "Visitors may use only price-capped cheap OpenAI or Google models",
+            }, origin);
+        }
+        attempts = [matched];
+    } else {
+        attempts = catalog.slice(0, 2);
+    }
+
+    const reserve = Math.max(
+        ...attempts.map((entry) => estimateUsd(entry, LIMITS.reservePromptTokens, LIMITS.reserveCompletionTokens) || 0),
+    );
     if (roundUsd(monthStats.spendUsd + reserve) > LIMITS.monthlyUsd) {
         return jsonResponse(429, { ok: false, code: "MONTHLY_BUDGET", error: "Demo monthly limit reached" }, origin);
     }
@@ -313,35 +487,8 @@ export async function handleDemoProxy(request, env = {}, deps = {}) {
     await store.put(visKey, String(visitorCount + 1), { expirationTtl: 172800 });
     await saveStats(store, day, month, dayStats, monthStats);
 
-    const fetchImpl = deps.fetchImpl || fetch;
     const apiKey = String(env.OPENROUTER_API_KEY).trim();
     const started = Date.now();
-    let upstream;
-    try {
-        upstream = await fetchImpl("https://openrouter.ai/api/v1/chat/completions", {
-            method: "POST",
-            redirect: "manual",
-            headers: {
-                Authorization: `Bearer ${apiKey}`,
-                "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-                model: requestedModel,
-                max_tokens: LIMITS.maxOutputTokens,
-                temperature: 0.2,
-                messages: [
-                    {
-                        role: "system",
-                        content: "Answer the public question directly and concisely. Do not invent citations.",
-                    },
-                    { role: "user", content: question },
-                ],
-            }),
-        });
-    } catch (e) {
-        upstream = null;
-    }
-
     const refund = async () => {
         const currentVisitor = Math.max(0, Math.round(Number(await store.get(visKey)) || 0));
         await store.put(visKey, String(Math.max(0, currentVisitor - 1)), { expirationTtl: 172800 });
@@ -351,21 +498,63 @@ export async function handleDemoProxy(request, env = {}, deps = {}) {
         await saveStats(store, day, month, fresh.dayStats, fresh.monthStats);
     };
 
-    if (!upstream || !upstream.ok || (upstream.status >= 300 && upstream.status < 400)) {
-        await refund();
-        return jsonResponse(503, { ok: false, code: "DEMO_UPSTREAM", error: "Live demo is off" }, origin);
+    let chosen = null;
+    let data = null;
+    let answer = "";
+    for (const candidate of attempts) {
+        const reqBody = {
+            model: candidate.id,
+            max_tokens: LIMITS.maxOutputTokens,
+            messages: [
+                {
+                    role: "system",
+                    content: "Answer the public question directly and concisely. Do not invent citations.",
+                },
+                { role: "user", content: question },
+            ],
+        };
+        if (candidate.supportsTemperature !== false) {
+            reqBody.temperature = 0.2;
+        }
+        if (candidate.supportsReasoning) {
+            reqBody.reasoning = { effort: "low" };
+        }
+        let upstream = null;
+        try {
+            upstream = await fetchImpl("https://openrouter.ai/api/v1/chat/completions", {
+                method: "POST",
+                redirect: "manual",
+                headers: {
+                    Authorization: `Bearer ${apiKey}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify(reqBody),
+            });
+        } catch (e) {
+            upstream = null;
+        }
+        if (!upstream || !upstream.ok || (upstream.status >= 300 && upstream.status < 400)) {
+            continue;
+        }
+        let parsed = null;
+        try {
+            parsed = await upstream.json();
+        } catch (e) {
+            parsed = null;
+        }
+        const text = parsed && parsed.choices && parsed.choices[0] && parsed.choices[0].message
+            ? String(parsed.choices[0].message.content || "").trim()
+            : "";
+        if (!text) {
+            continue;
+        }
+        chosen = candidate;
+        data = parsed;
+        answer = text;
+        break;
     }
 
-    let data = null;
-    try {
-        data = await upstream.json();
-    } catch (e) {
-        data = null;
-    }
-    const answer = data && data.choices && data.choices[0] && data.choices[0].message
-        ? String(data.choices[0].message.content || "").trim()
-        : "";
-    if (!answer) {
+    if (!chosen || !answer) {
         await refund();
         return jsonResponse(503, { ok: false, code: "DEMO_UPSTREAM", error: "Live demo is off" }, origin);
     }
@@ -384,7 +573,7 @@ export async function handleDemoProxy(request, env = {}, deps = {}) {
         }
     }
     if (costUsd === null) {
-        costUsd = estimateUsd(requestedModel, promptTokens, completionTokens) || 0;
+        costUsd = estimateUsd(chosen, promptTokens, completionTokens) || 0;
         costSource = "estimated";
     }
 
@@ -392,8 +581,9 @@ export async function handleDemoProxy(request, env = {}, deps = {}) {
     applySpend(settled.dayStats, settled.monthStats, costUsd - reserve);
     settled.dayStats.latencySumMs += Math.max(1, Date.now() - started);
     settled.dayStats.latencyCount += 1;
-    const modelName = String((data && data.model) || requestedModel);
-    const safeModel = isVisitorModel(modelName) ? modelName : requestedModel;
+    const returnedModel = String((data && data.model) || chosen.id);
+    const inCatalog = catalog.some((entry) => entry.id === returnedModel) || returnedModel === chosen.id;
+    const safeModel = inCatalog ? returnedModel : chosen.id;
     settled.dayStats.models[safeModel] = Math.max(0, Math.round(Number(settled.dayStats.models[safeModel]) || 0)) + 1;
     await saveStats(store, day, month, settled.dayStats, settled.monthStats);
 

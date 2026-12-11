@@ -9,7 +9,6 @@ const DEMO_PROXY_BASE_URL = "https://cortex-demo-proxy.ambulkar.workers.dev";
 
 (function (root) {
     const VISITOR_MODELS = Object.freeze([
-        "google/gemini-2.5-flash",
         "openai/gpt-4o-mini",
     ]);
 
@@ -23,7 +22,10 @@ const DEMO_PROXY_BASE_URL = "https://cortex-demo-proxy.ambulkar.workers.dev";
 
     function resolveVisitorModel(model) {
         const id = String(model || "").trim();
-        return VISITOR_MODELS.indexOf(id) >= 0 ? id : VISITOR_MODELS[0];
+        if (!id || id.startsWith("openrouter/") || !id.includes("/") || /\s/.test(id)) {
+            return "";
+        }
+        return id;
     }
 
     function visitorMessage(code) {
@@ -46,12 +48,13 @@ const DEMO_PROXY_BASE_URL = "https://cortex-demo-proxy.ambulkar.workers.dev";
             return { ok: false, status: 400, code: "QUESTION_REQUIRED", error: "Live demo is off" };
         }
         const chosen = resolveVisitorModel(model);
+        const payloadBody = chosen ? { question: q, model: chosen } : { question: q };
         let res;
         try {
             res = await fetch(base + "/api/demo/chat", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ question: q, model: chosen }),
+                body: JSON.stringify(payloadBody),
             });
         } catch (e) {
             return { ok: false, status: 503, code: "DEMO_DISABLED", error: "Live demo is off" };
@@ -69,7 +72,7 @@ const DEMO_PROXY_BASE_URL = "https://cortex-demo-proxy.ambulkar.workers.dev";
             code: data.code || (data.ok ? "" : "DEMO_DISABLED"),
             error: data.ok ? "" : visitorMessage(data.code),
             answer: data.ok ? String(data.answer || "") : "",
-            model: data.ok ? String(data.model || chosen) : "",
+            model: data.ok ? String(data.model || chosen || VISITOR_MODELS[0]) : "",
             prompt_tokens: Number(data.prompt_tokens || 0),
             completion_tokens: Number(data.completion_tokens || 0),
             total_tokens: Number(data.total_tokens || 0),
