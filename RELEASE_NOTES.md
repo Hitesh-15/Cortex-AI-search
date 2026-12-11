@@ -2,6 +2,11 @@
 
 All notable changes, continuous architectural improvements, and daily/weekly feature updates to **Cortex** ([ai.ambulkar.com](https://ai.ambulkar.com)) are documented in this file.
 
+## 🛡️ [v7.4.7] — 2026-12-10
+### **Fast Laptop Reachability Probe & Private Network Access CORS**
+1. **Fast `/api/config` Reachability Check (`src/core/owner_backend_client.js`)**: Switched `CortexOwnerBackend.probe()` from `/health?format=json` (~2.35s synchronous Ollama/SQLite health sweep) to lightweight `GET /api/config` (~120ms) so live laptops respond well inside `PROBE_MS = 1200ms` while sleeping laptops still fall back cleanly, and raised `CHAT_MS` from `8000` to `20000`.
+2. **Chromium / Brave Private Network Access CORS (`cortex_server.py`)**: Added `Access-Control-Allow-Private-Network: true` and `Vary: Origin, Access-Control-Request-Private-Network` inside `_owner_cors_headers()` for allowlisted origins (`ai.ambulkar.com`, `lab.ambulkar.com`, `localhost`, `*.ts.net`), keeping unauthorized origins rejected (`403 ORIGIN_NOT_ALLOWED`).
+
 ## 🛡️ [v7.4.6] — 2026-12-10
 ### **Settings Tailscale Laptop URL (Owner Only) & Retired Model Cleanup**
 1. **Owner-Only Tailscale URL Setting (`src/core/owner_backend_client.js`, `index.html`, `app.js`)**: Added a dedicated **Laptop Tailscale URL** input (`#ownerBackendUrlInput`) inside the Settings modal so your laptop and phone save your private `https://*.ts.net` address in browser `localStorage` (`cortex_owner_backend_url`, never committed to public git). Enforces strict `https://<device>.<tailnet>.ts.net` or `http://localhost` / `http://127.0.0.1` URL validation, probes `/health?format=json` on Save & Test, and triggers cross-device thread sync automatically on page load when configured.
