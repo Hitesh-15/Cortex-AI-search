@@ -10,6 +10,8 @@ import {
     originAllowed,
     isVisitorModel,
     selectCheapModelsFromCatalog,
+    selectFrontierModelsFromCatalog,
+    FRONTIER_CATALOG_CACHE,
     estimateUsd,
 } from "../workers/demo_proxy_core.js";
 
@@ -339,6 +341,204 @@ const enabled = { DEMO_PROXY_ENABLED: "true", OPENROUTER_API_KEY: SECRET };
     });
     const nullJson = await nullRes.json();
     check("null regularMarketPrice is omitted rather than formatted as $0.00", nullJson.tickers && nullJson.tickers.copper === undefined && Object.keys(nullJson.tickers).length === 7, JSON.stringify(nullJson));
+}
+
+{
+    const FRONTIER_MOCK = {
+        data: [
+            {
+                id: "openrouter/auto",
+                name: "Auto Router",
+                created: 1799999999,
+                context_length: 2000000,
+                architecture: { input_modalities: ["text"], output_modalities: ["text"] },
+                pricing: { prompt: "-1", completion: "-1" },
+            },
+            {
+                id: "google/gemini-nano-banana-3",
+                name: "Google: Nano Banana 3",
+                created: 1796749366,
+                context_length: 131072,
+                architecture: { input_modalities: ["image", "text"], output_modalities: ["image", "text"] },
+                pricing: { prompt: "0.0000015", completion: "0.0000075" },
+            },
+            {
+                id: "google/gemini-4-neon",
+                name: "Google: Gemini 4 Neon",
+                created: 1795006977,
+                context_length: 1048576,
+                architecture: { input_modalities: ["text"], output_modalities: ["text"] },
+                pricing: { prompt: "0.000003", completion: "0.000015" },
+            },
+            {
+                id: "openai/gpt-6.2-astra-pro",
+                name: "OpenAI: GPT-6.2 Astra Pro",
+                created: 1794938432,
+                context_length: 1050000,
+                architecture: { input_modalities: ["text"], output_modalities: ["text"] },
+                pricing: { prompt: "0.000008", completion: "0.00004" },
+            },
+            {
+                id: "google/gemini-4-hydrogen",
+                name: "Google: Gemini 4 Hydrogen",
+                created: 1794506460,
+                context_length: 1048576,
+                architecture: { input_modalities: ["text"], output_modalities: ["text"] },
+                pricing: { prompt: "0.0000015", completion: "0.0000075" },
+            },
+            {
+                id: "google/gemini-4-carbon",
+                name: "Google: Gemini 4 Carbon",
+                created: 1794326871,
+                context_length: 1048576,
+                architecture: { input_modalities: ["text"], output_modalities: ["text"] },
+                pricing: { prompt: "0.000004", completion: "0.00002" },
+            },
+            {
+                id: "anthropic/claude-fable-5.2",
+                name: "Anthropic: Claude Fable 5.2",
+                created: 1794253781,
+                context_length: 1000000,
+                architecture: { input_modalities: ["text"], output_modalities: ["text"] },
+                pricing: { prompt: "0.000008", completion: "0.00004" },
+            },
+            {
+                id: "anthropic/claude-fable-5.2:batch",
+                name: "Anthropic: Claude Fable 5.2 (batch)",
+                created: 1794253781,
+                context_length: 1000000,
+                architecture: { input_modalities: ["text"], output_modalities: ["text"] },
+                pricing: { prompt: "0.000004", completion: "0.00002" },
+            },
+            {
+                id: "anthropic/claude-mythos-5.2",
+                name: "Anthropic: Claude Mythos 5.2",
+                created: 1794189415,
+                context_length: 1000000,
+                architecture: { input_modalities: ["text"], output_modalities: ["text"] },
+                pricing: { prompt: "0.000008", completion: "0.00004" },
+            },
+            {
+                id: "openai/gpt-6-luna-pro",
+                name: "OpenAI: GPT-6 Luna Pro",
+                created: 1790100791,
+                context_length: 1000000,
+                architecture: { input_modalities: ["text"], output_modalities: ["text"] },
+                pricing: { prompt: "0.0000001", completion: "0.0000005" },
+            },
+        ],
+    };
+
+    const frontierSel = selectFrontierModelsFromCatalog(FRONTIER_MOCK);
+    check("frontier excludes image-gen nano-banana-3, :batch, and openrouter/auto",
+        frontierSel.models.every((m) => m.id !== "google/gemini-nano-banana-3" && !m.id.includes(":") && !m.id.startsWith("openrouter/")),
+        JSON.stringify(frontierSel.models));
+    check("frontier includes neon, hydrogen, carbon, fable, mythos, astra",
+        ["google/gemini-4-neon", "google/gemini-4-hydrogen", "google/gemini-4-carbon", "anthropic/claude-fable-5.2", "anthropic/claude-mythos-5.2", "openai/gpt-6.2-astra-pro"]
+            .every((id) => frontierSel.models.some((m) => m.id === id)),
+        JSON.stringify(frontierSel.models));
+    check("frontier latest_by_family sorted newest first",
+        frontierSel.latest_by_family[0].id === "google/gemini-4-neon"
+        && frontierSel.latest_by_family[1].id === "openai/gpt-6.2-astra-pro"
+        && frontierSel.latest_by_family[2].id === "anthropic/claude-fable-5.2",
+        JSON.stringify(frontierSel.latest_by_family));
+
+    let currentCatalog = FRONTIER_MOCK;
+    let catalogFetches = 0;
+    let sawAuthHeader = false;
+    const store = createMemoryStore();
+    const catalogFetchImpl = async (_url, init = {}) => {
+        catalogFetches += 1;
+        if (init && init.headers && (init.headers.Authorization || init.headers.authorization)) {
+            sawAuthHeader = true;
+        }
+        return new Response(JSON.stringify(currentCatalog), { status: 200 });
+    };
+
+    const badModelsOrigin = await handleDemoProxy(new Request("https://proxy.example/api/demo/models", {
+        method: "GET",
+        headers: { Origin: "https://evil.example" },
+    }), enabled, { store, catalogFetchImpl, now: NOW });
+    check("models route enforces origin allowlist", badModelsOrigin.status === 403 && catalogFetches === 0);
+
+    const firstModelsRes = await handleDemoProxy(new Request("https://proxy.example/api/demo/models", {
+        method: "GET",
+        headers: { Origin: "https://ai.ambulkar.com" },
+    }), { DEMO_PROXY_ENABLED: "false", OPENROUTER_API_KEY: SECRET }, { store, catalogFetchImpl, now: NOW });
+    const firstModelsJson = await firstModelsRes.json();
+    check("models route returns live frontier list even with demo chat off and sends no auth",
+        firstModelsRes.status === 200
+        && firstModelsJson.ok === true
+        && firstModelsJson.latest_by_family[0].id === "google/gemini-4-neon"
+        && sawAuthHeader === false
+        && !JSON.stringify(firstModelsJson).includes(SECRET),
+        JSON.stringify(firstModelsJson));
+
+    const cachedModelsRes = await handleDemoProxy(new Request("https://proxy.example/api/demo/models", {
+        method: "GET",
+        headers: { Origin: "https://ai.ambulkar.com" },
+    }), enabled, { store, catalogFetchImpl, now: NOW });
+    const cachedModelsJson = await cachedModelsRes.json();
+    check("models route uses 30-min KV cache on normal fetch",
+        cachedModelsRes.status === 200 && cachedModelsJson.cached === true && catalogFetches === 1);
+
+    currentCatalog = {
+        data: [
+            {
+                id: "google/gemini-5-nova",
+                name: "Google: Gemini 5 Nova",
+                created: 1797000000,
+                context_length: 2097152,
+                architecture: { input_modalities: ["text"], output_modalities: ["text"] },
+                pricing: { prompt: "0.000003", completion: "0.000015" },
+            },
+            ...FRONTIER_MOCK.data,
+        ],
+    };
+    const refreshModelsRes = await handleDemoProxy(new Request("https://proxy.example/api/demo/models?refresh=1", {
+        method: "GET",
+        headers: { Origin: "https://ai.ambulkar.com" },
+    }), enabled, { store, catalogFetchImpl, now: NOW });
+    const refreshModelsJson = await refreshModelsRes.json();
+    check("refresh=1 immediately picks up newly launched model",
+        refreshModelsRes.status === 200
+        && refreshModelsJson.cached === false
+        && refreshModelsJson.latest_by_family[0].id === "google/gemini-5-nova"
+        && catalogFetches === 2,
+        JSON.stringify(refreshModelsJson));
+
+    const throttledRes = await handleDemoProxy(new Request("https://proxy.example/api/demo/models?refresh=1", {
+        method: "GET",
+        headers: { Origin: "https://ai.ambulkar.com" },
+    }), enabled, { store, catalogFetchImpl, now: NOW });
+    const throttledJson = await throttledRes.json();
+    check("second immediate refresh=1 respects 60s cooldown",
+        throttledRes.status === 200
+        && throttledJson.throttled === true
+        && catalogFetches === 2
+        && Boolean(await store.get(FRONTIER_CATALOG_CACHE.key)),
+        JSON.stringify(throttledJson));
+
+    const edgePricing = selectFrontierModelsFromCatalog({
+        data: [
+            {
+                id: "openai/gpt-edge-blank-price",
+                name: "OpenAI: GPT Edge Blank",
+                created: "not-a-timestamp",
+                context_length: "bad-ctx",
+                architecture: { input_modalities: ["text"], output_modalities: ["text"] },
+                pricing: { prompt: "", completion: "NaN" },
+            },
+        ],
+    });
+    const edgeItem = edgePricing.models[0];
+    check("blank/NaN pricing yields null and invalid created/contextLength default to 0",
+        Boolean(edgeItem)
+        && edgeItem.promptPerM === null
+        && edgeItem.completionPerM === null
+        && edgeItem.created === 0
+        && edgeItem.contextLength === 0,
+        JSON.stringify(edgeItem));
 }
 
 console.log(JSON.stringify({ ok: true, checks: checks.length }));

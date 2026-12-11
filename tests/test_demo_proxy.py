@@ -406,3 +406,144 @@ ctx.cortexTemporal.markFeedSynced = () => {};
         self.assertEqual(out["us10y"]["change"], "+6 bps")
         self.assertTrue(any(u.endswith("/api/demo/tickers") for u in out["calls"]))
         self.assertFalse(any("/api/demo/status" in u for u in out["calls"]))
+
+    def test_frontier_models_showcase_and_live_refresh(self) -> None:
+        main_html = (REPO_ROOT / "index.html").read_text(encoding="utf-8")
+        self.assertIn('id="frontierModelsSection"', main_html)
+        self.assertIn('id="frontierModelsStrip"', main_html)
+        self.assertIn('id="btnRefreshModels"', main_html)
+        self.assertNotIn('id="demoStatusPanel"', main_html)
+
+        probe = r"""
+const fs = require("fs");
+const vm = require("vm");
+const calls = [];
+let phase = "initial";
+const INITIAL_MODELS = {
+  ok: true,
+  synced_at: "2026-12-11T12:00:00.000Z",
+  latest_by_family: [
+    { id: "google/gemini-4-neon", name: "Google: Gemini 4 Neon", family: "google", familyLabel: "Google Gemini", created: 1795006977, contextLength: 1048576, promptPerM: 3, completionPerM: 15 },
+    { id: "openai/gpt-6.2-astra-pro", name: "OpenAI: GPT-6.2 Astra Pro", family: "openai", familyLabel: "OpenAI GPT", created: 1794938432, contextLength: 1050000, promptPerM: 8, completionPerM: 40 },
+    { id: "anthropic/claude-fable-5.2", name: "Anthropic: Claude Fable 5.2", family: "anthropic", familyLabel: "Anthropic Claude", created: 1794253781, contextLength: 1000000, promptPerM: 8, completionPerM: 40 }
+  ],
+  models: [
+    { id: "google/gemini-4-neon", name: "Google: Gemini 4 Neon", family: "google", familyLabel: "Google Gemini", created: 1795006977, contextLength: 1048576, promptPerM: 3, completionPerM: 15 },
+    { id: "openai/gpt-6.2-astra-pro", name: "OpenAI: GPT-6.2 Astra Pro", family: "openai", familyLabel: "OpenAI GPT", created: 1794938432, contextLength: 1050000, promptPerM: 8, completionPerM: 40 },
+    { id: "google/gemini-4-hydrogen", name: "Google: Gemini 4 Hydrogen", family: "google", familyLabel: "Google Gemini", created: 1794506460, contextLength: 1048576, promptPerM: 1.5, completionPerM: 7.5 },
+    { id: "google/gemini-4-carbon", name: "Google: Gemini 4 Carbon", family: "google", familyLabel: "Google Gemini", created: 1794326871, contextLength: 1048576, promptPerM: 4, completionPerM: 20 },
+    { id: "anthropic/claude-fable-5.2", name: "Anthropic: Claude Fable 5.2", family: "anthropic", familyLabel: "Anthropic Claude", created: 1794253781, contextLength: 1000000, promptPerM: 8, completionPerM: 40 },
+    { id: "anthropic/claude-mythos-5.2", name: "Anthropic: Claude Mythos 5.2", family: "anthropic", familyLabel: "Anthropic Claude", created: 1794189415, contextLength: 1000000, promptPerM: 8, completionPerM: 40 }
+  ]
+};
+const REFRESHED_MODELS = {
+  ok: true,
+  synced_at: "2026-12-11T12:35:00.000Z",
+  latest_by_family: [
+    { id: "google/gemini-5-nova", name: "Google: Gemini 5 Nova", family: "google", familyLabel: "Google Gemini", created: 1797000000, contextLength: 2097152, promptPerM: 3, completionPerM: 15 },
+    ...INITIAL_MODELS.latest_by_family.slice(1)
+  ],
+  models: [
+    { id: "google/gemini-5-nova", name: "Google: Gemini 5 Nova", family: "google", familyLabel: "Google Gemini", created: 1797000000, contextLength: 2097152, promptPerM: 3, completionPerM: 15 },
+    ...INITIAL_MODELS.models
+  ]
+};
+const els = {
+  frontierModelsStrip: { innerHTML: "" },
+  frontierSyncLabel: { textContent: "Auto-Sync" },
+  refreshModelsIcon: { classList: { add: () => {}, remove: () => {} } },
+  btnRefreshModels: { querySelector: () => els.refreshModelsIcon },
+  searchInput: { value: "", selectionStart: 0, focus: () => {}, setSelectionRange: () => {} },
+  atMentionMenu: { innerHTML: "", style: { display: "none" }, contains: () => false }
+};
+const ls = new Map();
+const ctx = {
+  console: { log: () => {}, warn: () => {}, error: () => {}, info: () => {} },
+  localStorage: { getItem: (k) => (ls.has(k) ? ls.get(k) : null), setItem: (k, v) => ls.set(k, String(v)), removeItem: (k) => ls.delete(k) },
+  sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+  document: {
+    readyState: "complete",
+    hidden: false,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    getElementById: (id) => els[id] || null,
+    addEventListener: () => {}
+  },
+  navigator: {},
+  location: { origin: "https://ai.ambulkar.com", href: "https://ai.ambulkar.com/", search: "", hash: "" },
+  URL, Date, Math, JSON, TextDecoder, TextEncoder,
+  AbortController,
+  AbortSignal: { timeout: () => undefined },
+  setTimeout: () => 0, clearTimeout: () => {},
+  setInterval: () => 0, clearInterval: () => {},
+  addEventListener: () => {}, removeEventListener: () => {},
+  crypto: { getRandomValues: (arr) => arr.fill(1) },
+  fetch: async (url) => {
+    const u = String(url);
+    calls.push(u);
+    if (u.includes("/api/demo/models")) {
+      return { ok: true, status: 200, json: async () => (phase === "refresh" ? REFRESHED_MODELS : INITIAL_MODELS) };
+    }
+    return { ok: false, status: 404, json: async () => ({}) };
+  },
+  window: null
+};
+ctx.window = ctx;
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync("src/core/browser_spend_guard.js", "utf8"), ctx);
+vm.runInContext(fs.readFileSync("src/core/demo_proxy_client.js", "utf8"), ctx);
+vm.runInContext(fs.readFileSync("src/core/local_ai_gateway.js", "utf8"), ctx);
+vm.runInContext(fs.readFileSync("app.js", "utf8"), ctx);
+(async () => {
+  const okInit = await ctx.fetchLatestModelsAuto(false);
+  const stripInitial = els.frontierModelsStrip.innerHTML;
+  const syncLabelInitial = els.frontierSyncLabel.textContent;
+  const atIds = vm.runInContext("AT_MENTION_MODELS.map(m => m.id)", ctx);
+  const liveIds = vm.runInContext("LIVE_TRUSTED_FRONTIER_MODELS.map(m => m.id)", ctx);
+  els.searchInput.value = "@carbon";
+  els.searchInput.selectionStart = 7;
+  ctx.handleAtMentionQuery();
+  const carbonMenu = els.atMentionMenu.innerHTML;
+  els.searchInput.value = "@mythos";
+  els.searchInput.selectionStart = 7;
+  ctx.handleAtMentionQuery();
+  const mythosMenu = els.atMentionMenu.innerHTML;
+  ctx.selectFrontierModelPill("google/gemini-4-neon");
+  const selectedVal = els.searchInput.value;
+
+  ctx.renderFrontierModelsShowcase([
+    { id: "openai/gpt-x\\'test", name: "GPT <Edge>", family: "openai", familyLabel: "OpenAI", created: "bad", contextLength: "bad", promptPerM: "", completionPerM: "NaN" }
+  ], "2026-12-11T12:00:00.000Z");
+  const edgeStrip = els.frontierModelsStrip.innerHTML;
+
+  phase = "refresh";
+  const okRefresh = await ctx.fetchLatestModelsAuto(true);
+  const stripRefreshed = els.frontierModelsStrip.innerHTML;
+  const atIdsRefreshed = vm.runInContext("AT_MENTION_MODELS.map(m => m.id)", ctx);
+  console.log(JSON.stringify({
+    okInit, okRefresh, calls, stripInitial, syncLabelInitial, atIds, liveIds, carbonMenu, mythosMenu, selectedVal, edgeStrip, stripRefreshed, atIdsRefreshed
+  }));
+})().catch((err) => { console.error(err); process.exit(1); });
+"""
+        out = self._run(probe)
+        self.assertTrue(out["okInit"])
+        self.assertTrue(out["okRefresh"])
+        self.assertTrue(all("openrouter.ai" not in u for u in out["calls"]))
+        self.assertTrue(any(u.endswith("/api/demo/models") for u in out["calls"]))
+        self.assertTrue(any(u.endswith("/api/demo/models?refresh=1") for u in out["calls"]))
+        self.assertEqual(out["atIds"][0], "google/gemini-4-neon")
+        self.assertEqual(out["atIds"][1], "openai/gpt-6.2-astra-pro")
+        self.assertEqual(out["atIds"][2], "anthropic/claude-fable-5.2")
+        self.assertIn("google/gemini-4-carbon", out["carbonMenu"])
+        self.assertIn("anthropic/claude-mythos-5.2", out["mythosMenu"])
+        self.assertNotIn("applyChosenMentionTag('", out["mythosMenu"])
+        self.assertIn("Gemini 4 Neon", out["stripInitial"])
+        self.assertIn("Synced ", out["syncLabelInitial"])
+        self.assertEqual(out["selectedVal"], "@google/gemini-4-neon ")
+        self.assertNotIn("NaN", out["edgeStrip"])
+        self.assertNotIn("$0.00", out["edgeStrip"])
+        self.assertNotIn("selectFrontierModelPill('", out["edgeStrip"])
+        self.assertIn("&lt;Edge&gt;", out["edgeStrip"])
+        self.assertEqual(out["atIdsRefreshed"][0], "google/gemini-5-nova")
+        self.assertIn("Gemini 5 Nova", out["stripRefreshed"])
+

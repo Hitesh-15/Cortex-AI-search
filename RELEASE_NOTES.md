@@ -2,6 +2,12 @@
 
 All notable changes, continuous architectural improvements, and daily/weekly feature updates to **Cortex** ([ai.ambulkar.com](https://ai.ambulkar.com)) are documented in this file.
 
+## 🛡️ [v7.4.9] — 2026-12-11
+### **Auto-Synced Latest Frontier Models Showcase & Live `@` Catalog**
+1. **Free Auto-Synced OpenRouter Frontier Route (`workers/demo_proxy_core.js`)**: Added `GET /api/demo/models` (30-minute Workers KV cache `frontier:models:v1`, `$0.00` spend, zero API key sent to OpenRouter) to automatically discover and sort the newest text-capable models across OpenAI, Anthropic Claude, Google Gemini, DeepSeek, Qwen, xAI Grok, and Meta Llama (e.g., `google/gemini-4-neon`, `google/gemini-4-hydrogen`, `google/gemini-4-carbon`, `anthropic/claude-fable-5.2`, `anthropic/claude-mythos-5.2`, `openai/gpt-6.2-astra-pro`), plus `?refresh=1` (with 60s cooldown) to pull newly launched models immediately and refresh the cheap visitor catalog TTL (reduced to 1 hour).
+2. **Hero "Latest Frontier Models" Strip (`index.html`, `styles.css`, `app.js`, `src/core/demo_proxy_client.js`)**: Showcases the newest frontier launches right at the top of the home hero with a **Sync Models** button, 30-minute background auto-sync, header clock sync hookup, `NEW` launch badges, and one-click model selection.
+3. **Always-Latest `@` Mention Ordering (`app.js`)**: Updated `buildTrustedFrontierMentionList()` and `SEEDED_FRONTIER_AT_MENTIONS` so opening `@` puts the newest flagship per family at the top (sorted newest-first globally) while searching across all live synced models (`@neon`, `@carbon`, `@hydrogen`, `@fable`, `@mythos`, `@astra`) with zero API keys or direct `openrouter.ai` calls from the browser.
+
 ## 🛡️ [v7.4.8] — 2026-12-10
 ### **Live Intelligence Label, Live Date/Source Grounding & Real OpenRouter Cost**
 1. **Clean Product Copy (`src/core/local_ai_gateway.js`, `src/core/demo_proxy_client.js`, `workers/demo_proxy_core.js`)**: Updated the public cloud answer label from `"Answered by the public demo"` to **`Live Intelligence`** and replaced `"Live demo is off"` / `"Demo monthly limit reached"` with `"Live Intelligence is paused"` and `"Monthly budget limit reached"`.
