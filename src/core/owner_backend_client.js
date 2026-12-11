@@ -10,7 +10,7 @@ const OWNER_BACKEND_BASE_URL = "";
 (function (root) {
     const STORAGE_KEY = "cortex_owner_backend_url";
     const PROBE_MS = 1200;
-    const CHAT_MS = 8000;
+    const CHAT_MS = 20000;
     const CACHE_MS = 15000;
     const TAILNET_HOST_RE = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+\.ts\.net$/i;
     let probeCache = { at: 0, ok: false };
@@ -124,7 +124,7 @@ const OWNER_BACKEND_BASE_URL = "";
         const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
         const timer = setTimeout(() => { if (controller) controller.abort(); }, PROBE_MS);
         try {
-            const res = await fetch(base + "/health?format=json", {
+            const res = await fetch(base + "/api/config", {
                 method: "GET",
                 cache: "no-store",
                 signal: controller ? controller.signal : undefined,

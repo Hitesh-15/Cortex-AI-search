@@ -54,7 +54,7 @@ const ctx = {
   crypto: { getRandomValues: (arr) => arr.fill(1), subtle: { digest: async () => new Uint8Array(32) } },
   fetch: async (url, opts = {}) => {
     fetchCalls.push({ url: String(url), body: opts.body ? String(opts.body) : "", headers: opts.headers || {} });
-    if (String(url).includes("/health")) return { ok: false, status: 503, json: async () => ({}) };
+    if (String(url).includes("/api/config")) return { ok: false, status: 503, json: async () => ({}) };
     if (String(url).includes("/api/demo/chat")) {
       return { ok: true, status: 200, json: async () => ({ ok: true, answer: "Demo answer for the public question.", model: "google/gemini-2.5-flash", prompt_tokens: 4, completion_tokens: 5, total_tokens: 9, cost_usd: 0.00001, cost_source: "estimated", latency_ms: 10 }) };
     }
@@ -87,7 +87,7 @@ for (const file of [
   const paused = await ctx.CortexOwnerBackend.syncThreads([{ id: "t9", title: "offline", updatedAt: 1, steps: [] }]);
   ctx.fetch = async (url, opts = {}) => {
     fetchCalls.push({ url: String(url), body: opts.body ? String(opts.body) : "" });
-    if (String(url).includes("/health")) return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    if (String(url).includes("/api/config")) return { ok: true, status: 200, json: async () => ({ ok: true }) };
     if (String(url).includes("/api/owner/public-chat")) {
       return { ok: true, status: 200, json: async () => ({ ok: true, text: "The laptop answered from its own environment.", model_used: "google/gemini-2.5-flash", estimated_cost_usd: 0.00002 }) };
     }
@@ -136,6 +136,31 @@ class TestOwnerTailnetApi(unittest.TestCase):
             srv, ctx, _thread = start_server(host="127.0.0.1", port=0, config=cfg)
             base = f"http://127.0.0.1:{srv.server_address[1]}"
             try:
+                preflight = requests.options(
+                    f"{base}/api/owner/public-chat",
+                    headers={
+                        "Origin": "https://ai.ambulkar.com",
+                        "Access-Control-Request-Method": "POST",
+                        "Access-Control-Request-Headers": "content-type",
+                        "Access-Control-Request-Private-Network": "true",
+                    },
+                    timeout=5,
+                )
+                self.assertEqual(preflight.status_code, 204)
+                self.assertEqual(preflight.headers.get("Access-Control-Allow-Origin"), "https://ai.ambulkar.com")
+                self.assertEqual(preflight.headers.get("Access-Control-Allow-Private-Network"), "true")
+
+                denied_opt = requests.options(
+                    f"{base}/api/owner/public-chat",
+                    headers={
+                        "Origin": "https://evil.example",
+                        "Access-Control-Request-Private-Network": "true",
+                    },
+                    timeout=5,
+                )
+                self.assertEqual(denied_opt.status_code, 403)
+                self.assertIsNone(denied_opt.headers.get("Access-Control-Allow-Private-Network"))
+
                 denied = requests.post(
                     f"{base}/api/owner/public-chat",
                     json={"prompt": "What is CPI?", "data_scope": "public"},
@@ -213,7 +238,7 @@ const ctx = {
   setTimeout: () => 0, clearTimeout: () => {},
   fetch: async (url, opts = {}) => {
     fetchCalls.push({ url: String(url), opts });
-    if (String(url).includes("/health")) return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    if (String(url).includes("/api/config")) return { ok: true, status: 200, json: async () => ({ ok: true }) };
     if (String(url).includes("/api/owner/threads")) return { ok: true, status: 200, json: async () => ({ ok: true, threads: [{ id: "from-laptop", title: "Laptop Search", messages: [{ query: "CPI" }], updatedAt: 999 }] }) };
     return { ok: false, status: 404, json: async () => ({}) };
   },

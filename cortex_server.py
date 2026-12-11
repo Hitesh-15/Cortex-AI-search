@@ -353,7 +353,8 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             "Access-Control-Allow-Origin": origin,
             "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
             "Access-Control-Allow-Headers": "Content-Type",
-            "Vary": "Origin",
+            "Access-Control-Allow-Private-Network": "true",
+            "Vary": "Origin, Access-Control-Request-Private-Network",
         }
 
     def _owner_tailnet_user(self) -> dict[str, Any] | None:
