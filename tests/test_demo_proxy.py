@@ -182,8 +182,24 @@ function proxyFetch(payload) {
     }
   }));
   mini.ctx.CORTEX_DEMO_PROXY_BASE_URL = proxyUrl;
-  mini.ctx.appState.settings.model = "openai/gpt-4o-mini";
-  const miniSyn = await mini.ctx.synthesizeAIResponse("What is CPI?", sources, "all", "medium", "medium");
+  const miniDirect = await mini.ctx.window.CortexDemoProxy.chat("What is CPI?", "openai/gpt-4o-mini");
+
+  const stalePick = makeHarness({}, proxyFetch({
+    json: {
+      ok: true,
+      answer: "Dynamic proxy ignored stale @ mention and picked the newest cheap model.",
+      model: "openai/gpt-6-luna-pro",
+      prompt_tokens: 8,
+      completion_tokens: 10,
+      total_tokens: 18,
+      cost_usd: 0.00001,
+      cost_source: "openrouter",
+      latency_ms: 22
+    }
+  }));
+  stalePick.ctx.CORTEX_DEMO_PROXY_BASE_URL = proxyUrl;
+  stalePick.ctx.appState.settings.model = "openai/gpt-6-luna-pro-stale";
+  const staleSyn = await stalePick.ctx.synthesizeAIResponse("What is CPI?", sources, "all", "medium", "medium");
 
   const off = makeHarness({}, proxyFetch({
     status: 503,
@@ -236,7 +252,8 @@ function proxyFetch(payload) {
   console.log(JSON.stringify({
     quiet: { html: quietSyn.answerHTML, model: quietSyn.modelName, fetches: quiet.fetchCalls, route: quietSyn.telemetry.routeMode },
     demo: { html: demoSyn.answerHTML, model: demoSyn.modelName, telemetry: demoSyn.telemetry, fetches: demo.fetchCalls, route: demoRoute.route },
-    mini: { model: miniSyn.modelName, fetches: mini.fetchCalls, status: miniSyn.telemetry.statusLine },
+    mini: { model: miniDirect.model, fetches: mini.fetchCalls, ok: miniDirect.ok },
+    stale: { model: staleSyn.modelName, fetches: stalePick.fetchCalls, status: staleSyn.telemetry.statusLine },
     off: { html: offSyn.answerHTML, model: offSyn.modelName, status: offSyn.telemetry.statusLine },
     cap: { html: capSyn.answerHTML, model: capSyn.modelName, status: capSyn.telemetry.statusLine },
     owner: { html: ownerSyn.answerHTML, model: ownerSyn.modelName, telemetry: ownerSyn.telemetry, fetches: owner.fetchCalls, route: ownerRoute.route },
@@ -267,16 +284,21 @@ function proxyFetch(payload) {
         self.assertEqual(len(demo_chats), 1)
         self.assertTrue(demo_chats[0]["url"].startswith("https://demo.example.test"))
         demo_body = json.loads(demo_chats[0]["body"])
-        self.assertEqual(set(demo_body.keys()), {"question", "model"})
+        self.assertEqual(set(demo_body.keys()), {"question"})
         self.assertEqual(demo_body["question"], "What is CPI?")
-        self.assertEqual(demo_body["model"], "google/gemini-2.5-flash")
         self.assertNotIn("openrouter.ai", demo_chats[0]["url"])
 
         mini_chats = [call for call in out["mini"]["fetches"] if str(call["url"]).endswith("/api/demo/chat")]
         self.assertEqual(len(mini_chats), 1)
         mini_body = json.loads(mini_chats[0]["body"])
         self.assertEqual(mini_body["model"], "openai/gpt-4o-mini")
-        self.assertEqual(out["mini"]["status"], "Answered by the public demo")
+        self.assertTrue(out["mini"]["ok"])
+
+        stale_chats = [call for call in out["stale"]["fetches"] if str(call["url"]).endswith("/api/demo/chat")]
+        self.assertEqual(len(stale_chats), 1)
+        self.assertEqual(set(json.loads(stale_chats[0]["body"]).keys()), {"question"})
+        self.assertEqual(out["stale"]["model"], "openai/gpt-6-luna-pro")
+        self.assertEqual(out["stale"]["status"], "Answered by the public demo")
 
         self.assertEqual(out["off"]["status"], "Live demo is off")
         self.assertIn("Live demo is off", out["off"]["html"])

@@ -2,6 +2,12 @@
 
 All notable changes, continuous architectural improvements, and daily/weekly feature updates to **Cortex** ([ai.ambulkar.com](https://ai.ambulkar.com)) are documented in this file.
 
+## 🛡️ [v7.4.4] — 2026-12-10
+### **Dynamic Live Cheap Model Selection for the Public Demo Proxy (PR Pending)**
+1. **Live Catalog Discovery (`workers/demo_proxy_core.js`)**: Instead of pinning a static model ID that can retire upstream, the public demo Worker now discovers active OpenAI/Google text models on the go from OpenRouter's free live `/api/v1/models` catalog (no key needed) and caches the vetted shortlist for 24 hours in Workers KV (`catalog:models:v1`).
+2. **Strict Price Ceiling & Automatic Fallback (`workers/demo_proxy_core.js`)**: Every model selected from the live catalog must satisfy `0 < prompt <= $0.50/1M` and `0 < completion <= $2.50/1M`, excluding `:free`/`:batch`/image/audio/embed/realtime/search/preview variants and `openrouter/*` routers (`openrouter/auto` is not permitted). The Worker tries the newest cheap model first and automatically falls back to a distinct second candidate (preferring a non-reasoning or alternate-provider model) if the primary returns an upstream error or empty text, while adapting `temperature` and `reasoning: { effort: "low" }` to each model's `supported_parameters` (`openai/gpt-4o-mini` remains the offline-catalog emergency fallback).
+3. **Zero-Stale Client Routing & Cache Bust (`src/core/demo_proxy_client.js`, `src/core/local_ai_gateway.js`, `index.html`)**: Browser visitor searches send `{ question }` without hardcoded model IDs or stale `@` mention tags so live model selection adapts automatically without client redeploys, while `/api/demo/status` reports `active_default_model` and all existing caps (`600` max output tokens, `10` requests/visitor/day, `100` requests/day, `$5.00/month`) remain unchanged.
+
 ## 🛡️ [v7.4.3] — 2026-12-10
 ### **No Browser API Key, Laptop Route, and Tailnet Thread Sync (undeployed)**
 1. **Browser key removed (`index.html`, `app.js`)**: The Settings OpenRouter key field and the auth modal Direct API key tab are gone. On load the page deletes any saved `ambu_key_openrouter` value and the encrypted key vault. No browser path sends an OpenRouter key. The gear stays for local model settings, Discord alerts, and **Export threads**.

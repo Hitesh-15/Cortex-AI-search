@@ -1,13 +1,15 @@
 /**
- * Mocked Worker checks ($0.00). The auto router is not permitted for visitors.
+ * Mocked Worker checks ($0.00). openrouter/auto is not permitted for visitors.
  */
 import {
-    VISITOR_MODELS,
+    PRICE_CAP,
+    FALLBACK_VISITOR_MODEL,
     LIMITS,
     handleDemoProxy,
     createMemoryStore,
     originAllowed,
     isVisitorModel,
+    selectCheapModelsFromCatalog,
     estimateUsd,
 } from "../workers/demo_proxy_core.js";
 
@@ -19,14 +21,66 @@ function check(name, ok, detail = "") {
     }
 }
 
-check("allowlist is the two named models", VISITOR_MODELS.length === 2
-    && VISITOR_MODELS[0] === "google/gemini-2.5-flash"
-    && VISITOR_MODELS[1] === "openai/gpt-4o-mini");
-check("auto router is not permitted", isVisitorModel("openrouter/auto") === false && !VISITOR_MODELS.includes("openrouter/auto"));
+const MOCK_CATALOG = {
+    data: [
+        {
+            id: "openrouter/auto", // openrouter/auto is not permitted
+            created: 1799000000,
+            architecture: { input_modalities: ["text"], output_modalities: ["text"] },
+            pricing: { prompt: "-1", completion: "-1" },
+        },
+        {
+            id: "openai/gpt-6-luna-pro",
+            created: 1790100791,
+            architecture: { input_modalities: ["text"], output_modalities: ["text"] },
+            pricing: { prompt: "0.0000001", completion: "0.0000005" },
+            supported_parameters: ["max_tokens", "reasoning", "reasoning_effort"],
+        },
+        {
+            id: "openai/gpt-6-luna-pro:free",
+            created: 1790100799,
+            architecture: { input_modalities: ["text"], output_modalities: ["text"] },
+            pricing: { prompt: "0", completion: "0" },
+        },
+        {
+            id: "google/gemini-3.5-flash-lite",
+            created: 1784646726,
+            architecture: { input_modalities: ["text"], output_modalities: ["text"] },
+            pricing: { prompt: "0.0000003", completion: "0.0000025" },
+            supported_parameters: ["max_tokens", "temperature", "top_p"],
+        },
+        {
+            id: "google/gemini-2.5-flash-image",
+            created: 1790000000,
+            architecture: { input_modalities: ["text"], output_modalities: ["image", "text"] },
+            pricing: { prompt: "0.0000003", completion: "0.0000025" },
+        },
+        {
+            id: "anthropic/claude-opus-4",
+            created: 1790000000,
+            architecture: { input_modalities: ["text"], output_modalities: ["text"] },
+            pricing: { prompt: "0.000015", completion: "0.000075" },
+        },
+        {
+            id: "openai/gpt-4o-mini",
+            created: 1721260800,
+            architecture: { input_modalities: ["text"], output_modalities: ["text"] },
+            pricing: { prompt: "0.00000015", completion: "0.0000006" },
+            supported_parameters: ["max_tokens", "temperature", "top_p"],
+        },
+    ],
+};
+
+const selected = selectCheapModelsFromCatalog(MOCK_CATALOG);
+check("price ceiling caps", PRICE_CAP.maxPromptPerM === 0.5 && PRICE_CAP.maxCompletionPerM === 2.5);
+check("selects newest cheap model first", selected[0] && selected[0].id === "openai/gpt-6-luna-pro", JSON.stringify(selected));
+check("selects distinct non-reasoning fallback second", selected[1] && selected[1].id === "google/gemini-3.5-flash-lite", JSON.stringify(selected));
+check("excludes auto/free/image/expensive", selected.every((m) => !m.id.startsWith("openrouter/") && !m.id.includes(":") && !m.id.includes("image") && m.id !== "anthropic/claude-opus-4"));
+check("auto router is not permitted", isVisitorModel("openrouter/auto") === false); // openrouter/auto is not permitted
 check("localhost origin", originAllowed("http://localhost:8080") && originAllowed("http://127.0.0.1:8080"));
 check("wildcard origin rejected", originAllowed("*") === false && originAllowed("https://evil.example") === false);
 check("max tokens", LIMITS.maxOutputTokens === 600 && LIMITS.visitorDaily === 10 && LIMITS.globalDaily === 100 && LIMITS.monthlyUsd === 5);
-check("named rate", estimateUsd("google/gemini-2.5-flash", 1_000_000, 1_000_000) === 2.8);
+check("estimateUsd works with catalog entry and string", estimateUsd(selected[0], 1_000_000, 1_000_000) === 0.6 && estimateUsd("openai/gpt-4o-mini", 1_000_000, 1_000_000) === 0.75);
 
 const SECRET = "test-openrouter-key";
 const NOW = () => new Date("2026-12-10T15:00:00.000Z");
@@ -43,9 +97,9 @@ function chatRequest(body, origin = "https://ai.ambulkar.com", ip = "203.0.113.1
     });
 }
 
-function upstreamOk(extra = {}) {
+function upstreamOk(model = "openai/gpt-6-luna-pro", extra = {}) {
     return new Response(JSON.stringify({
-        model: "google/gemini-2.5-flash",
+        model,
         choices: [{ message: { content: "CPI rose 2.5 percent." } }],
         usage: { prompt_tokens: 20, completion_tokens: 8, total_tokens: 28, cost: 0.00001, ...extra },
     }), { status: 200, headers: { "Content-Type": "application/json" } });
@@ -53,8 +107,16 @@ function upstreamOk(extra = {}) {
 
 async function runChat(env, store, body, opts = {}) {
     const calls = [];
-    const fetchImpl = async (url, init) => {
-        calls.push({ url: String(url), init });
+    const catalogCalls = [];
+    const fetchImpl = async (url, init = {}) => {
+        const u = String(url);
+        if (u.startsWith("https://openrouter.ai/api/v1/models")) {
+            catalogCalls.push({ url: u, headers: init.headers || {} });
+            if (opts.catalogFail) return new Response("down", { status: 503 });
+            return new Response(JSON.stringify(opts.catalogJson || MOCK_CATALOG), { status: 200 });
+        }
+        calls.push({ url: u, init });
+        if (typeof opts.chatHandler === "function") return opts.chatHandler(u, init, calls.length);
         if (opts.fail) return new Response("no", { status: 500 });
         return opts.upstream || upstreamOk();
     };
@@ -64,7 +126,7 @@ async function runChat(env, store, body, opts = {}) {
         now: NOW,
     });
     const json = await res.json();
-    return { status: res.status, json, calls, headers: Object.fromEntries(res.headers.entries()) };
+    return { status: res.status, json, calls, catalogCalls, headers: Object.fromEntries(res.headers.entries()) };
 }
 
 const enabled = { DEMO_PROXY_ENABLED: "true", OPENROUTER_API_KEY: SECRET };
@@ -81,19 +143,47 @@ const enabled = { DEMO_PROXY_ENABLED: "true", OPENROUTER_API_KEY: SECRET };
         fetchImpl: async () => { called = true; return upstreamOk(); },
     });
     const json = await res.json();
-    check("disabled flag", res.status === 503 && json.code === "DEMO_DISABLED" && called === false, JSON.stringify(json));
+    check("disabled flag skips catalog and chat", res.status === 503 && json.code === "DEMO_DISABLED" && called === false, JSON.stringify(json));
     check("disabled body has no secret", !JSON.stringify(json).includes(SECRET));
 }
 
 {
     const store = createMemoryStore();
     const bad = await runChat(enabled, store, { question: "What is CPI?" }, { origin: "https://evil.example" });
-    check("bad origin", bad.status === 403 && bad.json.code === "ORIGIN_NOT_ALLOWED" && bad.calls.length === 0);
+    check("bad origin", bad.status === 403 && bad.json.code === "ORIGIN_NOT_ALLOWED" && bad.calls.length === 0 && bad.catalogCalls.length === 0);
     const star = await handleDemoProxy(chatRequest({ question: "What is CPI?" }, "*"), enabled, { store, now: NOW, fetchImpl: async () => upstreamOk() });
     const starJson = await star.json();
     check("star origin", star.status === 403 && starJson.code === "ORIGIN_NOT_ALLOWED");
-    const local = await runChat(enabled, store, { question: "What is CPI?", model: "google/gemini-2.5-flash" }, { origin: "http://localhost:8080" });
-    check("localhost chat", local.status === 200 && local.json.ok === true, JSON.stringify(local.json));
+    const local = await runChat(enabled, store, { question: "What is CPI?" }, { origin: "http://localhost:8080" });
+    check("localhost dynamic selection picks newest cheap model", local.status === 200 && local.json.model === "openai/gpt-6-luna-pro", JSON.stringify(local.json));
+    const sent = JSON.parse(local.calls[0].init.body);
+    check("reasoning model omits temperature and sets low effort", sent.temperature === undefined && sent.reasoning && sent.reasoning.effort === "low" && sent.max_tokens === 600, JSON.stringify(sent));
+    check("catalog fetch sends no api key", !local.catalogCalls[0].headers.Authorization);
+    const second = await runChat(enabled, store, { question: "Second question" }, { origin: "http://localhost:8080" });
+    check("24h KV cache prevents repeat catalog fetches", second.status === 200 && second.catalogCalls.length === 0, JSON.stringify(second.catalogCalls));
+}
+
+{
+    const store = createMemoryStore();
+    const fallbackRun = await runChat(enabled, store, { question: "Test fallback" }, {
+        chatHandler: (_url, _init, idx) => {
+            if (idx === 1) return new Response("upstream hiccup", { status: 503 });
+            return upstreamOk("google/gemini-3.5-flash-lite");
+        },
+    });
+    check("automatic fallback to second candidate on 503", fallbackRun.status === 200 && fallbackRun.calls.length === 2 && fallbackRun.json.model === "google/gemini-3.5-flash-lite", JSON.stringify(fallbackRun.json));
+    const secondSent = JSON.parse(fallbackRun.calls[1].init.body);
+    check("fallback candidate uses temperature=0.2 and omits reasoning", secondSent.temperature === 0.2 && secondSent.reasoning === undefined, JSON.stringify(secondSent));
+}
+
+{
+    const store = createMemoryStore();
+    const offlineCat = await runChat(enabled, store, { question: "Catalog down" }, {
+        catalogFail: true,
+        upstream: upstreamOk(FALLBACK_VISITOR_MODEL.id),
+    });
+    check("offline catalog uses emergency gpt-4o-mini fallback without crashing", offlineCat.status === 200 && offlineCat.json.model === FALLBACK_VISITOR_MODEL.id);
+    check("offline catalog fallback is not pinned in KV", (await store.get(PRICE_CAP.catalogKey)) === null);
 }
 
 {
@@ -102,7 +192,9 @@ const enabled = { DEMO_PROXY_ENABLED: "true", OPENROUTER_API_KEY: SECRET };
     check("rejects auto router", banned.status === 400 && banned.json.code === "OPENROUTER_MODEL_NOT_ALLOWED" && banned.calls.length === 0, JSON.stringify(banned.json));
     const other = await runChat(enabled, store, { question: "What is CPI?", model: "anthropic/claude-opus-4" });
     check("rejects unlisted model", other.status === 400 && other.calls.length === 0);
-    const mini = await runChat(enabled, createMemoryStore(), { question: "What is CPI?", model: "openai/gpt-4o-mini" });
+    const mini = await runChat(enabled, createMemoryStore(), { question: "What is CPI?", model: "openai/gpt-4o-mini" }, {
+        upstream: upstreamOk("openai/gpt-4o-mini"),
+    });
     const sent = JSON.parse(mini.calls[0].init.body);
     check("mini model allowed", mini.status === 200 && sent.model === "openai/gpt-4o-mini" && sent.max_tokens === 600);
     check("auth header stays on upstream", mini.calls[0].init.headers.Authorization === `Bearer ${SECRET}`);
@@ -146,7 +238,7 @@ const enabled = { DEMO_PROXY_ENABLED: "true", OPENROUTER_API_KEY: SECRET };
     const store = createMemoryStore();
     const missingCost = await runChat(enabled, store, { question: "Estimate please" }, {
         upstream: new Response(JSON.stringify({
-            model: "google/gemini-2.5-flash",
+            model: "openai/gpt-6-luna-pro",
             choices: [{ message: { content: "Estimated answer for the public question." } }],
             usage: { prompt_tokens: 1000, completion_tokens: 100, total_tokens: 1100 },
         }), { status: 200 }),
@@ -158,10 +250,11 @@ const enabled = { DEMO_PROXY_ENABLED: "true", OPENROUTER_API_KEY: SECRET };
 
 {
     const store = createMemoryStore();
+    await store.put(PRICE_CAP.catalogKey, JSON.stringify(selected), { expirationTtl: 86400 });
     const res = await handleDemoProxy(new Request("https://proxy.example/api/demo/status", { method: "GET" }), enabled, { store, now: NOW });
     const json = await res.json();
     const text = JSON.stringify(json);
-    check("status shape", json.ok === true && json.enabled === true && json.configured === true && "calls_used_today" in json && "spend_month_usd" in json, text);
+    check("status shape includes active_default_model", json.ok === true && json.enabled === true && json.configured === true && json.active_default_model === "openai/gpt-6-luna-pro" && "calls_used_today" in json && "spend_month_usd" in json, text);
     check("status has no secret", !text.includes(SECRET) && !text.includes("203.0.113") && !text.toLowerCase().includes("question"));
     const denied = await handleDemoProxy(new Request("https://proxy.example/api/demo/status", {
         method: "GET",
