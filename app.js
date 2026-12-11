@@ -509,6 +509,23 @@ async function fetchLiveMarketTickers() {
         } catch (err) {}
     }
 
+    if (window.CortexDemoProxy && typeof window.CortexDemoProxy.tickers === "function" && window.CortexDemoProxy.baseUrl()) {
+        try {
+            const tData = await window.CortexDemoProxy.tickers();
+            if (tData && tData.ok && tData.tickers && Object.keys(tData.tickers).length > 0) {
+                Object.entries(tData.tickers).forEach(([key, t]) => {
+                    if (t && t.val) {
+                        cortexTemporal.updateAsset(key, t.val, t.change || "", Boolean(t.isUp), t.raw);
+                    }
+                });
+                cortexTemporal.markFeedSynced("market-tickers");
+                if (tData.tickers.gold && tData.tickers.silver && tData.tickers.sp500) {
+                    return;
+                }
+            }
+        } catch (err) {}
+    }
+
     try {
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 3500);

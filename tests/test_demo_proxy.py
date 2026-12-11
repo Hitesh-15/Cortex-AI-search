@@ -328,3 +328,79 @@ function proxyFetch(payload) {
         self.assertIn("https://ai.ambulkar.com", html)
         self.assertNotIn("/api/demo/chat", html)
         self.assertNotIn("DEMO_PROXY_BASE_URL", html)
+
+    def test_clean_hero_and_public_eight_tickers_route(self) -> None:
+        main_html = (REPO_ROOT / "index.html").read_text(encoding="utf-8")
+        self.assertNotIn('id="demoStatusPanel"', main_html)
+        self.assertNotIn('id="demoStatusText"', main_html)
+        self.assertIn('id="threadSyncStatus"', main_html)
+
+        probe = r"""
+const fs = require("fs");
+const vm = require("vm");
+const updates = {};
+const calls = [];
+const ctx = {
+  console: { log: () => {}, warn: () => {}, error: () => {}, info: () => {} },
+  localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+  sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+  document: {
+    readyState: "complete",
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    getElementById: () => null,
+    addEventListener: () => {}
+  },
+  navigator: {},
+  location: { origin: "https://ai.ambulkar.com", href: "https://ai.ambulkar.com/", search: "", hash: "" },
+  URL, Date, Math, JSON, TextDecoder, TextEncoder,
+  AbortController,
+  AbortSignal: { timeout: () => undefined },
+  setTimeout: () => 0, clearTimeout: () => {},
+  setInterval: () => 0, clearInterval: () => {},
+  addEventListener: () => {}, removeEventListener: () => {},
+  crypto: { getRandomValues: (arr) => arr.fill(1) },
+  fetch: async (url) => {
+    calls.push(String(url));
+    if (String(url).endsWith("/api/demo/tickers")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          tickers: {
+            gold: { val: "$3,650.25/oz", change: "+1.40%", isUp: true, raw: 3650.25 },
+            silver: { val: "$44.10/oz", change: "+2.56%", isUp: true, raw: 44.1 },
+            copper: { val: "$4.95/lb", change: "+1.02%", isUp: true, raw: 4.95 },
+            oil: { val: "$71.40/bbl", change: "+2.00%", isUp: true, raw: 71.4 },
+            sp500: { val: "6,120.50", change: "+0.34%", isUp: true, raw: 6120.5 },
+            nasdaq: { val: "19,850.20", change: "+0.25%", isUp: true, raw: 19850.2 },
+            us10y: { val: "4.18%", change: "+6 bps", isUp: true, raw: 4.18 },
+            vix: { val: "14.25", change: "-5.00%", isUp: false, raw: 14.25 }
+          }
+        })
+      };
+    }
+    return { ok: false, status: 404, json: async () => ({}) };
+  },
+  window: null
+};
+ctx.window = ctx;
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync("src/core/browser_spend_guard.js", "utf8"), ctx);
+vm.runInContext(fs.readFileSync("src/core/demo_proxy_client.js", "utf8"), ctx);
+vm.runInContext(fs.readFileSync("src/core/local_ai_gateway.js", "utf8"), ctx);
+vm.runInContext(fs.readFileSync("app.js", "utf8"), ctx);
+ctx.cortexTemporal.updateAsset = (k, val, change, isUp, raw) => { updates[k] = { val, change, isUp, raw }; };
+ctx.cortexTemporal.markFeedSynced = () => {};
+(async () => {
+  await ctx.fetchLiveMarketTickers();
+  console.log(JSON.stringify({ calls, keys: Object.keys(updates).sort(), copper: updates.copper, us10y: updates.us10y }));
+})().catch((err) => { console.error(err); process.exit(1); });
+"""
+        out = self._run(probe)
+        self.assertEqual(out["keys"], ["copper", "gold", "nasdaq", "oil", "silver", "sp500", "us10y", "vix"])
+        self.assertEqual(out["copper"]["val"], "$4.95/lb")
+        self.assertEqual(out["us10y"]["change"], "+6 bps")
+        self.assertTrue(any(u.endswith("/api/demo/tickers") for u in out["calls"]))
+        self.assertFalse(any("/api/demo/status" in u for u in out["calls"]))

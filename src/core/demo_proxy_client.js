@@ -96,6 +96,23 @@ const DEMO_PROXY_BASE_URL = "https://cortex-demo-proxy.ambulkar.workers.dev";
         }
     }
 
+    async function tickers() {
+        const base = baseUrl();
+        if (!base) {
+            return { ok: false, tickers: {} };
+        }
+        try {
+            const res = await fetch(base + "/api/demo/tickers", { method: "GET", cache: "no-store" });
+            const data = await res.json();
+            if (data && typeof data === "object" && data.ok && data.tickers && typeof data.tickers === "object") {
+                return data;
+            }
+            return { ok: false, tickers: {} };
+        } catch (e) {
+            return { ok: false, tickers: {} };
+        }
+    }
+
     function renderStatus(data) {
         const el = typeof document !== "undefined" ? document.getElementById("demoStatusText") : null;
         const panel = typeof document !== "undefined" ? document.getElementById("demoStatusPanel") : null;
@@ -115,13 +132,17 @@ const DEMO_PROXY_BASE_URL = "https://cortex-demo-proxy.ambulkar.workers.dev";
     }
 
     async function refreshStatusPanel() {
+        const el = typeof document !== "undefined" ? document.getElementById("demoStatusText") : null;
+        if (!el) return null;
         const data = await status();
         renderStatus(data);
         return data;
     }
 
     function boot() {
-        refreshStatusPanel();
+        if (typeof document !== "undefined" && document.getElementById("demoStatusText")) {
+            refreshStatusPanel();
+        }
     }
 
     if (typeof document !== "undefined") {
@@ -138,6 +159,7 @@ const DEMO_PROXY_BASE_URL = "https://cortex-demo-proxy.ambulkar.workers.dev";
         visitorMessage,
         chat,
         status,
+        tickers,
         refreshStatusPanel,
         VISITOR_MODELS,
     };

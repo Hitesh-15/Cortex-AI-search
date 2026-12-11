@@ -272,4 +272,48 @@ const enabled = { DEMO_PROXY_ENABLED: "true", OPENROUTER_API_KEY: SECRET };
     check("cors is not wildcard", res.headers.get("Access-Control-Allow-Origin") !== "*");
 }
 
+{
+    const store = createMemoryStore();
+    let yahooFetches = 0;
+    const mockPrices = {
+        "GC=F": [3650.25, 3600.0],
+        "SI=F": [44.1, 43.0],
+        "HG=F": [4.95, 4.9],
+        "CL=F": [71.4, 70.0],
+        "%5EGSPC": [6120.5, 6100.0],
+        "%5EIXIC": [19850.2, 19800.0],
+        "%5ETNX": [4.18, 4.12],
+        "%5EVIX": [14.25, 15.0],
+    };
+    const tickerFetchImpl = async (url) => {
+        yahooFetches += 1;
+        const m = String(url).match(/\/chart\/([^?]+)/);
+        const sym = m ? m[1] : "";
+        const pair = mockPrices[sym];
+        if (!pair) return new Response("not found", { status: 404 });
+        return new Response(JSON.stringify({
+            chart: { result: [{ meta: { regularMarketPrice: pair[0], chartPreviousClose: pair[1] } }] },
+        }), { status: 200 });
+    };
+    const res = await handleDemoProxy(new Request("https://proxy.example/api/demo/tickers", {
+        method: "GET",
+        headers: { Origin: "https://ai.ambulkar.com" },
+    }), { DEMO_PROXY_ENABLED: "false", OPENROUTER_API_KEY: SECRET }, { store, tickerFetchImpl, now: NOW });
+    const json = await res.json();
+    check("tickers return all 8 instruments even when demo chat off", res.status === 200 && json.ok === true && Object.keys(json.tickers).length === 8, JSON.stringify(json));
+    check("tickers format check", json.tickers.gold.val === "$3,650.25/oz" && json.tickers.copper.val === "$4.95/lb" && json.tickers.us10y.change === "+6 bps", JSON.stringify(json.tickers));
+    check("tickers contain no secret", !JSON.stringify(json).includes(SECRET));
+    const cachedRes = await handleDemoProxy(new Request("https://proxy.example/api/demo/tickers", {
+        method: "GET",
+        headers: { Origin: "https://ai.ambulkar.com" },
+    }), { DEMO_PROXY_ENABLED: "false", OPENROUTER_API_KEY: SECRET }, { store, tickerFetchImpl, now: NOW });
+    const cachedJson = await cachedRes.json();
+    check("tickers 5-min KV cache prevents repeat Yahoo fetches", cachedRes.status === 200 && cachedJson.tickers.sp500.val === "6,120.50" && yahooFetches === 8);
+    const badTickers = await handleDemoProxy(new Request("https://proxy.example/api/demo/tickers", {
+        method: "GET",
+        headers: { Origin: "https://evil.example" },
+    }), enabled, { store, tickerFetchImpl, now: NOW });
+    check("tickers origin allowlist enforced", badTickers.status === 403);
+}
+
 console.log(JSON.stringify({ ok: true, checks: checks.length }));

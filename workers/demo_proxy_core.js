@@ -33,6 +33,22 @@ export const MODEL_RATES = Object.freeze({
 });
 
 const EXCLUDED_MODEL_TOKEN = /(?:image|audio|embed|tts|whisper|realtime|search|codex|guard|preview|vision)/i;
+export const TICKERS_CACHE = Object.freeze({
+    key: "tickers:v1",
+    ttlSeconds: 300,
+});
+
+const MARKET_TICKER_SPECS = Object.freeze([
+    ["gold", "GC=F", "currency_oz"],
+    ["silver", "SI=F", "currency_oz"],
+    ["copper", "HG=F", "currency_lb"],
+    ["oil", "CL=F", "currency_bbl"],
+    ["sp500", "%5EGSPC", "index"],
+    ["nasdaq", "%5EIXIC", "index"],
+    ["us10y", "%5ETNX", "yield_bps"],
+    ["vix", "%5EVIX", "index"],
+]);
+
 const ALLOWED_PROVIDERS = new Set(["openai", "google"]);
 
 export const LIMITS = Object.freeze({
@@ -364,6 +380,80 @@ async function saveStats(store, day, month, dayStats, monthStats) {
     await store.put(`month:${month}`, JSON.stringify(monthStats), { expirationTtl: 3456000 });
 }
 
+function formatYahooNumber(val, decimals = 2) {
+    return Number(val).toLocaleString("en-US", {
+        minimumFractionDigits: decimals,
+        maximumFractionDigits: decimals,
+    });
+}
+
+function parseYahooTicker(spec, payload) {
+    const [, , fmtKind] = spec;
+    const result = payload && payload.chart && Array.isArray(payload.chart.result)
+        ? payload.chart.result[0]
+        : null;
+    const meta = result && result.meta && typeof result.meta === "object" ? result.meta : null;
+    const price = meta ? Number(meta.regularMarketPrice) : NaN;
+    if (!Number.isFinite(price)) return null;
+    const prevRaw = meta ? Number(meta.chartPreviousClose ?? meta.previousClose) : NaN;
+    const prevVal = Number.isFinite(prevRaw) && prevRaw > 0 ? prevRaw : price;
+    const pct = prevVal ? ((price - prevVal) / prevVal) * 100 : 0;
+    const signPct = `${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%`;
+
+    if (fmtKind === "currency_oz") {
+        return { val: `$${formatYahooNumber(price)}/oz`, raw: price, change: signPct, isUp: pct >= 0 };
+    }
+    if (fmtKind === "currency_lb") {
+        return { val: `$${formatYahooNumber(price)}/lb`, raw: price, change: signPct, isUp: pct >= 0 };
+    }
+    if (fmtKind === "currency_bbl") {
+        return { val: `$${formatYahooNumber(price)}/bbl`, raw: price, change: signPct, isUp: pct >= 0 };
+    }
+    if (fmtKind === "yield_bps") {
+        const bps = Math.round((price - prevVal) * 100);
+        return { val: `${price.toFixed(2)}%`, raw: price, change: `${bps >= 0 ? "+" : ""}${bps} bps`, isUp: bps >= 0 };
+    }
+    return { val: formatYahooNumber(price), raw: price, change: signPct, isUp: pct >= 0 };
+}
+
+export async function fetchPublicMarketTickers(store, fetchImpl) {
+    if (store) {
+        const cachedRaw = await store.get(TICKERS_CACHE.key);
+        if (cachedRaw) {
+            try {
+                const parsed = JSON.parse(cachedRaw);
+                if (parsed && typeof parsed === "object" && Object.keys(parsed).length > 0) {
+                    return parsed;
+                }
+            } catch (e) {}
+        }
+    }
+    const tickers = {};
+    const results = await Promise.allSettled(
+        MARKET_TICKER_SPECS.map(async (spec) => {
+            const [, encodedSym] = spec;
+            const res = await fetchImpl(
+                `https://query1.finance.yahoo.com/v8/finance/chart/${encodedSym}?interval=1d&range=2d`,
+                { method: "GET", headers: { "User-Agent": "Mozilla/5.0" } },
+            );
+            if (!res || !res.ok) return [spec[0], null];
+            const json = await res.json();
+            return [spec[0], parseYahooTicker(spec, json)];
+        }),
+    );
+    for (const item of results) {
+        if (item.status === "fulfilled" && item.value && item.value[1]) {
+            tickers[item.value[0]] = item.value[1];
+        }
+    }
+    if (store && Object.keys(tickers).length > 0) {
+        await store.put(TICKERS_CACHE.key, JSON.stringify(tickers), {
+            expirationTtl: TICKERS_CACHE.ttlSeconds,
+        });
+    }
+    return tickers;
+}
+
 function applySpend(dayStats, monthStats, delta) {
     dayStats.spendUsd = roundUsd(roundUsd(dayStats.spendUsd) + delta);
     monthStats.spendUsd = roundUsd(roundUsd(monthStats.spendUsd) + delta);
@@ -393,6 +483,11 @@ export async function handleDemoProxy(request, env = {}, deps = {}) {
     const needsOrigin = method === "POST" || Boolean(origin);
     if (needsOrigin && !originAllowed(origin)) {
         return jsonResponse(403, { ok: false, code: "ORIGIN_NOT_ALLOWED", error: "Origin not allowed" }, "");
+    }
+
+    if (method === "GET" && pathname === "/api/demo/tickers") {
+        const tickers = await fetchPublicMarketTickers(store, deps.tickerFetchImpl || deps.fetchImpl || fetch);
+        return jsonResponse(200, { ok: true, tickers }, origin);
     }
 
     if (method === "GET" && pathname === "/api/demo/status") {
