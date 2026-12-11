@@ -37,7 +37,7 @@ def load_dotenv(env_path: Path | str | None = None, override: bool = False) -> d
 
 OPENROUTER_DEFAULT_ALLOWLIST: tuple[str, ...] = (
     "openrouter/auto",
-    "google/gemini-2.5-flash",
+    "google/gemini-2.5-flash-lite",
     "openai/gpt-4o-mini",
 )
 

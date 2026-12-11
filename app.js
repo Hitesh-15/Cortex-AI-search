@@ -411,7 +411,7 @@ const MODEL_PRICING = {
     "google/gemini-3.7-flash": { input: 0.10, output: 0.40, tier: "fast" },
     "google/gemini-3.7-flash:batch": { input: 0.05, output: 0.20, tier: "fast" },
     "google/gemini-3.7-flash:thinking": { input: 0.10, output: 0.40, tier: "reasoning" },
-    "google/gemini-2.5-flash": { input: 0.10, output: 0.40, tier: "fast" },
+    "google/gemini-2.5-flash-lite": { input: 0.10, output: 0.40, tier: "fast" },
     "anthropic/claude-3.7-sonnet": { input: 3.00, output: 15.00, tier: "reasoning" },
     "anthropic/claude-3.5-sonnet": { input: 3.00, output: 15.00, tier: "reasoning" },
     "anthropic/claude-sonnet-5": { input: 3.00, output: 15.00, tier: "reasoning" },
@@ -481,6 +481,9 @@ function initCortexApp() {
     fetchLiveMarketTickers();
     initHorizontalTickerScroll();
     initCookieConsent();
+    if (window.CortexOwnerBackend && typeof window.CortexOwnerBackend.baseUrl === "function" && window.CortexOwnerBackend.baseUrl() && typeof window.CortexOwnerBackend.scheduleSync === "function") {
+        window.CortexOwnerBackend.scheduleSync();
+    }
 }
 
 // Live Financial Market Ticker Engine (Cache-Busted & Clock-Anchored)
@@ -4042,7 +4045,7 @@ function formatSingleModelName(rawId) {
         "google/gemini-3.7-flash:thinking": "Gemini 3.7 Flash Thinking",
         "google/gemini-3.7-flash-thinking": "Gemini 3.7 Flash Thinking",
         "google/gemini-2.5-pro": "Gemini 2.5 Pro",
-        "google/gemini-2.5-flash": "Gemini 2.5 Flash",
+        "google/gemini-2.5-flash-lite": "Gemini 2.5 Flash Lite",
         "google/gemini-2.0-flash": "Gemini 2.0 Flash",
         "google/gemini-2.0-flash-001": "Gemini 2.0 Flash",
         "openai/o3-mini": "OpenAI o3-mini",
@@ -9475,11 +9478,93 @@ function updateApiKeyVisibility(provider) {
     return;
 }
 
+function hydrateOwnerBackendSettingsUI() {
+    const input = document.getElementById("ownerBackendUrlInput");
+    const statusEl = document.getElementById("ownerBackendStatusText");
+    const current = (window.CortexOwnerBackend && typeof window.CortexOwnerBackend.baseUrl === "function")
+        ? window.CortexOwnerBackend.baseUrl()
+        : "";
+    if (input) input.value = current;
+    if (!statusEl) return;
+    if (!current) {
+        statusEl.style.color = "#94a3b8";
+        statusEl.textContent = "Not configured — public demo proxy is used for all searches.";
+        return;
+    }
+    statusEl.style.color = "#38bdf8";
+    statusEl.textContent = `Saved (${current}) — checking laptop connection...`;
+    if (window.CortexOwnerBackend && typeof window.CortexOwnerBackend.probe === "function") {
+        window.CortexOwnerBackend.probe(true).then((r) => {
+            if (!document.getElementById("ownerBackendStatusText")) return;
+            if (r && r.ok) {
+                statusEl.style.color = "#34d399";
+                statusEl.textContent = `Connected to your laptop (${current}).`;
+            } else {
+                statusEl.style.color = "#fbbf24";
+                statusEl.textContent = `Saved (${current}) — laptop offline or Tailscale off; falling back to public demo.`;
+            }
+        }).catch(() => {});
+    }
+}
+
+async function saveOwnerBackendUrlFromSettings() {
+    const input = document.getElementById("ownerBackendUrlInput");
+    const statusEl = document.getElementById("ownerBackendStatusText");
+    if (!window.CortexOwnerBackend || typeof window.CortexOwnerBackend.saveBaseUrl !== "function") return;
+    const res = window.CortexOwnerBackend.saveBaseUrl(input ? input.value : "");
+    if (!res.ok) {
+        if (statusEl) {
+            statusEl.style.color = "#f87171";
+            statusEl.textContent = res.error || "Invalid URL.";
+        }
+        return;
+    }
+    if (input) input.value = res.url;
+    if (statusEl) {
+        statusEl.style.color = "#38bdf8";
+        statusEl.textContent = `Saved (${res.url}) — testing connection...`;
+    }
+    const probe = await window.CortexOwnerBackend.probe(true);
+    if (probe && probe.ok) {
+        if (statusEl) {
+            statusEl.style.color = "#34d399";
+            statusEl.textContent = `Connected to your laptop (${res.url}).`;
+        }
+        if (typeof window.CortexOwnerBackend.scheduleSync === "function") {
+            window.CortexOwnerBackend.scheduleSync();
+        }
+        if (typeof showToast === "function") showToast("Connected to your laptop over Tailscale.", "success");
+    } else {
+        if (statusEl) {
+            statusEl.style.color = "#fbbf24";
+            statusEl.textContent = `Saved (${res.url}) — laptop unreachable right now (falling back to public demo).`;
+        }
+        if (typeof showToast === "function") showToast("Laptop Tailscale URL saved (offline right now).", "info");
+    }
+}
+window.saveOwnerBackendUrlFromSettings = saveOwnerBackendUrlFromSettings;
+
+function clearOwnerBackendUrlFromSettings() {
+    if (window.CortexOwnerBackend && typeof window.CortexOwnerBackend.clearBaseUrl === "function") {
+        window.CortexOwnerBackend.clearBaseUrl();
+    }
+    const input = document.getElementById("ownerBackendUrlInput");
+    const statusEl = document.getElementById("ownerBackendStatusText");
+    if (input) input.value = "";
+    if (statusEl) {
+        statusEl.style.color = "#94a3b8";
+        statusEl.textContent = "Cleared — public demo proxy is used for all searches.";
+    }
+    if (typeof showToast === "function") showToast("Cleared laptop Tailscale URL from this browser.", "info");
+}
+window.clearOwnerBackendUrlFromSettings = clearOwnerBackendUrlFromSettings;
+
 function openSettingsModal() {
     const modal = document.getElementById("settingsModal");
     const discordInput = document.getElementById("discordWebhookInput");
 
     if (discordInput) discordInput.value = localStorage.getItem("ambu_discord_webhook") || "";
+    hydrateOwnerBackendSettingsUI();
     if (window.CortexLocalAI) {
         const lCfg = window.CortexLocalAI.getConfig();
         const lToggle = document.getElementById("localAiEnabledToggle");
