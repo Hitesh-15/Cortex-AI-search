@@ -10,10 +10,30 @@
 export const PRICE_CAP = Object.freeze({
     maxPromptPerM: 0.50,
     maxCompletionPerM: 2.50,
-    catalogTtlSeconds: 86400,
+    catalogTtlSeconds: 3600,
     catalogKey: "catalog:models:v1",
     maxCandidates: 25,
 });
+
+export const FRONTIER_CATALOG_CACHE = Object.freeze({
+    key: "frontier:models:v1",
+    ttlSeconds: 1800,
+    refreshLockKey: "frontier:refresh:lock",
+    refreshCooldownSeconds: 60,
+    perFamilyLimit: 8,
+});
+
+export const FRONTIER_FAMILIES = Object.freeze([
+    { id: "openai", prefix: "openai/gpt-", label: "OpenAI GPT" },
+    { id: "anthropic", prefix: "anthropic/claude-", label: "Anthropic Claude" },
+    { id: "google", prefix: "google/gemini-", label: "Google Gemini" },
+    { id: "deepseek", prefix: "deepseek/deepseek-", label: "DeepSeek" },
+    { id: "qwen", prefix: "qwen/qwen", label: "Qwen" },
+    { id: "x-ai", prefix: "x-ai/grok", label: "xAI Grok" },
+    { id: "meta-llama", prefix: "meta-llama/", label: "Meta Llama" },
+]);
+
+const FRONTIER_EXCLUDED_SLUG = /(?:preview|beta|alpha|audio|image|embed|realtime|guard|codex|whisper|tts|vision|vl-|ocr|moderation|safeguard|deep-research)/i;
 
 export const FALLBACK_VISITOR_MODEL = Object.freeze({
     id: "openai/gpt-4o-mini",
@@ -178,6 +198,165 @@ export function selectCheapModelsFromCatalog(catalogJson) {
         rest.unshift(fallback);
     }
     return [primary, ...rest].slice(0, PRICE_CAP.maxCandidates);
+}
+
+export function selectFrontierModelsFromCatalog(catalogJson) {
+    const items = Array.isArray(catalogJson && catalogJson.data) ? catalogJson.data : [];
+    const seen = new Set();
+    const candidates = [];
+    for (const item of items) {
+        const id = String(item && item.id || "").trim();
+        if (!id || id.includes(":") || seen.has(id)) continue;
+        const idLow = id.toLowerCase();
+        if (FRONTIER_EXCLUDED_SLUG.test(idLow)) continue;
+        const fam = FRONTIER_FAMILIES.find((f) => idLow.startsWith(f.prefix));
+        if (!fam) continue;
+
+        const arch = item && item.architecture && typeof item.architecture === "object" ? item.architecture : null;
+        if (arch && Array.isArray(arch.output_modalities)) {
+            if (!arch.output_modalities.includes("text")) continue;
+            if (arch.output_modalities.includes("image") || arch.output_modalities.includes("audio")) continue;
+        }
+        if (arch && Array.isArray(arch.input_modalities) && !arch.input_modalities.includes("text")) continue;
+
+        const pricing = item && item.pricing && typeof item.pricing === "object" ? item.pricing : null;
+        const rawPromptStr = pricing && pricing.prompt !== undefined && pricing.prompt !== null ? String(pricing.prompt).trim() : "";
+        const rawCompStr = pricing && pricing.completion !== undefined && pricing.completion !== null ? String(pricing.completion).trim() : "";
+        const rawPrompt = rawPromptStr ? Number(rawPromptStr) : NaN;
+        const rawComp = rawCompStr ? Number(rawCompStr) : NaN;
+        const promptPerM = Number.isFinite(rawPrompt) && rawPrompt >= 0 ? roundUsd(rawPrompt * 1_000_000) : null;
+        const completionPerM = Number.isFinite(rawComp) && rawComp >= 0 ? roundUsd(rawComp * 1_000_000) : null;
+        const rawCreated = Number(item && item.created);
+        const created = Number.isFinite(rawCreated) && rawCreated > 0 ? Math.round(rawCreated) : 0;
+        const rawCtx = Number(item && item.context_length);
+        const contextLength = Number.isFinite(rawCtx) && rawCtx > 0 ? Math.round(rawCtx) : 0;
+
+        seen.add(id);
+        candidates.push({
+            id,
+            name: String((item && item.name) || id).trim(),
+            family: fam.id,
+            familyLabel: fam.label,
+            created,
+            contextLength,
+            promptPerM,
+            completionPerM,
+        });
+    }
+
+    candidates.sort((a, b) => {
+        if (b.created !== a.created) return b.created - a.created;
+        if (b.contextLength !== a.contextLength) return b.contextLength - a.contextLength;
+        return a.id.localeCompare(b.id);
+    });
+
+    const familyCounts = Object.create(null);
+    const models = [];
+    const latest_by_family = [];
+    for (const candidate of candidates) {
+        const count = familyCounts[candidate.family] || 0;
+        if (count >= FRONTIER_CATALOG_CACHE.perFamilyLimit) continue;
+        familyCounts[candidate.family] = count + 1;
+        models.push(candidate);
+        if (count === 0) {
+            latest_by_family.push(candidate);
+        }
+    }
+    return { models, latest_by_family };
+}
+
+export async function loadFrontierCatalog(store, fetchImpl, nowMs = Date.now(), forceRefresh = false) {
+    let cachedParsed = null;
+    if (store) {
+        const cachedRaw = await store.get(FRONTIER_CATALOG_CACHE.key);
+        if (cachedRaw) {
+            try {
+                const parsed = JSON.parse(cachedRaw);
+                if (parsed && Array.isArray(parsed.models) && parsed.models.length > 0) {
+                    cachedParsed = parsed;
+                }
+            } catch (e) {}
+        }
+        if (cachedParsed && !forceRefresh) {
+            return {
+                synced_at: cachedParsed.synced_at || null,
+                latest_by_family: Array.isArray(cachedParsed.latest_by_family) ? cachedParsed.latest_by_family : [],
+                models: cachedParsed.models,
+                cached: true,
+            };
+        }
+        if (forceRefresh && cachedParsed) {
+            const locked = await store.get(FRONTIER_CATALOG_CACHE.refreshLockKey);
+            if (locked) {
+                return {
+                    synced_at: cachedParsed.synced_at || null,
+                    latest_by_family: Array.isArray(cachedParsed.latest_by_family) ? cachedParsed.latest_by_family : [],
+                    models: cachedParsed.models,
+                    cached: true,
+                    throttled: true,
+                };
+            }
+        }
+    }
+
+    let res = null;
+    try {
+        res = await fetchImpl("https://openrouter.ai/api/v1/models", {
+            method: "GET",
+            headers: { Accept: "application/json" },
+        });
+    } catch (e) {
+        res = null;
+    }
+
+    if (res && res.ok) {
+        try {
+            const data = await res.json();
+            const { models, latest_by_family } = selectFrontierModelsFromCatalog(data);
+            if (models.length > 0) {
+                const payload = {
+                    synced_at: new Date(nowMs).toISOString(),
+                    latest_by_family,
+                    models,
+                };
+                if (store) {
+                    await store.put(FRONTIER_CATALOG_CACHE.key, JSON.stringify(payload), {
+                        expirationTtl: FRONTIER_CATALOG_CACHE.ttlSeconds,
+                    });
+                    if (forceRefresh) {
+                        await store.put(FRONTIER_CATALOG_CACHE.refreshLockKey, "1", {
+                            expirationTtl: FRONTIER_CATALOG_CACHE.refreshCooldownSeconds,
+                        });
+                    }
+                    const cheapModels = selectCheapModelsFromCatalog(data);
+                    if (cheapModels.length > 0) {
+                        await store.put(PRICE_CAP.catalogKey, JSON.stringify(cheapModels), {
+                            expirationTtl: PRICE_CAP.catalogTtlSeconds,
+                        });
+                    }
+                }
+                return { ...payload, cached: false };
+            }
+        } catch (e) {}
+    }
+
+    if (cachedParsed) {
+        return {
+            synced_at: cachedParsed.synced_at || null,
+            latest_by_family: Array.isArray(cachedParsed.latest_by_family) ? cachedParsed.latest_by_family : [],
+            models: cachedParsed.models,
+            cached: true,
+            fallback: true,
+        };
+    }
+
+    return {
+        synced_at: null,
+        latest_by_family: [],
+        models: [],
+        cached: false,
+        fallback: true,
+    };
 }
 
 function isValidCatalogEntry(entry) {
@@ -468,9 +647,11 @@ export async function handleDemoProxy(request, env = {}, deps = {}) {
     const month = day.slice(0, 7);
     const origin = request.headers.get("Origin") || "";
     const method = String(request.method || "GET").toUpperCase();
+    let urlObj = null;
     let pathname = "/";
     try {
-        pathname = new URL(request.url).pathname;
+        urlObj = new URL(request.url);
+        pathname = urlObj.pathname;
     } catch (e) {
         pathname = "/";
     }
@@ -486,6 +667,17 @@ export async function handleDemoProxy(request, env = {}, deps = {}) {
     const needsOrigin = method === "POST" || Boolean(origin);
     if (needsOrigin && !originAllowed(origin)) {
         return jsonResponse(403, { ok: false, code: "ORIGIN_NOT_ALLOWED", error: "Origin not allowed" }, "");
+    }
+
+    if (method === "GET" && pathname === "/api/demo/models") {
+        const forceRefresh = Boolean(urlObj && urlObj.searchParams.get("refresh") === "1");
+        const catalogData = await loadFrontierCatalog(
+            store,
+            deps.catalogFetchImpl || deps.fetchImpl || fetch,
+            now.getTime(),
+            forceRefresh,
+        );
+        return jsonResponse(200, { ok: true, ...catalogData }, origin);
     }
 
     if (method === "GET" && pathname === "/api/demo/tickers") {

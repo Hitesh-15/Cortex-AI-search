@@ -116,6 +116,31 @@ const DEMO_PROXY_BASE_URL = "https://cortex-demo-proxy.ambulkar.workers.dev";
         }
     }
 
+    async function models(forceRefresh = false) {
+        const base = baseUrl();
+        if (!base) {
+            return { ok: false, models: [], latest_by_family: [], synced_at: null };
+        }
+        try {
+            const qs = forceRefresh ? "?refresh=1" : "";
+            const res = await fetch(base + "/api/demo/models" + qs, { method: "GET", cache: "no-store" });
+            const data = await res.json();
+            if (data && typeof data === "object" && data.ok && Array.isArray(data.models)) {
+                return {
+                    ok: true,
+                    models: data.models,
+                    latest_by_family: Array.isArray(data.latest_by_family) ? data.latest_by_family : [],
+                    synced_at: data.synced_at || null,
+                    cached: Boolean(data.cached),
+                    throttled: Boolean(data.throttled),
+                };
+            }
+            return { ok: false, models: [], latest_by_family: [], synced_at: null };
+        } catch (e) {
+            return { ok: false, models: [], latest_by_family: [], synced_at: null };
+        }
+    }
+
     function renderStatus(data) {
         const el = typeof document !== "undefined" ? document.getElementById("demoStatusText") : null;
         const panel = typeof document !== "undefined" ? document.getElementById("demoStatusPanel") : null;
@@ -163,6 +188,7 @@ const DEMO_PROXY_BASE_URL = "https://cortex-demo-proxy.ambulkar.workers.dev";
         chat,
         status,
         tickers,
+        models,
         refreshStatusPanel,
         VISITOR_MODELS,
     };
