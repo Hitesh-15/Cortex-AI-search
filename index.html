@@ -1236,7 +1236,7 @@
                         <span
                             style="font-size: 0.72rem; color: #34d399; background: rgba(52, 211, 153, 0.15); padding: 2px 8px; border-radius: 12px; font-weight: 600;">LATEST</span>
                     </div>
-                    <p style="margin: 0; font-size: 0.82rem; color: #cbd5e1;">This browser does not store an API key. On load it deletes <code>ambu_key_openrouter</code>, <code>openrouter_api_key</code>, <code>ambu_key_openai</code>, <code>ambu_key_claude</code>, and any encrypted vault payload. No page path calls a provider. When the laptop is reachable over Tailscale the status line is <code>Answered by your laptop</code>. If the laptop is off, the page uses the public demo (<code>Answered by the public demo</code>) and otherwise a source summary. Threads save on this device and sync to the laptop when it is up; otherwise the page shows <code>sync paused</code>. Visitors may use only fixed, named cheap models (<code>google/gemini-2.5-flash</code>, <code>openai/gpt-4o-mini</code>); <code>openrouter/auto</code> is not a permitted visitor model.</p>
+                    <p style="margin: 0; font-size: 0.82rem; color: #cbd5e1;">This browser does not store an API key. On load it deletes <code>ambu_key_openrouter</code>, <code>openrouter_api_key</code>, <code>ambu_key_openai</code>, <code>ambu_key_claude</code>, and any encrypted vault payload. No page path calls a provider. When the laptop is reachable over Tailscale the status line is <code>Answered by your laptop</code>. If the laptop is off, the page uses the public demo at <code>https://cortex-demo-proxy.ambulkar.workers.dev</code>. That Worker is deployed and still off, so visitors see <code>Live demo is off</code> and a source summary. Threads save on this device and sync to the laptop when it is up; otherwise the page shows <code>sync paused</code>. Visitors may use only fixed, named cheap models (<code>google/gemini-2.5-flash</code>, <code>openai/gpt-4o-mini</code>); <code>openrouter/auto</code> is not a permitted visitor model.</p>
                 </div>
                 <div
                     style="background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 8px; padding: 12px 16px; margin-bottom: 14px;">
@@ -1677,7 +1677,7 @@
     <script src="src/core/browser_spend_guard.js?v=7.4.1"></script>
     <script src="src/core/thread_merge.js?v=7.4.3"></script>
     <script src="src/core/owner_backend_client.js?v=7.4.3"></script>
-    <script src="src/core/demo_proxy_client.js?v=7.4.2"></script>
+    <script src="src/core/demo_proxy_client.js?v=7.4.3"></script>
     <script src="src/core/local_ai_gateway.js?v=7.4.3"></script>
     <script src="src/retrieval/institutional_radar.js?v=7.3.3"></script>
     <script src="src/core/autonomous_bot.js?v=7.4.1"></script>

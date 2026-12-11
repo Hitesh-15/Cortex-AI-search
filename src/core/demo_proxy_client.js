@@ -2,12 +2,10 @@
  * Public demo proxy client.
  *
  * The proxy base URL is configured in exactly one place: DEMO_PROXY_BASE_URL.
- * Leave it empty until the Worker is deployed. A workers.dev URL is enough.
- * Example: "https://cortex-demo-proxy.<account>.workers.dev"
- *
+ * The Worker is deployed and stays off until DEMO_PROXY_ENABLED is "true".
  * Tests may set window.CORTEX_DEMO_PROXY_BASE_URL. Production uses the constant.
  */
-const DEMO_PROXY_BASE_URL = "";
+const DEMO_PROXY_BASE_URL = "https://cortex-demo-proxy.ambulkar.workers.dev";
 
 (function (root) {
     const VISITOR_MODELS = Object.freeze([

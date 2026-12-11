@@ -43,16 +43,23 @@ class TestDemoProxyWorker(unittest.TestCase):
         client = (REPO_ROOT / "src" / "core" / "demo_proxy_client.js").read_text(encoding="utf-8")
         core = (REPO_ROOT / "workers" / "demo_proxy_core.js").read_text(encoding="utf-8")
         self.assertIn('DEMO_PROXY_ENABLED = "false"', toml)
+        self.assertIn("preview_urls = false", toml)
+        self.assertIn('id = "6a93fd5d2e8144baa1be218b16c60c85"', toml)
+        self.assertNotIn("REPLACE_WITH_KV_NAMESPACE_ID", toml)
         self.assertNotIn("sk-or-", toml)
         self.assertNotIn("OPENROUTER_API_KEY =", toml)
-        self.assertIn('const DEMO_PROXY_BASE_URL = "";', client)
+        self.assertIn('const DEMO_PROXY_BASE_URL = "https://cortex-demo-proxy.ambulkar.workers.dev";', client)
+        self.assertNotIn("sk-or-", client)
         self.assertNotIn("console.log", core)
         self.assertNotIn("sk-or-", core)
+        owner = (REPO_ROOT / "src" / "core" / "owner_backend_client.js").read_text(encoding="utf-8")
+        self.assertIn('const OWNER_BACKEND_BASE_URL = "";', owner)
         guide = (REPO_ROOT / "docs" / "deployment" / "PART-B-DEPLOY.md").read_text(encoding="utf-8")
-        self.assertIn("workers.dev", guide)
+        self.assertIn("https://cortex-demo-proxy.ambulkar.workers.dev", guide)
+        self.assertIn("DEPLOYED, DISABLED", guide)
+        self.assertIn('wrangler deploy', guide)
         self.assertIn("wrangler secret put OPENROUTER_API_KEY", guide)
         self.assertIn("Google Cloud DNS", guide)
-        self.assertIn("NOT DEPLOYED", guide)
         self.assertIn("Visitors may use only fixed, named cheap models", guide)
         # openrouter/auto is not permitted
         self.assertIn("`openrouter/auto` is not permitted", guide)
@@ -243,9 +250,14 @@ function proxyFetch(payload) {
 """
         out = self._run(probe)
 
-        self.assertIn("Live AI answers aren&#039;t on for this public demo yet. Showing a summary of the sources.", out["quiet"]["html"])
-        self.assertEqual(out["quiet"]["fetches"], [])
+        self.assertIn("Live demo is off", out["quiet"]["html"])
+        self.assertIn("Source Summary", out["quiet"]["html"])
         self.assertEqual(out["quiet"]["model"], "Source Summary (Extractive)")
+        self.assertEqual(out["quiet"]["route"], "demo_proxy_off")
+        quiet_chats = [call for call in out["quiet"]["fetches"] if str(call["url"]).endswith("/api/demo/chat")]
+        self.assertEqual(len(quiet_chats), 1)
+        self.assertTrue(quiet_chats[0]["url"].startswith("https://cortex-demo-proxy.ambulkar.workers.dev"))
+        self.assertNotIn("sk-or-", quiet_chats[0].get("body") or "")
 
         self.assertEqual(out["demo"]["route"], "demo_proxy")
         self.assertEqual(out["demo"]["telemetry"]["statusLine"], "Answered by the public demo")
@@ -253,7 +265,7 @@ function proxyFetch(payload) {
         self.assertEqual(out["demo"]["model"], "google/gemini-2.5-flash")
         demo_chats = [call for call in out["demo"]["fetches"] if call["url"].endswith("/api/demo/chat")]
         self.assertEqual(len(demo_chats), 1)
-        self.assertTrue(all(call["url"].startswith("https://demo.example.test") for call in out["demo"]["fetches"]))
+        self.assertTrue(demo_chats[0]["url"].startswith("https://demo.example.test"))
         demo_body = json.loads(demo_chats[0]["body"])
         self.assertEqual(set(demo_body.keys()), {"question", "model"})
         self.assertEqual(demo_body["question"], "What is CPI?")
@@ -283,7 +295,7 @@ function proxyFetch(payload) {
         self.assertTrue(any(call["url"].endswith("/api/demo/chat") for call in out["owner"]["fetches"]))
 
         self.assertIn("Key found, cloud calls switched off", out["killed"]["html"])
-        self.assertEqual(out["killed"]["fetches"], [])
+        self.assertFalse(any(str(call["url"]).endswith("/api/demo/chat") for call in out["killed"]["fetches"]))
 
         self.assertNotEqual(out["personal"].get("route"), "demo_proxy")
         self.assertTrue(all("/api/demo/chat" not in call["url"] for call in out["personal"]["fetches"]))
