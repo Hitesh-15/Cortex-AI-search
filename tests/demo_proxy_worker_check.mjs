@@ -154,10 +154,15 @@ const enabled = { DEMO_PROXY_ENABLED: "true", OPENROUTER_API_KEY: SECRET };
     const star = await handleDemoProxy(chatRequest({ question: "What is CPI?" }, "*"), enabled, { store, now: NOW, fetchImpl: async () => upstreamOk() });
     const starJson = await star.json();
     check("star origin", star.status === 403 && starJson.code === "ORIGIN_NOT_ALLOWED");
-    const local = await runChat(enabled, store, { question: "What is CPI?" }, { origin: "http://localhost:8080" });
+    const local = await runChat(enabled, store, {
+        question: "What is CPI?",
+        context: "Current date/time: Thu, Dec 10, 2026\n[1] BLS CPI Release (bls.gov): CPI rose 2.5%.",
+    }, { origin: "http://localhost:8080" });
     check("localhost dynamic selection picks newest cheap model", local.status === 200 && local.json.model === "openai/gpt-6-luna-pro", JSON.stringify(local.json));
     const sent = JSON.parse(local.calls[0].init.body);
     check("reasoning model omits temperature and sets low effort", sent.temperature === undefined && sent.reasoning && sent.reasoning.effort === "low" && sent.max_tokens === 600, JSON.stringify(sent));
+    check("system prompt injects UTC date/time and user message includes live context", sent.messages[0].content.includes("Current UTC date/time: 2026-12-10T15:00:00.000Z") && sent.messages[1].content.includes("BLS CPI Release"), JSON.stringify(sent.messages));
+    check("live context is never written to KV store", !JSON.stringify(store.dump()).includes("BLS CPI Release"));
     check("catalog fetch sends no api key", !local.catalogCalls[0].headers.Authorization);
     const second = await runChat(enabled, store, { question: "Second question" }, { origin: "http://localhost:8080" });
     check("24h KV cache prevents repeat catalog fetches", second.status === 200 && second.catalogCalls.length === 0, JSON.stringify(second.catalogCalls));
@@ -210,7 +215,7 @@ const enabled = { DEMO_PROXY_ENABLED: "true", OPENROUTER_API_KEY: SECRET };
         if (ok.status !== 200) check("visitor slot " + i, false, JSON.stringify(ok.json));
     }
     const blocked = await runChat(enabled, store, { question }, { ip });
-    check("visitor daily cap", blocked.status === 429 && blocked.json.code === "VISITOR_DAILY_CAP" && blocked.calls.length === 0, JSON.stringify(blocked.json));
+    check("visitor daily cap", blocked.status === 429 && blocked.json.code === "VISITOR_DAILY_CAP" && blocked.json.error === "Daily limit reached, try tomorrow" && blocked.calls.length === 0, JSON.stringify(blocked.json));
     const otherIp = await runChat(enabled, store, { question: "A different visitor" }, { ip: "198.51.100.21" });
     check("other visitor still allowed", otherIp.status === 200 && otherIp.calls.length === 1);
     const dumped = JSON.stringify(store.dump());
@@ -231,7 +236,7 @@ const enabled = { DEMO_PROXY_ENABLED: "true", OPENROUTER_API_KEY: SECRET };
     await store.put("month:2026-12", JSON.stringify({ spendUsd: 5 }));
     await store.put("day:2026-12-10", JSON.stringify({ requests: 0, spendUsd: 0, latencySumMs: 0, latencyCount: 0, models: {} }));
     const blocked = await runChat(enabled, store, { question: "Budget" });
-    check("monthly budget", blocked.status === 429 && blocked.json.code === "MONTHLY_BUDGET" && blocked.calls.length === 0, JSON.stringify(blocked.json));
+    check("monthly budget", blocked.status === 429 && blocked.json.code === "MONTHLY_BUDGET" && blocked.json.error === "Monthly budget limit reached" && blocked.calls.length === 0, JSON.stringify(blocked.json));
 }
 
 {

@@ -53,6 +53,7 @@ const ALLOWED_PROVIDERS = new Set(["openai", "google"]);
 
 export const LIMITS = Object.freeze({
     maxQuestionChars: 1000,
+    maxContextChars: 3200,
     maxOutputTokens: 600,
     visitorDaily: 10,
     globalDaily: 100,
@@ -509,7 +510,7 @@ export async function handleDemoProxy(request, env = {}, deps = {}) {
     }
 
     if (!demoEnabled(env) || !configured(env) || !store) {
-        return jsonResponse(503, { ok: false, code: "DEMO_DISABLED", error: "Live demo is off" }, origin);
+        return jsonResponse(503, { ok: false, code: "DEMO_DISABLED", error: "Live Intelligence is paused" }, origin);
     }
 
     let payload = null;
@@ -529,6 +530,8 @@ export async function handleDemoProxy(request, env = {}, deps = {}) {
     if (question.length > LIMITS.maxQuestionChars) {
         return jsonResponse(400, { ok: false, code: "QUESTION_TOO_LONG", error: "Question is too long" }, origin);
     }
+    const rawContext = typeof payload.context === "string" ? payload.context.trim() : "";
+    const contextBlock = rawContext ? rawContext.slice(0, LIMITS.maxContextChars) : "";
 
     const requestedModel = payload.model == null ? "" : String(payload.model).trim();
     if (requestedModel && requestedModel.startsWith("openrouter/")) {
@@ -548,10 +551,10 @@ export async function handleDemoProxy(request, env = {}, deps = {}) {
     const visitorCount = Math.max(0, Math.round(Number(await store.get(visKey)) || 0));
     const { dayStats, monthStats } = await loadStats(store, day, month);
     if (visitorCount >= LIMITS.visitorDaily) {
-        return jsonResponse(429, { ok: false, code: "VISITOR_DAILY_CAP", error: "Demo limit reached, try tomorrow" }, origin);
+        return jsonResponse(429, { ok: false, code: "VISITOR_DAILY_CAP", error: "Daily limit reached, try tomorrow" }, origin);
     }
     if (dayStats.requests >= LIMITS.globalDaily) {
-        return jsonResponse(429, { ok: false, code: "GLOBAL_DAILY_CAP", error: "Demo limit reached, try tomorrow" }, origin);
+        return jsonResponse(429, { ok: false, code: "GLOBAL_DAILY_CAP", error: "Daily limit reached, try tomorrow" }, origin);
     }
 
     const fetchImpl = deps.fetchImpl || fetch;
@@ -576,7 +579,7 @@ export async function handleDemoProxy(request, env = {}, deps = {}) {
         ...attempts.map((entry) => estimateUsd(entry, LIMITS.reservePromptTokens, LIMITS.reserveCompletionTokens) || 0),
     );
     if (roundUsd(monthStats.spendUsd + reserve) > LIMITS.monthlyUsd) {
-        return jsonResponse(429, { ok: false, code: "MONTHLY_BUDGET", error: "Demo monthly limit reached" }, origin);
+        return jsonResponse(429, { ok: false, code: "MONTHLY_BUDGET", error: "Monthly budget limit reached" }, origin);
     }
 
     dayStats.requests += 1;
@@ -598,6 +601,10 @@ export async function handleDemoProxy(request, env = {}, deps = {}) {
     let chosen = null;
     let data = null;
     let answer = "";
+    const systemPrompt = `Current UTC date/time: ${now.toISOString()}. Answer the public question directly and concisely using the live market snapshot and numbered web sources [1]..[N] when provided. Cite sources inline as [1], [2]. Do not invent numbers or citations.`;
+    const userContent = contextBlock
+        ? `Question: ${question}\n\nLive Context & Retrieved Public Sources:\n${contextBlock}`
+        : question;
     for (const candidate of attempts) {
         const reqBody = {
             model: candidate.id,
@@ -605,9 +612,9 @@ export async function handleDemoProxy(request, env = {}, deps = {}) {
             messages: [
                 {
                     role: "system",
-                    content: "Answer the public question directly and concisely. Do not invent citations.",
+                    content: systemPrompt,
                 },
-                { role: "user", content: question },
+                { role: "user", content: userContent },
             ],
         };
         if (candidate.supportsTemperature !== false) {
@@ -653,7 +660,7 @@ export async function handleDemoProxy(request, env = {}, deps = {}) {
 
     if (!chosen || !answer) {
         await refund();
-        return jsonResponse(503, { ok: false, code: "DEMO_UPSTREAM", error: "Live demo is off" }, origin);
+        return jsonResponse(503, { ok: false, code: "DEMO_UPSTREAM", error: "Live Intelligence is paused" }, origin);
     }
 
     const usage = data && data.usage && typeof data.usage === "object" ? data.usage : {};

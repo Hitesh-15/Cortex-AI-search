@@ -30,25 +30,28 @@ const DEMO_PROXY_BASE_URL = "https://cortex-demo-proxy.ambulkar.workers.dev";
 
     function visitorMessage(code) {
         if (code === "VISITOR_DAILY_CAP" || code === "GLOBAL_DAILY_CAP") {
-            return "Demo limit reached, try tomorrow";
+            return "Daily limit reached, try tomorrow";
         }
         if (code === "MONTHLY_BUDGET") {
-            return "Demo monthly limit reached";
+            return "Monthly budget limit reached";
         }
-        return "Live demo is off";
+        return "Live Intelligence is paused";
     }
 
-    async function chat(question, model) {
+    async function chat(question, model, context) {
         const base = baseUrl();
         if (!base) {
-            return { ok: false, status: 503, code: "DEMO_DISABLED", error: "Live demo is off" };
+            return { ok: false, status: 503, code: "DEMO_DISABLED", error: "Live Intelligence is paused" };
         }
         const q = String(question || "").trim();
         if (!q || q.length > 1000) {
-            return { ok: false, status: 400, code: "QUESTION_REQUIRED", error: "Live demo is off" };
+            return { ok: false, status: 400, code: "QUESTION_REQUIRED", error: "Live Intelligence is paused" };
         }
         const chosen = resolveVisitorModel(model);
-        const payloadBody = chosen ? { question: q, model: chosen } : { question: q };
+        const ctxStr = typeof context === "string" ? context.trim().slice(0, 3200) : "";
+        const payloadBody = { question: q };
+        if (chosen) payloadBody.model = chosen;
+        if (ctxStr) payloadBody.context = ctxStr;
         let res;
         try {
             res = await fetch(base + "/api/demo/chat", {
@@ -57,7 +60,7 @@ const DEMO_PROXY_BASE_URL = "https://cortex-demo-proxy.ambulkar.workers.dev";
                 body: JSON.stringify(payloadBody),
             });
         } catch (e) {
-            return { ok: false, status: 503, code: "DEMO_DISABLED", error: "Live demo is off" };
+            return { ok: false, status: 503, code: "DEMO_DISABLED", error: "Live Intelligence is paused" };
         }
         let data = {};
         try {
@@ -119,7 +122,7 @@ const DEMO_PROXY_BASE_URL = "https://cortex-demo-proxy.ambulkar.workers.dev";
         if (!el) return;
         const enabled = Boolean(data && data.enabled);
         if (!baseUrl() || !enabled) {
-            el.textContent = "Live demo is off";
+            el.textContent = "Live Intelligence is paused";
             if (panel) panel.setAttribute("data-demo-status", "off");
             return;
         }

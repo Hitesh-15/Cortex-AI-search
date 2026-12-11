@@ -139,18 +139,22 @@ const OWNER_BACKEND_BASE_URL = "";
         }
     }
 
-    async function ask(question, model) {
+    async function ask(question, model, context) {
         const reached = await probe(false);
         if (!reached.ok) return { ok: false, unreachable: true };
         const base = baseUrl();
         const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
         const timer = setTimeout(() => { if (controller) controller.abort(); }, CHAT_MS);
+        const q = String(question || "").trim().slice(0, 4000);
+        const ctxStr = typeof context === "string" ? context.trim().slice(0, 4000) : "";
+        const promptBody = ctxStr ? `Question: ${q}\n\nLive Context & Retrieved Public Sources:\n${ctxStr}` : q;
         try {
             const res = await fetch(base + "/api/owner/public-chat", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
-                    prompt: String(question || "").trim().slice(0, 4000),
+                    prompt: promptBody,
+                    system_prompt: `Current UTC date/time: ${new Date().toISOString()}. Answer the public question directly and concisely using the live market snapshot and numbered web sources [1]..[N] when provided. Cite sources inline as [1], [2].`,
                     data_scope: "public",
                     model: model || "",
                 }),
@@ -169,7 +173,11 @@ const OWNER_BACKEND_BASE_URL = "";
                 answer: String(data.text).trim(),
                 model: String(data.model_used || "laptop"),
                 cost_usd: Number(data.estimated_cost_usd || 0),
-                cost_source: "estimated",
+                cost_source: data.cost_source || "estimated",
+                prompt_tokens: Number(data.prompt_tokens || 0),
+                completion_tokens: Number(data.completion_tokens || 0),
+                total_tokens: Number(data.total_tokens || 0),
+                latency_ms: Number(data.latency_ms || 0),
             };
         } catch (e) {
             probeCache = { at: Date.now(), ok: false };

@@ -203,14 +203,14 @@ function proxyFetch(payload) {
 
   const off = makeHarness({}, proxyFetch({
     status: 503,
-    json: { ok: false, code: "DEMO_DISABLED", error: "Live demo is off" }
+    json: { ok: false, code: "DEMO_DISABLED", error: "Live Intelligence is paused" }
   }));
   off.ctx.CORTEX_DEMO_PROXY_BASE_URL = proxyUrl;
   const offSyn = await off.ctx.synthesizeAIResponse("What is CPI?", sources, "all", "medium", "medium");
 
   const capped = makeHarness({}, proxyFetch({
     status: 429,
-    json: { ok: false, code: "VISITOR_DAILY_CAP", error: "Demo limit reached, try tomorrow" }
+    json: { ok: false, code: "VISITOR_DAILY_CAP", error: "Daily limit reached, try tomorrow" }
   }));
   capped.ctx.CORTEX_DEMO_PROXY_BASE_URL = proxyUrl;
   const capSyn = await capped.ctx.synthesizeAIResponse("What is CPI?", sources, "all", "medium", "medium");
@@ -267,7 +267,7 @@ function proxyFetch(payload) {
 """
         out = self._run(probe)
 
-        self.assertIn("Live demo is off", out["quiet"]["html"])
+        self.assertIn("Live Intelligence is paused", out["quiet"]["html"])
         self.assertIn("Source Summary", out["quiet"]["html"])
         self.assertEqual(out["quiet"]["model"], "Source Summary (Extractive)")
         self.assertEqual(out["quiet"]["route"], "demo_proxy_off")
@@ -277,15 +277,17 @@ function proxyFetch(payload) {
         self.assertNotIn("sk-or-", quiet_chats[0].get("body") or "")
 
         self.assertEqual(out["demo"]["route"], "demo_proxy")
-        self.assertEqual(out["demo"]["telemetry"]["statusLine"], "Answered by the public demo")
-        self.assertIn("Answered by the public demo", out["demo"]["html"])
+        self.assertEqual(out["demo"]["telemetry"]["statusLine"], "Live Intelligence")
+        self.assertIn("Live Intelligence", out["demo"]["html"])
         self.assertEqual(out["demo"]["model"], "google/gemini-2.5-flash")
         demo_chats = [call for call in out["demo"]["fetches"] if call["url"].endswith("/api/demo/chat")]
         self.assertEqual(len(demo_chats), 1)
         self.assertTrue(demo_chats[0]["url"].startswith("https://demo.example.test"))
         demo_body = json.loads(demo_chats[0]["body"])
-        self.assertEqual(set(demo_body.keys()), {"question"})
+        self.assertEqual(set(demo_body.keys()), {"question", "context"})
         self.assertEqual(demo_body["question"], "What is CPI?")
+        self.assertIn("CPI release", demo_body["context"])
+        self.assertIn("Current ", demo_body["context"])
         self.assertNotIn("openrouter.ai", demo_chats[0]["url"])
 
         mini_chats = [call for call in out["mini"]["fetches"] if str(call["url"]).endswith("/api/demo/chat")]
@@ -296,18 +298,18 @@ function proxyFetch(payload) {
 
         stale_chats = [call for call in out["stale"]["fetches"] if str(call["url"]).endswith("/api/demo/chat")]
         self.assertEqual(len(stale_chats), 1)
-        self.assertEqual(set(json.loads(stale_chats[0]["body"]).keys()), {"question"})
+        self.assertEqual(set(json.loads(stale_chats[0]["body"]).keys()), {"question", "context"})
         self.assertEqual(out["stale"]["model"], "openai/gpt-6-luna-pro")
-        self.assertEqual(out["stale"]["status"], "Answered by the public demo")
+        self.assertEqual(out["stale"]["status"], "Live Intelligence")
 
-        self.assertEqual(out["off"]["status"], "Live demo is off")
-        self.assertIn("Live demo is off", out["off"]["html"])
+        self.assertEqual(out["off"]["status"], "Live Intelligence is paused")
+        self.assertIn("Live Intelligence is paused", out["off"]["html"])
         self.assertNotIn("Answered by the public demo", out["off"]["html"])
         self.assertEqual(out["off"]["model"], "Source Summary (Extractive)")
 
-        self.assertEqual(out["cap"]["status"], "Demo limit reached, try tomorrow")
-        self.assertIn("Demo limit reached, try tomorrow", out["cap"]["html"])
-        self.assertNotIn("Answered by the public demo", out["cap"]["html"])
+        self.assertEqual(out["cap"]["status"], "Daily limit reached, try tomorrow")
+        self.assertIn("Daily limit reached, try tomorrow", out["cap"]["html"])
+        self.assertNotIn("Live Intelligence", out["cap"]["html"])
         self.assertEqual(out["cap"]["model"], "Source Summary (Extractive)")
 
         self.assertNotEqual(out["owner"]["route"], "browser_direct")
