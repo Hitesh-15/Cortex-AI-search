@@ -6,10 +6,11 @@ name = "cortex-demo-proxy"
 main = "demo_proxy.js"
 compatibility_date = "2026-12-10"
 workers_dev = true
+preview_urls = false
 
 [vars]
 DEMO_PROXY_ENABLED = "false"
 
 [[kv_namespaces]]
 binding = "DEMO_KV"
-id = "REPLACE_WITH_KV_NAMESPACE_ID"
+id = "6a93fd5d2e8144baa1be218b16c60c85"

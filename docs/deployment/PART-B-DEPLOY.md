@@ -1,6 +1,6 @@
 # Part B — Turn On the Public Demo Proxy
 
-> **STATUS: NOT DEPLOYED.** These steps are for you to run later. Do not paste an API key into any file that git tracks.
+> **STATUS: DEPLOYED, DISABLED.** The Worker is live at `https://cortex-demo-proxy.ambulkar.workers.dev`. `DEMO_PROXY_ENABLED` is `"false"`, so chat returns **Live demo is off** and the page shows a source summary. Turning it on means set `DEMO_PROXY_ENABLED = "true"` in `workers/wrangler.toml` and run `wrangler deploy` from `workers/`. Do not paste an API key into any file that git tracks.
 
 The public site is static GitHub Pages. The demo Worker holds the key. Visitors may use only fixed, named cheap models (`google/gemini-2.5-flash` and `openai/gpt-4o-mini`). `openrouter/auto` is not permitted.
 
@@ -44,7 +44,7 @@ cd workers
 wrangler kv namespace create DEMO_KV
 ```
 
-The command prints an id. Open `workers/wrangler.toml` and replace `REPLACE_WITH_KV_NAMESPACE_ID` with that id. Leave this line exactly as it is:
+The namespace id is already in `workers/wrangler.toml` (`6a93fd5d2e8144baa1be218b16c60c85`). Leave this line exactly as it is:
 
 ```toml
 DEMO_PROXY_ENABLED = "false"
@@ -74,12 +74,12 @@ If you skip the salt, the Worker creates a daily salt in KV. Either way the raw 
 wrangler deploy
 ```
 
-Stay in the `workers` folder. The command prints a URL like `https://cortex-demo-proxy.<account>.workers.dev`. Copy it.
+Stay in the `workers` folder. The live address is `https://cortex-demo-proxy.ambulkar.workers.dev`.
 
 Check it. This does not spend model credit, because the demo is still off:
 
 ```powershell
-curl https://cortex-demo-proxy.<account>.workers.dev/api/demo/status
+curl -H "Origin: https://ai.ambulkar.com" https://cortex-demo-proxy.ambulkar.workers.dev/api/demo/status
 ```
 
 You should see `"enabled": false` and `"configured": true` after the secret is set. The JSON has no key in it.
@@ -90,7 +90,7 @@ You should see `"enabled": false` and `"configured": true` after the secret is s
 2. Change the one empty string:
 
 ```javascript
-const DEMO_PROXY_BASE_URL = "https://cortex-demo-proxy.<account>.workers.dev";
+const DEMO_PROXY_BASE_URL = "https://cortex-demo-proxy.ambulkar.workers.dev";
 ```
 
 Do not add a trailing path. The site appends `/api/demo/chat` and `/api/demo/status`.
@@ -117,7 +117,7 @@ You can do the same in the dashboard: Workers & Pages → `cortex-demo-proxy` �
 To confirm:
 
 ```powershell
-curl https://cortex-demo-proxy.<account>.workers.dev/api/demo/status
+curl -H "Origin: https://ai.ambulkar.com" https://cortex-demo-proxy.ambulkar.workers.dev/api/demo/status
 ```
 
 `"enabled"` must be `false`.
