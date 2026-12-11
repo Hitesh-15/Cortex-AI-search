@@ -788,9 +788,26 @@
                 <div class="form-group">
                     <p id="apiKeyStatusMessage" style="font-size: 0.82rem; color: #cbd5e1; line-height: 1.5; margin: 0 0 10px 0;">
                         This browser does not store an API key. Public answers use the demo proxy. Your laptop answers
-                        over Tailscale when it is awake. The laptop URL is set in
-                        <code>src/core/owner_backend_client.js</code>.
+                        over Tailscale when it is awake — enter your private laptop Tailscale URL below (saved only on this device).
                     </p>
+                    <div style="background: rgba(56, 189, 248, 0.06); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px;">
+                        <label for="ownerBackendUrlInput" style="display: block; margin: 0 0 6px 0; font-size: 0.82rem; color: #f8fafc;">
+                            <i class="fa-solid fa-laptop text-cyan"></i> Laptop Tailscale URL (Owner Devices Only)
+                        </label>
+                        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                            <input type="url" id="ownerBackendUrlInput" class="text-input"
+                                placeholder="https://<device>.example-tailnet.ts.net" autocomplete="off"
+                                style="flex: 1; min-width: 210px; padding: 8px 10px; font-size: 0.82rem; border-radius: 6px; background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.15); color: #fff;">
+                            <button type="button" id="btnSaveOwnerBackendUrl" class="btn-secondary"
+                                onclick="saveOwnerBackendUrlFromSettings()"
+                                style="font-size: 0.76rem; padding: 6px 12px; border-radius: 6px;">Save &amp; Test</button>
+                            <button type="button" id="btnClearOwnerBackendUrl" class="btn-secondary"
+                                onclick="clearOwnerBackendUrlFromSettings()"
+                                style="font-size: 0.76rem; padding: 6px 10px; border-radius: 6px;">Clear</button>
+                        </div>
+                        <span id="ownerBackendStatusText" class="help-text"
+                            style="font-size: 0.75rem; color: #94a3b8; margin-top: 6px; display: block;">Not configured — public demo proxy is used for all searches.</span>
+                    </div>
                     <button type="button" id="btnExportLocalThreads" class="btn-secondary" onclick="exportLocalThreads()"
                         style="font-size: 0.78rem; padding: 6px 12px; border-radius: 6px;">
                         Export threads
@@ -1229,9 +1246,16 @@
                     style="background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.38); border-radius: 8px; padding: 12px 16px; margin-bottom: 14px;">
                     <div
                         style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-                        <strong style="color: #34d399; font-size: 0.95rem;">🛡️ Version 7.4.5 (Live 8-Ticker Public Top Bar &amp; Clean Hero)</strong>
+                        <strong style="color: #34d399; font-size: 0.95rem;">🛡️ Version 7.4.6 (Settings Tailscale Laptop URL &amp; Retired Model Cleanup)</strong>
                         <span
                             style="font-size: 0.72rem; color: #34d399; background: rgba(52, 211, 153, 0.15); padding: 2px 8px; border-radius: 12px; font-weight: 600;">LATEST</span>
+                    </div>
+                    <p style="margin: 0; font-size: 0.82rem; color: #cbd5e1;">Added an owner-only <strong>Laptop Tailscale URL</strong> setting stored locally on your own devices (zero private <code>*.ts.net</code> hostnames in public git, strict <code>https://*.ts.net</code> / localhost validation, Save &amp; Test probe, and automatic thread sync), and removed retired <code>google/gemini-2.5-flash</code> entries from live runtime model lists in favor of active <code>google/gemini-2.5-flash-lite</code>.</p>
+                </div>
+                <div
+                    style="background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 8px; padding: 12px 16px; margin-bottom: 14px;">
+                    <div style="margin-bottom: 4px;">
+                        <strong style="color: #38bdf8; font-size: 0.95rem;">🛡️ Version 7.4.5 (Live 8-Ticker Public Top Bar &amp; Clean Hero)</strong>
                     </div>
                     <p style="margin: 0; font-size: 0.82rem; color: #cbd5e1;">Added a free 5-minute KV-cached <code>GET /api/demo/tickers</code> route on the public Worker so all 8 header market pills (Gold, Silver, Copper, Oil, S&amp;P 500, NASDAQ, US 10Y, VIX) populate live on the static public site with zero API key or OpenRouter spend, and removed the hero demo-counter banner for a cleaner search workspace.</p>
                 </div>
@@ -1685,9 +1709,9 @@
     <script src="src/retrieval/retrieval_engine.js?v=2026.09.13.05"></script>
     <script src="src/core/agent_harness.js"></script>
     <script src="src/core/device_key.js?v=2026.12.02.03"></script>
-    <script src="src/core/browser_spend_guard.js?v=7.4.1"></script>
+    <script src="src/core/browser_spend_guard.js?v=7.4.6"></script>
     <script src="src/core/thread_merge.js?v=7.4.3"></script>
-    <script src="src/core/owner_backend_client.js?v=7.4.3"></script>
+    <script src="src/core/owner_backend_client.js?v=7.4.6"></script>
     <script src="src/core/demo_proxy_client.js?v=7.4.5"></script>
     <script src="src/core/local_ai_gateway.js?v=7.4.4"></script>
     <script src="src/retrieval/institutional_radar.js?v=7.3.3"></script>
@@ -1698,7 +1722,7 @@
     <script src="src/core/private_assistant_client.js?v=7.4.1"></script>
     <script src="src/core/private_stage2_ui.js?v=7.3.9"></script>
     <!-- Application Script -->
-    <script src="app.js?v=7.4.5"></script>
+    <script src="app.js?v=7.4.6"></script>
 </body>
 
 </html>

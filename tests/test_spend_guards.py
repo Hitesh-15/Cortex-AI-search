@@ -279,12 +279,17 @@ console.log(JSON.stringify({
         self.assertFalse(bad["allowed"])
         self.assertEqual(bad["code"], "OPENROUTER_MODEL_NOT_ALLOWED")
 
-        good = validate_openrouter_model_allowlist("google/gemini-2.5-flash", cfg.openrouter_allowed_models)
+        retired = validate_openrouter_model_allowlist("google/gemini-2.5-flash", cfg.openrouter_allowed_models)
+        self.assertTrue(retired["allowed"])
+        self.assertEqual(retired["model"], "openrouter/auto")
+        self.assertNotIn("google/gemini-2.5-flash", cfg.openrouter_allowed_models)
+
+        good = validate_openrouter_model_allowlist("google/gemini-2.5-flash-lite", cfg.openrouter_allowed_models)
         self.assertTrue(good["allowed"])
 
         # Cheap model uses its real pricing instead of fixed $1.50/$6.00
-        flash_cost = estimate_openrouter_call_cost_usd(1_000_000, 1_000_000, model="google/gemini-2.5-flash")
-        self.assertAlmostEqual(flash_cost, 2.80, places=4)
+        flash_cost = estimate_openrouter_call_cost_usd(1_000_000, 1_000_000, model="google/gemini-2.5-flash-lite")
+        self.assertAlmostEqual(flash_cost, 0.50, places=4)
 
         # Unpriced / auto model uses worst-case pricing ($15/$75 per M) instead of fixed $1.50/$6.00
         worst_cost = estimate_openrouter_call_cost_usd(1_000_000, 1_000_000, model="openrouter/auto")

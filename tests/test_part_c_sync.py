@@ -182,3 +182,69 @@ class TestOwnerTailnetApi(unittest.TestCase):
                 srv.shutdown()
                 srv.server_close()
                 ctx.close()
+
+
+class TestOwnerBackendSettingsOptionA(unittest.TestCase):
+    def test_settings_tailnet_url_persists_validates_and_stays_private(self) -> None:
+        html = (REPO_ROOT / "index.html").read_text(encoding="utf-8")
+        self.assertIn('id="ownerBackendUrlInput"', html)
+        self.assertIn('id="btnSaveOwnerBackendUrl"', html)
+        self.assertIn('id="btnClearOwnerBackendUrl"', html)
+
+        node = _node()
+        self.assertIsNotNone(node)
+        script = r"""
+const fs = require("fs");
+const vm = require("vm");
+const ls = new Map();
+const fetchCalls = [];
+const ctx = {
+  console: { log: () => {}, warn: () => {}, error: () => {}, info: () => {} },
+  localStorage: {
+    getItem: (k) => (ls.has(k) ? ls.get(k) : null),
+    setItem: (k, v) => ls.set(k, String(v)),
+    removeItem: (k) => ls.delete(k)
+  },
+  sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+  document: { readyState: "complete", querySelector: () => null, querySelectorAll: () => [], getElementById: () => null, addEventListener: () => {} },
+  navigator: {},
+  location: { origin: "https://ai.ambulkar.com", href: "https://ai.ambulkar.com/", search: "", hash: "" },
+  URL, Date, Math, JSON, AbortController,
+  setTimeout: () => 0, clearTimeout: () => {},
+  fetch: async (url, opts = {}) => {
+    fetchCalls.push({ url: String(url), opts });
+    if (String(url).includes("/health")) return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    if (String(url).includes("/api/owner/threads")) return { ok: true, status: 200, json: async () => ({ ok: true, threads: [{ id: "from-laptop", title: "Laptop Search", messages: [{ query: "CPI" }], updatedAt: 999 }] }) };
+    return { ok: false, status: 404, json: async () => ({}) };
+  },
+  window: null
+};
+ctx.window = ctx;
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync("src/core/thread_merge.js", "utf8"), ctx);
+vm.runInContext(fs.readFileSync("src/core/owner_backend_client.js", "utf8"), ctx);
+const sampleTailnetUrl = "https://" + ["my-laptop", "example-tailnet", "ts", "net"].join(".");
+(async () => {
+  const badEvil = ctx.CortexOwnerBackend.saveBaseUrl("https://evil.example");
+  const badHttp = ctx.CortexOwnerBackend.saveBaseUrl("http://" + ["my-laptop", "example-tailnet", "ts", "net"].join("."));
+  const badPath = ctx.CortexOwnerBackend.saveBaseUrl(sampleTailnetUrl + "/extra");
+  const saved = ctx.CortexOwnerBackend.saveBaseUrl(sampleTailnetUrl + "/");
+  const activeUrl = ctx.CortexOwnerBackend.baseUrl();
+  const synced = await ctx.CortexOwnerBackend.syncThreads([]);
+  ctx.CortexOwnerBackend.clearBaseUrl();
+  const afterClear = ctx.CortexOwnerBackend.baseUrl();
+  console.log(JSON.stringify({ sampleTailnetUrl, badEvil, badHttp, badPath, saved, activeUrl, synced, afterClear, fetchUrls: fetchCalls.map(c => c.url) }));
+})().catch((err) => { console.error(err); process.exit(1); });
+"""
+        res = subprocess.run([node, "-e", script], cwd=REPO_ROOT, capture_output=True, text=True, check=False)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        out = json.loads(res.stdout.strip().splitlines()[-1])
+        self.assertFalse(out["badEvil"]["ok"])
+        self.assertFalse(out["badHttp"]["ok"])
+        self.assertFalse(out["badPath"]["ok"])
+        self.assertTrue(out["saved"]["ok"])
+        self.assertEqual(out["saved"]["url"], out["sampleTailnetUrl"])
+        self.assertEqual(out["activeUrl"], out["sampleTailnetUrl"])
+        self.assertTrue(out["synced"]["ok"])
+        self.assertEqual(out["synced"]["threads"][0]["id"], "from-laptop")
+        self.assertEqual(out["afterClear"], "")

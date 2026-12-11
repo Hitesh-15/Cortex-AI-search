@@ -135,10 +135,10 @@ class TestReq13CostControls(unittest.TestCase):
                     "pricing": {"prompt": "0.00000032", "completion": "0.00000128"},
                 },
                 {
-                    "id": "google/gemini-2.5-flash",
+                    "id": "google/gemini-2.5-flash-lite",
                     "created": now_ts - 86400 * 240,
                     "context_length": 1_000_000,
-                    "pricing": {"prompt": "0.00000015", "completion": "0.0000006"},
+                    "pricing": {"prompt": "0.00000010", "completion": "0.0000004"},
                 },
             ]
         }
@@ -147,7 +147,7 @@ class TestReq13CostControls(unittest.TestCase):
             return _DummyOpenRouterResp(200, mock_catalog)
 
         with patch.dict(os.environ, {"CLOUD_CALLS_ENABLED": "true"}):
-            for sentinel in ("auto", "", "google/gemini-2.0-flash-lite-001"):
+            for sentinel in ("auto", "", "google/gemini-2.0-flash-lite-001", "google/gemini-2.5-flash"):
                 res = resolve_best_openrouter_model(sentinel, http_get=mock_get_catalog)
                 self.assertEqual(res["mode"], "auto")
                 self.assertEqual(res["model"], "qwen/qwen3.7-plus")

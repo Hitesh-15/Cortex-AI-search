@@ -11,7 +11,7 @@
     const WORST_CASE_COMPLETION_PER_M = 75.0;
 
     const KNOWN_MODEL_RATES = Object.freeze({
-        'google/gemini-2.5-flash': { promptPerM: 0.30, completionPerM: 2.50 },
+        'google/gemini-2.5-flash-lite': { promptPerM: 0.10, completionPerM: 0.40 },
         'openai/gpt-4o-mini': { promptPerM: 0.15, completionPerM: 0.60 },
         'openrouter/auto': { promptPerM: WORST_CASE_PROMPT_PER_M, completionPerM: WORST_CASE_COMPLETION_PER_M }
     });

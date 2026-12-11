@@ -2,6 +2,11 @@
 
 All notable changes, continuous architectural improvements, and daily/weekly feature updates to **Cortex** ([ai.ambulkar.com](https://ai.ambulkar.com)) are documented in this file.
 
+## 🛡️ [v7.4.6] — 2026-12-10
+### **Settings Tailscale Laptop URL (Owner Only) & Retired Model Cleanup**
+1. **Owner-Only Tailscale URL Setting (`src/core/owner_backend_client.js`, `index.html`, `app.js`)**: Added a dedicated **Laptop Tailscale URL** input (`#ownerBackendUrlInput`) inside the Settings modal so your laptop and phone save your private `https://*.ts.net` address in browser `localStorage` (`cortex_owner_backend_url`, never committed to public git). Enforces strict `https://<device>.<tailnet>.ts.net` or `http://localhost` / `http://127.0.0.1` URL validation, probes `/health?format=json` on Save & Test, and triggers cross-device thread sync automatically on page load when configured.
+2. **Removed Retired `google/gemini-2.5-flash` Runtime Entries (`private_assistant/config.py`, `private_assistant/cost_controls.py`, `src/core/browser_spend_guard.js`, `app.js`)**: Replaced retired `google/gemini-2.5-flash` entries across the live laptop allowlist, pricing table, browser guard rates, and UI model catalog with active `google/gemini-2.5-flash-lite` (`$0.10/$0.40` per 1M), and added `google/gemini-2.5-flash` to `RETIRED_OPENROUTER_MODELS` so auto-resolution skips it automatically.
+
 ## 🛡️ [v7.4.5] — 2026-12-10
 ### **Live 8-Ticker Public Top Bar & Clean Hero Layout**
 1. **Free Live Market Tickers on Public Site (`workers/demo_proxy_core.js`, `src/core/demo_proxy_client.js`, `app.js`)**: Added a read-only `GET /api/demo/tickers` endpoint (5-minute KV cache, `tickers:v1`, zero API keys or OpenRouter spend) that fetches all 8 header quotes (`gold`, `silver`, `copper`, `oil`, `sp500`, `nasdaq`, `us10y`, `vix`) from public Yahoo Finance charts so Copper, Oil, S&P 500, NASDAQ, US 10Y, and VIX populate live on `ai.ambulkar.com` without browser CORS failures (`CoinGecko` stays as a secondary Gold/Silver fallback).

@@ -8,16 +8,78 @@
 const OWNER_BACKEND_BASE_URL = "";
 
 (function (root) {
+    const STORAGE_KEY = "cortex_owner_backend_url";
     const PROBE_MS = 1200;
     const CHAT_MS = 8000;
     const CACHE_MS = 15000;
+    const TAILNET_HOST_RE = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+\.ts\.net$/i;
     let probeCache = { at: 0, ok: false };
     let syncing = false;
 
+    function normalizeOwnerBackendUrl(raw) {
+        const text = String(raw || "").trim();
+        if (!text) return "";
+        let parsed;
+        try {
+            parsed = new URL(text);
+        } catch (e) {
+            return "";
+        }
+        if (parsed.username || parsed.password) return "";
+        if (parsed.search || parsed.hash) return "";
+        if (parsed.pathname && parsed.pathname !== "/") return "";
+        const host = String(parsed.hostname || "").toLowerCase();
+        if (parsed.protocol === "https:" && TAILNET_HOST_RE.test(host)) {
+            return parsed.origin;
+        }
+        if (parsed.protocol === "http:" && (host === "localhost" || host === "127.0.0.1")) {
+            return parsed.origin;
+        }
+        return "";
+    }
+
     function baseUrl() {
         const hasOverride = root && Object.prototype.hasOwnProperty.call(root, "CORTEX_OWNER_BACKEND_BASE_URL");
-        const raw = hasOverride ? root.CORTEX_OWNER_BACKEND_BASE_URL : OWNER_BACKEND_BASE_URL;
-        return String(raw || "").trim().replace(/\/+$/, "");
+        if (hasOverride) {
+            return String(root.CORTEX_OWNER_BACKEND_BASE_URL || "").trim().replace(/\/+$/, "");
+        }
+        const baked = String(OWNER_BACKEND_BASE_URL || "").trim().replace(/\/+$/, "");
+        if (baked) return baked;
+        try {
+            if (typeof localStorage !== "undefined" && localStorage) {
+                return normalizeOwnerBackendUrl(localStorage.getItem(STORAGE_KEY) || "");
+            }
+        } catch (e) {}
+        return "";
+    }
+
+    function saveBaseUrl(raw) {
+        const clean = normalizeOwnerBackendUrl(raw);
+        if (!clean) {
+            return {
+                ok: false,
+                url: "",
+                error: "Enter a valid Tailscale URL (https://<device>.example-tailnet.ts.net) or http://127.0.0.1:8080",
+            };
+        }
+        try {
+            if (typeof localStorage !== "undefined" && localStorage) {
+                localStorage.setItem(STORAGE_KEY, clean);
+            }
+        } catch (e) {}
+        probeCache = { at: 0, ok: false };
+        return { ok: true, url: clean, error: "" };
+    }
+
+    function clearBaseUrl() {
+        try {
+            if (typeof localStorage !== "undefined" && localStorage) {
+                localStorage.removeItem(STORAGE_KEY);
+            }
+        } catch (e) {}
+        probeCache = { at: 0, ok: false };
+        setSyncLabel("");
+        return { ok: true };
     }
 
     function setSyncLabel(text) {
@@ -173,7 +235,11 @@ const OWNER_BACKEND_BASE_URL = "";
     }
 
     root.CortexOwnerBackend = {
+        STORAGE_KEY,
+        normalizeOwnerBackendUrl,
         baseUrl,
+        saveBaseUrl,
+        clearBaseUrl,
         probe,
         ask,
         syncThreads,

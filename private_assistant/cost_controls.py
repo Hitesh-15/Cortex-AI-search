@@ -32,7 +32,7 @@ WORST_CASE_COMPLETION_PER_M = 75.00
 
 DEFAULT_OPENROUTER_MODEL_PRICING: dict[str, tuple[float, float]] = {
     "openrouter/auto": (WORST_CASE_PROMPT_PER_M, WORST_CASE_COMPLETION_PER_M),
-    "google/gemini-2.5-flash": (0.30, 2.50),
+    "google/gemini-2.5-flash-lite": (0.10, 0.40),
     "openai/gpt-4o-mini": (0.15, 0.60),
 }
 DEFAULT_OPENROUTER_MODEL_ALLOWLIST: tuple[str, ...] = tuple(DEFAULT_OPENROUTER_MODEL_PRICING.keys())
@@ -45,7 +45,7 @@ _USAGE_CACHE_LOCK = threading.Lock()
 _USAGE_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 
 AUTO_MODEL_SENTINELS = frozenset({"", "auto", "openrouter/auto"})
-RETIRED_OPENROUTER_MODELS = frozenset({"google/gemini-2.0-flash-lite-001"})
+RETIRED_OPENROUTER_MODELS = frozenset({"google/gemini-2.0-flash-lite-001", "google/gemini-2.5-flash"})
 
 _CATALOG_TTL_SECONDS = 6 * 3600
 _TRANSIENT_FAILURE_TTL_SECONDS = 60
