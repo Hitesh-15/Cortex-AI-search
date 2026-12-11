@@ -2,6 +2,12 @@
 
 All notable changes, continuous architectural improvements, and daily/weekly feature updates to **Cortex** ([ai.ambulkar.com](https://ai.ambulkar.com)) are documented in this file.
 
+## 🛡️ [v7.4.8] — 2026-12-10
+### **Live Intelligence Label, Live Date/Source Grounding & Real OpenRouter Cost**
+1. **Clean Product Copy (`src/core/local_ai_gateway.js`, `src/core/demo_proxy_client.js`, `workers/demo_proxy_core.js`)**: Updated the public cloud answer label from `"Answered by the public demo"` to **`Live Intelligence`** and replaced `"Live demo is off"` / `"Demo monthly limit reached"` with `"Live Intelligence is paused"` and `"Monthly budget limit reached"`.
+2. **Live Date, 8-Ticker & Web-Source Grounding (`src/core/local_ai_gateway.js`, `src/core/demo_proxy_client.js`, `src/core/owner_backend_client.js`, `workers/demo_proxy_core.js`, `cortex_server.py`)**: Both `Live Intelligence` and `Answered by your laptop` now receive the current date/time, the populated 8-ticker snapshot (`Gold`, `Silver`, `Copper`, `Oil`, `S&P 500`, `NASDAQ`, `US 10Y`, `VIX`), and up to 6 retrieved web sources (`[1]..[N]`) bounded safely within budget (`<= 3,200` chars context on the Worker, zero KV storage of context/questions) so Executive Daily Digests and live news queries cite verified current data.
+3. **Exact OpenRouter `usage.cost` & Latency on Laptop Answers (`cortex_server.py`, `src/core/owner_backend_client.js`)**: `POST /api/public/chat` and `/api/owner/public-chat` now settle using OpenRouter's reported `usage.cost` (`cost_source: "openrouter"`) whenever provided and return `prompt_tokens`, `completion_tokens`, `total_tokens`, and `latency_ms` instead of falling back to worst-case `$15/$75` estimates.
+
 ## 🛡️ [v7.4.7] — 2026-12-10
 ### **Fast Laptop Reachability Probe & Private Network Access CORS**
 1. **Fast `/api/config` Reachability Check (`src/core/owner_backend_client.js`)**: Switched `CortexOwnerBackend.probe()` from `/health?format=json` (~2.35s synchronous Ollama/SQLite health sweep) to lightweight `GET /api/config` (~120ms) so live laptops respond well inside `PROBE_MS = 1200ms` while sleeping laptops still fall back cleanly, and raised `CHAT_MS` from `8000` to `20000`.

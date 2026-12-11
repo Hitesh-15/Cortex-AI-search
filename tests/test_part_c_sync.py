@@ -115,11 +115,82 @@ for (const file of [
         self.assertEqual(by_id["t1"]["title"], "local newer")
         self.assertIn("t2", by_id)
         self.assertIn("t3", by_id)
-        self.assertEqual(out["fallen"]["status"], "Answered by the public demo")
+        self.assertEqual(out["fallen"]["status"], "Live Intelligence")
         self.assertTrue(any(url.endswith("/api/demo/chat") for url in out["fetches"]))
         self.assertTrue(all("openrouter.ai" not in url for url in out["fetches"]))
         self.assertEqual(out["laptop"]["status"], "Answered by your laptop")
         self.assertTrue(out["paused"])
+
+    def test_laptop_public_chat_reports_exact_openrouter_cost_tokens_and_latency(self) -> None:
+        from unittest.mock import patch
+
+        class _FakeResp:
+            def __init__(self, status_code: int, body: dict):
+                self.status_code = status_code
+                self._body = body
+                self.content = json.dumps(body).encode("utf-8")
+
+            def json(self):
+                return self._body
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = AppConfig(
+                host="127.0.0.1",
+                port=0,
+                db_path=Path(tmp) / "owner_cost.db",
+                install_settings_path=Path(tmp) / "install.json",
+                openrouter_api_key="sk-or-dummy-testkey-placeholder99",
+                cloud_calls_enabled=True,
+            )
+            srv, ctx, _thread = start_server(host="127.0.0.1", port=0, config=cfg)
+            base = f"http://127.0.0.1:{srv.server_address[1]}"
+            captured_payload: dict = {}
+            real_post = requests.post
+
+            def _fake_openrouter_post(url, headers=None, json=None, timeout=30, **kwargs):
+                if "openrouter.ai" not in str(url):
+                    return real_post(url, headers=headers, json=json, timeout=timeout, **kwargs)
+                captured_payload["json"] = json
+                return _FakeResp(
+                    200,
+                    {
+                        "model": "deepseek/deepseek-v4.1-flash-1017",
+                        "choices": [{"message": {"content": "Verified live response [1]."}}],
+                        "usage": {
+                            "prompt_tokens": 310,
+                            "completion_tokens": 55,
+                            "total_tokens": 365,
+                            "cost": 0.00042,
+                        },
+                    },
+                )
+
+            try:
+                with (
+                    patch("private_assistant.cost_controls.fetch_openrouter_usage", return_value={"ok": True, "usage_usd": 0.01}),
+                    patch("cortex_server.resolve_best_openrouter_model", return_value={"mode": "auto", "model": "openrouter/auto"}),
+                    patch("cortex_server.requests.post", side_effect=_fake_openrouter_post),
+                ):
+                    r = requests.post(
+                        f"{base}/api/owner/public-chat",
+                        json={"prompt": "What happened today?", "data_scope": "public"},
+                        headers={"Origin": "https://ai.ambulkar.com"},
+                        timeout=5,
+                    )
+                self.assertEqual(r.status_code, 200, r.text)
+                body = r.json()
+                self.assertEqual(body["cost_source"], "openrouter")
+                self.assertAlmostEqual(body["estimated_cost_usd"], 0.00042, places=6)
+                self.assertEqual(body["prompt_tokens"], 310)
+                self.assertEqual(body["completion_tokens"], 55)
+                self.assertEqual(body["total_tokens"], 365)
+                self.assertGreaterEqual(body["latency_ms"], 1)
+                sys_msg = captured_payload["json"]["messages"][0]["content"]
+                self.assertIn("Current UTC date/time:", sys_msg)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+                ctx.close()
 
 
 class TestOwnerTailnetApi(unittest.TestCase):

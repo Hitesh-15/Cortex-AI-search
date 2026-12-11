@@ -606,13 +606,53 @@ class CortexLocalAIGatewayEngine {
         };
     }
 
+    buildPublicGroundingContext(sources) {
+        const lines = [];
+        const now = new Date();
+        const temporal = (typeof window !== 'undefined' && window.cortexTemporal) ? window.cortexTemporal : null;
+        try {
+            const localDate = now.toLocaleString('en-US', { dateStyle: 'full', timeStyle: 'short' });
+            lines.push(`Current date/time: ${localDate} (UTC: ${now.toISOString()})`);
+        } catch (e) {
+            lines.push(`Current UTC date/time: ${now.toISOString()}`);
+        }
+        if (temporal && temporal.state && temporal.state.marketData) {
+            const mParts = [];
+            for (const key of ['gold', 'silver', 'copper', 'oil', 'sp500', 'nasdaq', 'us10y', 'vix']) {
+                const slot = temporal.state.marketData[key];
+                if (slot && slot.val && slot.val !== '—') {
+                    mParts.push(`${slot.label || key}: ${slot.val}${slot.change ? ` (${slot.change})` : ''}`);
+                }
+            }
+            if (mParts.length > 0) {
+                lines.push(`Live Market Tickers: ${mParts.join(' | ')}`);
+            }
+        }
+        const safeSources = Array.isArray(sources) ? sources.slice(0, 6) : [];
+        if (safeSources.length > 0) {
+            lines.push('Retrieved Public Sources:');
+            safeSources.forEach((src, idx) => {
+                if (!src) return;
+                const num = src.num || (idx + 1);
+                const title = String(src.title || '').replace(/\s+/g, ' ').trim().slice(0, 140);
+                const dom = String(src.domain || '').trim();
+                const snip = String(src.snippet || '').replace(/\s+/g, ' ').trim().slice(0, 220);
+                if (title || snip) {
+                    lines.push(`[${num}] ${title}${dom ? ` (${dom})` : ''}${snip ? `: ${snip}` : ''}`);
+                }
+            });
+        }
+        return lines.join('\n').slice(0, 2800);
+    }
+
     async answerViaOwnerLaptop(query, sources, options = {}) {
         const owner = (typeof window !== 'undefined') ? window.CortexOwnerBackend : null;
         if (!owner || typeof owner.baseUrl !== 'function' || !owner.baseUrl()) return null;
         if (this.classifyDataScope((options && options.dataScope) || 'public') !== 'public') return null;
         let result = null;
+        const context = this.buildPublicGroundingContext(sources);
         try {
-            result = await owner.ask(String(query || ''), (options && options.explicitModel) || '');
+            result = await owner.ask(String(query || ''), (options && options.explicitModel) || '', context);
         } catch (e) {
             return null;
         }
@@ -645,7 +685,11 @@ class CortexLocalAIGatewayEngine {
             statusLine,
             modelUsed: result.model || 'laptop',
             costUSD: Number(result.cost_usd || 0),
-            costSource: result.cost_source || 'estimated'
+            costSource: result.cost_source || 'estimated',
+            promptTokens: Number(result.prompt_tokens || 0),
+            completionTokens: Number(result.completion_tokens || 0),
+            totalTokens: Number(result.total_tokens || 0),
+            latencyMs: Number(result.latency_ms || 0)
         };
     }
 
@@ -665,14 +709,15 @@ class CortexLocalAIGatewayEngine {
             error: message
         });
         if (!proxy || typeof proxy.chat !== 'function') {
-            return off('Live demo is off');
+            return off('Live Intelligence is paused');
         }
         if (this.classifyDataScope((options && options.dataScope) || 'public') !== 'public') {
-            return off('Live demo is off');
+            return off('Live Intelligence is paused');
         }
         let result = null;
+        const context = this.buildPublicGroundingContext(sources);
         try {
-            result = await proxy.chat(String(query || ''));
+            result = await proxy.chat(String(query || ''), '', context);
         } catch (e) {
             result = null;
         }
@@ -682,7 +727,7 @@ class CortexLocalAIGatewayEngine {
         if (result && result.ok && String(result.answer || '').trim()) {
             const text = String(result.answer).trim();
             const formatted = typeof formatAIResponseHTML === 'function' ? formatAIResponseHTML(text, sources) : text;
-            const statusLine = 'Answered by the public demo';
+            const statusLine = 'Live Intelligence';
             const safeStatus = typeof escapeHTML === 'function' ? escapeHTML(statusLine) : statusLine;
             return {
                 active: true,
@@ -690,7 +735,7 @@ class CortexLocalAIGatewayEngine {
                 html: `<div class="cortex-status-line" data-status-mode="demo_proxy" style="background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.30); padding: 8px 12px; border-radius: 8px; margin-bottom: 12px; color: #38bdf8; font-size: 0.82rem; font-weight: 600;"><i class="fa-solid fa-tower-broadcast"></i> ${safeStatus}</div>${formatted}`,
                 routeMode: 'demo_proxy',
                 statusLine,
-                modelUsed: result.model || 'public-demo',
+                modelUsed: result.model || 'Live Intelligence',
                 costUSD: Number(result.cost_usd || 0),
                 costSource: result.cost_source || 'estimated',
                 promptTokens: Number(result.prompt_tokens || 0),
@@ -702,7 +747,7 @@ class CortexLocalAIGatewayEngine {
         const code = result && result.code;
         const message = (proxy.visitorMessage && code)
             ? proxy.visitorMessage(code)
-            : 'Live demo is off';
+            : 'Live Intelligence is paused';
         return off(message);
     }
 

@@ -1079,7 +1079,15 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             if not prompt:
                 self._send_json(400, format_error("EMPTY_PROMPT", "Prompt cannot be empty.", "Enter a question or instruction."))
                 return
-            system_prompt = str(body.get("system_prompt") or "")
+            system_prompt = str(body.get("system_prompt") or "").strip()
+            utc_now_str = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+            if "Current UTC date/time:" not in system_prompt:
+                prefix = (
+                    f"Current UTC date/time: {utc_now_str}. "
+                    "Answer the public question directly and concisely using the live market snapshot "
+                    "and numbered web sources [1]..[N] when provided. Cite sources inline as [1], [2]."
+                )
+                system_prompt = f"{prefix}\n{system_prompt}".strip() if system_prompt else prefix
             data_scope = str(body.get("data_scope") or "personal")
             model = str(body.get("model") or get_user_settings(self.ctx.conn, uid).get("ollama_model") or self.ctx.config.ollama_default_model)
             wait_sec = float(body.get("wait_seconds") if body.get("wait_seconds") is not None else 0.15)
@@ -1196,7 +1204,15 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                     chosen_model = "openrouter/auto"
                     resolved_meta = {}
                 auto_selected = True
-            system_prompt = str(body.get("system_prompt") or "")
+            system_prompt = str(body.get("system_prompt") or "").strip()
+            utc_now_str = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+            if "Current UTC date/time:" not in system_prompt:
+                prefix = (
+                    f"Current UTC date/time: {utc_now_str}. "
+                    "Answer the public question directly and concisely using the live market snapshot "
+                    "and numbered web sources [1]..[N] when provided. Cite sources inline as [1], [2]."
+                )
+                system_prompt = f"{prefix}\n{system_prompt}".strip() if system_prompt else prefix
             max_prompt_chars = DEFAULT_MAX_OPENROUTER_INPUT_CHARS
             if len(system_prompt) > max_prompt_chars // 2:
                 system_prompt = system_prompt[: max_prompt_chars // 2]
@@ -1285,6 +1301,7 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                 }
                 if used_web_plugin:
                     req_json["plugins"] = [{"id": "web", "max_results": web_max_results}]
+                started_at = time.monotonic()
                 resp = requests.post(
                     or_url,
                     headers=or_headers,
@@ -1351,7 +1368,19 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                     model=model_used,
                     catalog_meta=resolved_meta,
                 )
-                settle_openrouter_spend(self.ctx.conn, reservation_id, prompt_tokens, completion_tokens, est_usd, model=model_used)
+                final_usd = est_usd
+                cost_source = "estimated"
+                reported_cost = usage_obj.get("cost")
+                if reported_cost is not None and reported_cost != "":
+                    try:
+                        c_val = float(reported_cost)
+                        if c_val >= 0 and c_val == c_val and c_val != float("inf"):
+                            final_usd = round(c_val, 6)
+                            cost_source = "openrouter"
+                    except (TypeError, ValueError):
+                        pass
+                latency_ms = max(1, int((time.monotonic() - started_at) * 1000))
+                settle_openrouter_spend(self.ctx.conn, reservation_id, prompt_tokens, completion_tokens, final_usd, model=model_used)
                 settled = True
                 self._send_json(
                     200,
@@ -1362,7 +1391,12 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                         "auto_selected": auto_selected,
                         "web_search_used": used_web_plugin,
                         "citations": citations,
-                        "estimated_cost_usd": round(est_usd, 6),
+                        "estimated_cost_usd": round(final_usd, 6),
+                        "cost_source": cost_source,
+                        "prompt_tokens": prompt_tokens,
+                        "completion_tokens": completion_tokens,
+                        "total_tokens": prompt_tokens + completion_tokens,
+                        "latency_ms": latency_ms,
                         "via": "openrouter_public",
                     },
                 )
