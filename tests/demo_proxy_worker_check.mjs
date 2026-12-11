@@ -314,6 +314,26 @@ const enabled = { DEMO_PROXY_ENABLED: "true", OPENROUTER_API_KEY: SECRET };
         headers: { Origin: "https://evil.example" },
     }), enabled, { store, tickerFetchImpl, now: NOW });
     check("tickers origin allowlist enforced", badTickers.status === 403);
+
+    const nullPriceStore = createMemoryStore();
+    const nullRes = await handleDemoProxy(new Request("https://proxy.example/api/demo/tickers", {
+        method: "GET",
+        headers: { Origin: "https://ai.ambulkar.com" },
+    }), enabled, {
+        store: nullPriceStore,
+        now: NOW,
+        tickerFetchImpl: async (url) => {
+            const m = String(url).match(/\/chart\/([^?]+)/);
+            const sym = m ? m[1] : "";
+            if (sym === "HG=F") {
+                return new Response(JSON.stringify({ chart: { result: [{ meta: { regularMarketPrice: null, chartPreviousClose: 4.9 } }] } }), { status: 200 });
+            }
+            const pair = mockPrices[sym];
+            return new Response(JSON.stringify({ chart: { result: [{ meta: { regularMarketPrice: pair[0], chartPreviousClose: pair[1] } }] } }), { status: 200 });
+        },
+    });
+    const nullJson = await nullRes.json();
+    check("null regularMarketPrice is omitted rather than formatted as $0.00", nullJson.tickers && nullJson.tickers.copper === undefined && Object.keys(nullJson.tickers).length === 7, JSON.stringify(nullJson));
 }
 
 console.log(JSON.stringify({ ok: true, checks: checks.length }));

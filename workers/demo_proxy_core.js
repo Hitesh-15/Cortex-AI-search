@@ -393,9 +393,11 @@ function parseYahooTicker(spec, payload) {
         ? payload.chart.result[0]
         : null;
     const meta = result && result.meta && typeof result.meta === "object" ? result.meta : null;
-    const price = meta ? Number(meta.regularMarketPrice) : NaN;
+    const rawPrice = meta ? meta.regularMarketPrice : null;
+    const price = (rawPrice === null || rawPrice === undefined || String(rawPrice).trim() === "") ? NaN : Number(rawPrice);
     if (!Number.isFinite(price)) return null;
-    const prevRaw = meta ? Number(meta.chartPreviousClose ?? meta.previousClose) : NaN;
+    const rawPrev = meta ? (meta.chartPreviousClose ?? meta.previousClose) : null;
+    const prevRaw = (rawPrev === null || rawPrev === undefined || String(rawPrev).trim() === "") ? NaN : Number(rawPrev);
     const prevVal = Number.isFinite(prevRaw) && prevRaw > 0 ? prevRaw : price;
     const pct = prevVal ? ((price - prevVal) / prevVal) * 100 : 0;
     const signPct = `${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%`;
