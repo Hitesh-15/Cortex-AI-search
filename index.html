@@ -283,10 +283,7 @@
                             Synthesize deep answers, verified citations, and autonomous deliverable reports across live
                             web & market intelligence.
                         </p>
-                        <div id="demoStatusPanel" data-demo-status="off" style="margin: 14px auto 0; max-width: 720px; padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(148, 163, 184, 0.28); background: rgba(15, 23, 42, 0.35); color: #cbd5e1; font-size: 0.78rem; line-height: 1.45; text-align: center;">
-                            <span id="demoStatusText">Live demo is off</span>
-                            <span id="threadSyncStatus" style="display: block; margin-top: 2px; color: #94a3b8;"></span>
-                        </div>
+                        <span id="threadSyncStatus" style="display: block; margin: 8px auto 0; max-width: 720px; text-align: center; font-size: 0.75rem; color: #94a3b8;"></span>
 
                         <!-- CLEAN BLOCK SECTION: TRENDING RESEARCH PROMPT CARDS -->
                         <div class="trending-research-section">
@@ -1232,9 +1229,16 @@
                     style="background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.38); border-radius: 8px; padding: 12px 16px; margin-bottom: 14px;">
                     <div
                         style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-                        <strong style="color: #34d399; font-size: 0.95rem;">🛡️ Version 7.4.4 (Dynamic Live Cheap Model Selection)</strong>
+                        <strong style="color: #34d399; font-size: 0.95rem;">🛡️ Version 7.4.5 (Live 8-Ticker Public Top Bar &amp; Clean Hero)</strong>
                         <span
                             style="font-size: 0.72rem; color: #34d399; background: rgba(52, 211, 153, 0.15); padding: 2px 8px; border-radius: 12px; font-weight: 600;">LATEST</span>
+                    </div>
+                    <p style="margin: 0; font-size: 0.82rem; color: #cbd5e1;">Added a free 5-minute KV-cached <code>GET /api/demo/tickers</code> route on the public Worker so all 8 header market pills (Gold, Silver, Copper, Oil, S&amp;P 500, NASDAQ, US 10Y, VIX) populate live on the static public site with zero API key or OpenRouter spend, and removed the hero demo-counter banner for a cleaner search workspace.</p>
+                </div>
+                <div
+                    style="background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 8px; padding: 12px 16px; margin-bottom: 14px;">
+                    <div style="margin-bottom: 4px;">
+                        <strong style="color: #38bdf8; font-size: 0.95rem;">🛡️ Version 7.4.4 (Dynamic Live Cheap Model Selection)</strong>
                     </div>
                     <p style="margin: 0; font-size: 0.82rem; color: #cbd5e1;">The public demo Worker now discovers the newest active cheap OpenAI/Google text model on the go from OpenRouter's free live catalog (cached 24 hours in Workers KV, hard-capped at <code>$0.50/$2.50</code> per 1M tokens) with automatic fallback across candidates and reasoning/temperature parameter detection. Stale or retired hardcoded defaults never break visitor searches, while <code>openrouter/auto</code> is not a permitted visitor model and all spend/rate caps (<code>600</code> tokens, <code>10/visitor/day</code>, <code>100/day</code>, <code>$5/month</code>) remain enforced.</p>
                 </div>
@@ -1684,7 +1688,7 @@
     <script src="src/core/browser_spend_guard.js?v=7.4.1"></script>
     <script src="src/core/thread_merge.js?v=7.4.3"></script>
     <script src="src/core/owner_backend_client.js?v=7.4.3"></script>
-    <script src="src/core/demo_proxy_client.js?v=7.4.4"></script>
+    <script src="src/core/demo_proxy_client.js?v=7.4.5"></script>
     <script src="src/core/local_ai_gateway.js?v=7.4.4"></script>
     <script src="src/retrieval/institutional_radar.js?v=7.3.3"></script>
     <script src="src/core/autonomous_bot.js?v=7.4.1"></script>
@@ -1694,7 +1698,7 @@
     <script src="src/core/private_assistant_client.js?v=7.4.1"></script>
     <script src="src/core/private_stage2_ui.js?v=7.3.9"></script>
     <!-- Application Script -->
-    <script src="app.js?v=7.4.4"></script>
+    <script src="app.js?v=7.4.5"></script>
 </body>
 
 </html>

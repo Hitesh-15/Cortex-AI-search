@@ -2,6 +2,11 @@
 
 All notable changes, continuous architectural improvements, and daily/weekly feature updates to **Cortex** ([ai.ambulkar.com](https://ai.ambulkar.com)) are documented in this file.
 
+## 🛡️ [v7.4.5] — 2026-12-10
+### **Live 8-Ticker Public Top Bar & Clean Hero Layout**
+1. **Free Live Market Tickers on Public Site (`workers/demo_proxy_core.js`, `src/core/demo_proxy_client.js`, `app.js`)**: Added a read-only `GET /api/demo/tickers` endpoint (5-minute KV cache, `tickers:v1`, zero API keys or OpenRouter spend) that fetches all 8 header quotes (`gold`, `silver`, `copper`, `oil`, `sp500`, `nasdaq`, `us10y`, `vix`) from public Yahoo Finance charts so Copper, Oil, S&P 500, NASDAQ, US 10Y, and VIX populate live on `ai.ambulkar.com` without browser CORS failures (`CoinGecko` stays as a secondary Gold/Silver fallback).
+2. **Cleaner Hero (`index.html`, `src/core/demo_proxy_client.js`)**: Removed the `#demoStatusPanel` (`"Public demo on · ..."` / `"Live demo is off"`) banner from the home hero while preserving `#threadSyncStatus` for Tailscale thread sync feedback and keeping `GET /api/demo/status` available on demand.
+
 ## 🛡️ [v7.4.4] — 2026-12-10
 ### **Dynamic Live Cheap Model Selection for the Public Demo Proxy (PR Pending)**
 1. **Live Catalog Discovery (`workers/demo_proxy_core.js`)**: Instead of pinning a static model ID that can retire upstream, the public demo Worker now discovers active OpenAI/Google text models on the go from OpenRouter's free live `/api/v1/models` catalog (no key needed) and caches the vetted shortlist for 24 hours in Workers KV (`catalog:models:v1`).
