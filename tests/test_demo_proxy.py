@@ -410,6 +410,7 @@ ctx.cortexTemporal.markFeedSynced = () => {};
     def test_frontier_models_showcase_and_live_refresh(self) -> None:
         main_html = (REPO_ROOT / "index.html").read_text(encoding="utf-8")
         self.assertIn('id="frontierModelsSection"', main_html)
+        self.assertIn('id="frontierModelsDock"', main_html)
         self.assertIn('id="frontierModelsStrip"', main_html)
         self.assertIn('id="btnRefreshModels"', main_html)
         self.assertNotIn('id="demoStatusPanel"', main_html)
@@ -520,8 +521,9 @@ vm.runInContext(fs.readFileSync("app.js", "utf8"), ctx);
   const okRefresh = await ctx.fetchLatestModelsAuto(true);
   const stripRefreshed = els.frontierModelsStrip.innerHTML;
   const atIdsRefreshed = vm.runInContext("AT_MENTION_MODELS.map(m => m.id)", ctx);
+  const shortDeepSeek = ctx.formatFrontierShortName("DeepSeek: DeepSeek V4.1 Flash 1017", "deepseek/deepseek-v4.1-flash-1017");
   console.log(JSON.stringify({
-    okInit, okRefresh, calls, stripInitial, syncLabelInitial, atIds, liveIds, carbonMenu, mythosMenu, selectedVal, edgeStrip, stripRefreshed, atIdsRefreshed
+    okInit, okRefresh, calls, stripInitial, syncLabelInitial, atIds, liveIds, carbonMenu, mythosMenu, selectedVal, edgeStrip, stripRefreshed, atIdsRefreshed, shortDeepSeek
   }));
 })().catch((err) => { console.error(err); process.exit(1); });
 """
@@ -538,6 +540,10 @@ vm.runInContext(fs.readFileSync("app.js", "utf8"), ctx);
         self.assertIn("anthropic/claude-mythos-5.2", out["mythosMenu"])
         self.assertNotIn("applyChosenMentionTag('", out["mythosMenu"])
         self.assertIn("Gemini 4 Neon", out["stripInitial"])
+        self.assertIn("frontier-dot-google", out["stripInitial"])
+        self.assertNotIn("frontier-model-family", out["stripInitial"])
+        self.assertNotIn("frontier-model-new", out["stripInitial"])
+        self.assertEqual(out["shortDeepSeek"], "DeepSeek V4.1 Flash")
         self.assertIn("Synced ", out["syncLabelInitial"])
         self.assertEqual(out["selectedVal"], "@google/gemini-4-neon ")
         self.assertNotIn("NaN", out["edgeStrip"])
