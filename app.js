@@ -1678,7 +1678,12 @@ function formatCompactContext(ctxLen) {
 
 function formatFrontierShortName(name, id) {
     const raw = String(name || id || "").trim();
-    return raw.replace(/^(?:Google|Anthropic|OpenAI|DeepSeek|Qwen|SpaceXSI|xAI|Meta(?:\s+Llama)?)\s*:\s*/i, "").trim() || raw;
+    const cleaned = raw
+        .replace(/^(?:Google|Anthropic|OpenAI|DeepSeek|Qwen|SpaceXSI|xAI|Meta(?:\s+Llama)?)\s*:\s*/i, "")
+        .replace(/(?:\s+|-)20?\d{3}$/, "")
+        .replace(/\s+\d{4}$/, "")
+        .trim();
+    return cleaned || raw;
 }
 
 function parseFiniteNonNegPrice(val) {
@@ -1821,6 +1826,14 @@ function selectFrontierModelPill(modelId) {
     if (typeof input.setSelectionRange === "function") {
         input.setSelectionRange(len, len);
     }
+    const strip = typeof document !== "undefined" ? document.getElementById("frontierModelsStrip") : null;
+    if (strip && typeof strip.querySelectorAll === "function") {
+        strip.querySelectorAll(".frontier-model-pill").forEach((pill) => {
+            if (pill && pill.classList && typeof pill.getAttribute === "function") {
+                pill.classList.toggle("active", pill.getAttribute("data-model-id") === cleanId);
+            }
+        });
+    }
     closeAtMentionMenu();
 }
 window.selectFrontierModelPill = selectFrontierModelPill;
@@ -1829,16 +1842,18 @@ function renderFrontierModelsShowcase(latestByFamily, syncedAt) {
     if (typeof document === "undefined") return;
     const strip = document.getElementById("frontierModelsStrip");
     const syncLabel = document.getElementById("frontierSyncLabel");
-    if (syncLabel) {
-        let labelText = "Auto-Sync";
-        if (syncedAt) {
-            const dt = new Date(syncedAt);
-            if (!isNaN(dt.getTime())) {
-                labelText = `Synced ${dt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
-            }
+    const syncBadge = document.getElementById("frontierSyncBadge");
+    const btnRefresh = document.getElementById("btnRefreshModels");
+    let labelText = "Auto-Sync";
+    if (syncedAt) {
+        const dt = new Date(syncedAt);
+        if (!isNaN(dt.getTime())) {
+            labelText = `Synced ${dt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
         }
-        syncLabel.textContent = labelText;
     }
+    if (syncLabel) syncLabel.textContent = labelText;
+    if (syncBadge) syncBadge.title = `Auto-synced live from OpenRouter • ${labelText}`;
+    if (btnRefresh) btnRefresh.title = `Sync newly launched models now (${labelText})`;
     if (!strip) return;
 
     let items = Array.isArray(latestByFamily) && latestByFamily.length > 0
@@ -1857,13 +1872,15 @@ function renderFrontierModelsShowcase(latestByFamily, syncedAt) {
         }
     }
 
-    const nowSec = Math.floor(Date.now() / 1000);
+    const inputEl = document.getElementById("searchInput");
+    const currentInput = inputEl ? String(inputEl.value || "").trim() : "";
+    const activeMatch = currentInput.match(/^@([a-zA-Z0-9\.\-\_\:\/]+)/);
+    const activeModelId = activeMatch ? activeMatch[1] : "";
+
     const pillsHtml = items.slice(0, 7).map((m) => {
         const id = String(m.id || m.tag || "").replace(/^@/, "");
         const shortName = formatFrontierShortName(m.name, id);
-        const famLabel = String(m.familyLabel || m.family || "");
-        const createdSec = parseNonNegInt(m.created);
-        const isNew = createdSec > 0 && (nowSec - createdSec) <= 30 * 86400;
+        const famClass = String(m.family || "").toLowerCase().replace(/[^a-z0-9-]/g, "");
         const pIn = parseFiniteNonNegPrice(m.promptPerM);
         const pOut = parseFiniteNonNegPrice(m.completionPerM);
         const ctx = formatCompactContext(parseNonNegInt(m.contextLength ?? m.context_length));
@@ -1871,15 +1888,14 @@ function renderFrontierModelsShowcase(latestByFamily, syncedAt) {
             ? `$${pIn.toFixed(2)}/$${pOut.toFixed(2)} per 1M${ctx ? ` · ${ctx}` : ""}`
             : ctx);
         const tip = detail ? `@${id} · ${detail}` : `@${id}`;
-        return `<button type="button" class="frontier-model-pill" data-model-id="${escapeHTML(id)}" title="${escapeHTML(tip)}" onclick="selectFrontierModelPill(this.getAttribute('data-model-id'))">
-            <span class="frontier-model-dot"></span>
+        const activeCls = activeModelId && activeModelId === id ? " active" : "";
+        return `<button type="button" class="frontier-model-pill${activeCls}" data-model-id="${escapeHTML(id)}" title="${escapeHTML(tip)}" onclick="selectFrontierModelPill(this.getAttribute('data-model-id'))">
+            <span class="frontier-model-dot${famClass ? ` frontier-dot-${famClass}` : ""}"></span>
             <span class="frontier-model-name">${escapeHTML(shortName)}</span>
-            ${famLabel ? `<span class="frontier-model-family">${escapeHTML(famLabel)}</span>` : ""}
-            ${isNew ? `<span class="frontier-model-new">NEW</span>` : ""}
         </button>`;
     }).join("");
 
-    strip.innerHTML = `${pillsHtml}<button type="button" class="frontier-model-pill frontier-model-all-pill" onclick="openAtMentionPicker()" title="Browse all synced OpenRouter frontier models"><i class="fa-solid fa-at"></i><span>All Models</span></button>`;
+    strip.innerHTML = pillsHtml;
 }
 window.renderFrontierModelsShowcase = renderFrontierModelsShowcase;
 

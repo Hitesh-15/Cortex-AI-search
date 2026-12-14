@@ -2,6 +2,10 @@
 
 All notable changes, continuous architectural improvements, and daily/weekly feature updates to **Cortex** ([ai.ambulkar.com](https://ai.ambulkar.com)) are documented in this file.
 
+## 🛡️ [v7.4.10] — 2026-12-11
+### **Sleek Single-Row Frontier Models Glass Dock**
+1. **Single-Row Glass Model Dock (`index.html`, `styles.css`, `app.js`)**: Replaced the two-row pill stack and duplicate section header on the hero with a sleek, minimal single-row glass rail featuring color-coded lab dots (`Google`, `OpenAI`, `Anthropic`, `DeepSeek`, `Qwen`, `xAI`, `Meta`), stripped trailing date suffixes on short model names, active pill highlighting, and integrated `@ All` and compact Sync icon controls.
+
 ## 🛡️ [v7.4.9] — 2026-12-11
 ### **Auto-Synced Latest Frontier Models Showcase & Live `@` Catalog**
 1. **Free Auto-Synced OpenRouter Frontier Route (`workers/demo_proxy_core.js`)**: Added `GET /api/demo/models` (30-minute Workers KV cache `frontier:models:v1`, `$0.00` spend, zero API key sent to OpenRouter) to automatically discover and sort the newest text-capable models across OpenAI, Anthropic Claude, Google Gemini, DeepSeek, Qwen, xAI Grok, and Meta Llama (e.g., `google/gemini-4-neon`, `google/gemini-4-hydrogen`, `google/gemini-4-carbon`, `anthropic/claude-fable-5.2`, `anthropic/claude-mythos-5.2`, `openai/gpt-6.2-astra-pro`), plus `?refresh=1` (with 60s cooldown) to pull newly launched models immediately and refresh the cheap visitor catalog TTL (reduced to 1 hour).
