@@ -2,6 +2,10 @@
 
 All notable changes, continuous architectural improvements, and daily/weekly feature updates to **Cortex** ([ai.ambulkar.com](https://ai.ambulkar.com)) are documented in this file.
 
+## 🛡️ [v7.4.12] — 2026-12-14
+### **Mark `lab.ambulkar.com` Deployed & Live**
+1. **Deployment Docs & Progress (`docs/deployment/LAB-DEPLOYMENT-PLAN.md`, `PROGRESS.md`, `tests/test_showcase.py`)**: Updated `LAB-DEPLOYMENT-PLAN.md`, `PROGRESS.md` (Phase F & `v7.4.11`), and `test_showcase.py` to reflect that `https://lab.ambulkar.com` is live on Firebase Hosting Spark (`$0.00/mo`) while keeping `ambulkar.com` untouched on its placeholder.
+
 ## 🛡️ [v7.4.11] — 2026-12-14
 ### **`lab.ambulkar.com` Static Firebase Hosting Prep**
 1. **Isolated Static Hosting Config (`firebase.json`, `.gitignore`)**: Added `firebase.json` serving only `showcase/site/` with strict security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`), while keeping `.firebaserc` and `.firebase/` gitignored so no Firebase project ID or credential is ever committed to public git.
