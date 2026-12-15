@@ -2,6 +2,11 @@
 
 All notable changes, continuous architectural improvements, and daily/weekly feature updates to **Cortex** ([ai.ambulkar.com](https://ai.ambulkar.com)) are documented in this file.
 
+## 🛡️ [v7.4.11] — 2026-12-14
+### **`lab.ambulkar.com` Static Firebase Hosting Prep**
+1. **Isolated Static Hosting Config (`firebase.json`, `.gitignore`)**: Added `firebase.json` serving only `showcase/site/` with strict security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`), while keeping `.firebaserc` and `.firebase/` gitignored so no Firebase project ID or credential is ever committed to public git.
+2. **Showcase Banner & Isolation Test (`showcase/site/index.html`, `tests/test_showcase.py`)**: Removed `"NOT DEPLOYED"` from the `lab.ambulkar.com` banner (preserving the `"SYNTHETIC DEMO SANDBOX — sample data"` notice) and added automated checks verifying `firebase.json` serves only `showcase/site` with zero secrets or project IDs.
+
 ## 🛡️ [v7.4.10] — 2026-12-11
 ### **Sleek Single-Row Frontier Models Glass Dock**
 1. **Single-Row Glass Model Dock (`index.html`, `styles.css`, `app.js`)**: Replaced the two-row pill stack and duplicate section header on the hero with a sleek, minimal single-row glass rail featuring color-coded lab dots (`Google`, `OpenAI`, `Anthropic`, `DeepSeek`, `Qwen`, `xAI`, `Meta`), stripped trailing date suffixes on short model names, active pill highlighting, and integrated `@ All` and compact Sync icon controls.
