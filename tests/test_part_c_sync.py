@@ -54,7 +54,7 @@ const ctx = {
   crypto: { getRandomValues: (arr) => arr.fill(1), subtle: { digest: async () => new Uint8Array(32) } },
   fetch: async (url, opts = {}) => {
     fetchCalls.push({ url: String(url), body: opts.body ? String(opts.body) : "", headers: opts.headers || {} });
-    if (String(url).includes("/api/config")) return { ok: false, status: 503, json: async () => ({}) };
+    if (String(url).includes("/api/owner/ping")) return { ok: false, status: 503, json: async () => ({}) };
     if (String(url).includes("/api/demo/chat")) {
       return { ok: true, status: 200, json: async () => ({ ok: true, answer: "Demo answer for the public question.", model: "google/gemini-2.5-flash", prompt_tokens: 4, completion_tokens: 5, total_tokens: 9, cost_usd: 0.00001, cost_source: "estimated", latency_ms: 10 }) };
     }
@@ -66,6 +66,7 @@ const ctx = {
 ctx.window = ctx;
 vm.createContext(ctx);
 for (const file of [
+  "src/verification/html_sanitizer.js",
   "src/core/browser_spend_guard.js",
   "src/core/thread_merge.js",
   "src/core/owner_backend_client.js",
@@ -80,14 +81,15 @@ for (const file of [
     [{ id: "t1", title: "local newer", updatedAt: 200, steps: [{ query: "local" }] }, { id: "t2", title: "only local", updatedAt: 50, steps: [] }],
     [{ id: "t1", title: "remote older", updatedAt: 100, steps: [{ query: "remote" }] }, { id: "t3", title: "only remote", updatedAt: 80, steps: [] }]
   );
-  ctx.CORTEX_OWNER_BACKEND_BASE_URL = "https://" + ["laptop", "example-tailnet", "ts", "net"].join(".");
+  ctx.CORTEX_OWNER_BACKEND_BASE_URL = "https://" + ["laptop", "machine", "example", "ts", "net"].join(".");
+  ctx.CORTEX_OWNER_BACKEND_TOKEN = "dummy-owner-token-abcdef99";
   ctx.CORTEX_DEMO_PROXY_BASE_URL = "https://demo.example.test";
   const sources = [{ title: "CPI", domain: "bls.gov", url: "https://www.bls.gov/cpi/", snippet: "Prices.", num: 1 }];
   const fallen = await ctx.synthesizeAIResponse("What is CPI?", sources, "all", "medium", "medium");
   const paused = await ctx.CortexOwnerBackend.syncThreads([{ id: "t9", title: "offline", updatedAt: 1, steps: [] }]);
   ctx.fetch = async (url, opts = {}) => {
-    fetchCalls.push({ url: String(url), body: opts.body ? String(opts.body) : "" });
-    if (String(url).includes("/api/config")) return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    fetchCalls.push({ url: String(url), body: opts.body ? String(opts.body) : "", headers: opts.headers || {} });
+    if (String(url).includes("/api/owner/ping")) return { ok: true, status: 200, json: async () => ({ ok: true }) };
     if (String(url).includes("/api/owner/public-chat")) {
       return { ok: true, status: 200, json: async () => ({ ok: true, text: "The laptop answered from its own environment.", model_used: "google/gemini-2.5-flash", estimated_cost_usd: 0.00002 }) };
     }
@@ -134,6 +136,7 @@ for (const file of [
                 return self._body
 
         with tempfile.TemporaryDirectory() as tmp:
+            owner_tok = "dummy-owner-token-abcdef99"
             cfg = AppConfig(
                 host="127.0.0.1",
                 port=0,
@@ -141,6 +144,8 @@ for (const file of [
                 install_settings_path=Path(tmp) / "install.json",
                 openrouter_api_key="sk-or-dummy-testkey-placeholder99",
                 cloud_calls_enabled=True,
+                owner_tailnet_host="machine.example.ts.net",
+                owner_api_token=owner_tok,
             )
             srv, ctx, _thread = start_server(host="127.0.0.1", port=0, config=cfg)
             base = f"http://127.0.0.1:{srv.server_address[1]}"
@@ -174,7 +179,7 @@ for (const file of [
                     r = requests.post(
                         f"{base}/api/owner/public-chat",
                         json={"prompt": "What happened today?", "data_scope": "public"},
-                        headers={"Origin": "https://ai.ambulkar.com"},
+                        headers={"Origin": "https://ai.ambulkar.com", "X-Cortex-Owner-Token": owner_tok},
                         timeout=5,
                     )
                 self.assertEqual(r.status_code, 200, r.text)
@@ -196,6 +201,7 @@ for (const file of [
 class TestOwnerTailnetApi(unittest.TestCase):
     def test_origin_gate_kill_switch_and_last_edit(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
+            owner_tok = "dummy-owner-token-abcdef99"
             cfg = AppConfig(
                 host="127.0.0.1",
                 port=0,
@@ -203,6 +209,8 @@ class TestOwnerTailnetApi(unittest.TestCase):
                 install_settings_path=Path(tmp) / "install.json",
                 openrouter_api_key="",
                 cloud_calls_enabled=False,
+                owner_tailnet_host="machine.example.ts.net",
+                owner_api_token=owner_tok,
             )
             srv, ctx, _thread = start_server(host="127.0.0.1", port=0, config=cfg)
             base = f"http://127.0.0.1:{srv.server_address[1]}"
@@ -212,39 +220,70 @@ class TestOwnerTailnetApi(unittest.TestCase):
                     headers={
                         "Origin": "https://ai.ambulkar.com",
                         "Access-Control-Request-Method": "POST",
-                        "Access-Control-Request-Headers": "content-type",
+                        "Access-Control-Request-Headers": "content-type, x-cortex-owner-token",
                         "Access-Control-Request-Private-Network": "true",
                     },
                     timeout=5,
                 )
                 self.assertEqual(preflight.status_code, 204)
                 self.assertEqual(preflight.headers.get("Access-Control-Allow-Origin"), "https://ai.ambulkar.com")
+                self.assertIn("X-Cortex-Owner-Token", preflight.headers.get("Access-Control-Allow-Headers", ""))
                 self.assertEqual(preflight.headers.get("Access-Control-Allow-Private-Network"), "true")
 
-                denied_opt = requests.options(
-                    f"{base}/api/owner/public-chat",
-                    headers={
-                        "Origin": "https://evil.example",
-                        "Access-Control-Request-Private-Network": "true",
-                    },
-                    timeout=5,
-                )
-                self.assertEqual(denied_opt.status_code, 403)
-                self.assertIsNone(denied_opt.headers.get("Access-Control-Allow-Private-Network"))
+                for blocked_origin in (
+                    "https://evil.example",
+                    "https://lab.ambulkar.com",
+                    "https://" + ".".join(["unknown-node", "tail999", "ts", "net"]),
+                ):
+                    denied_opt = requests.options(
+                        f"{base}/api/owner/public-chat",
+                        headers={
+                            "Origin": blocked_origin,
+                            "Access-Control-Request-Private-Network": "true",
+                        },
+                        timeout=5,
+                    )
+                    self.assertEqual(denied_opt.status_code, 403, f"Expected 403 OPTIONS for {blocked_origin}")
+                    self.assertIsNone(denied_opt.headers.get("Access-Control-Allow-Private-Network"))
 
-                denied = requests.post(
-                    f"{base}/api/owner/public-chat",
-                    json={"prompt": "What is CPI?", "data_scope": "public"},
-                    headers={"Origin": "https://evil.example"},
+                    denied = requests.post(
+                        f"{base}/api/owner/public-chat",
+                        json={"prompt": "What is CPI?", "data_scope": "public"},
+                        headers={"Origin": blocked_origin, "X-Cortex-Owner-Token": owner_tok},
+                        timeout=5,
+                    )
+                    self.assertEqual(denied.status_code, 403, f"Expected 403 POST for {blocked_origin}")
+                    self.assertEqual(denied.json()["code"], "ORIGIN_NOT_ALLOWED")
+
+                missing_tok = requests.get(
+                    f"{base}/api/owner/threads",
+                    headers={"Origin": "https://machine.example.ts.net"},
                     timeout=5,
                 )
-                self.assertEqual(denied.status_code, 403)
-                self.assertEqual(denied.json()["code"], "ORIGIN_NOT_ALLOWED")
+                self.assertEqual(missing_tok.status_code, 401)
+                self.assertEqual(missing_tok.json()["code"], "OWNER_TOKEN_REQUIRED")
+
+                wrong_tok = requests.post(
+                    f"{base}/api/owner/threads",
+                    json={"id": "t", "title": "x", "messages": [], "updatedAt": 1},
+                    headers={"Origin": "https://machine.example.ts.net", "X-Cortex-Owner-Token": "wrong-token"},
+                    timeout=5,
+                )
+                self.assertEqual(wrong_tok.status_code, 403)
+                self.assertEqual(wrong_tok.json()["code"], "OWNER_TOKEN_INVALID")
+
+                ping_ok = requests.get(
+                    f"{base}/api/owner/ping",
+                    headers={"Origin": "https://machine.example.ts.net", "X-Cortex-Owner-Token": owner_tok},
+                    timeout=5,
+                )
+                self.assertEqual(ping_ok.status_code, 200)
+                self.assertTrue(ping_ok.json()["authenticated"])
 
                 blocked = requests.post(
                     f"{base}/api/owner/public-chat",
                     json={"prompt": "What is CPI?", "data_scope": "public"},
-                    headers={"Origin": "https://ai.ambulkar.com"},
+                    headers={"Origin": "https://ai.ambulkar.com", "X-Cortex-Owner-Token": owner_tok},
                     timeout=5,
                 )
                 self.assertEqual(blocked.status_code, 403)
@@ -254,26 +293,35 @@ class TestOwnerTailnetApi(unittest.TestCase):
                 first = requests.post(
                     f"{base}/api/owner/threads",
                     json={"id": "thread-1", "title": "newer", "messages": [{"query": "new"}], "updatedAt": 5000, "focus_mode": "web"},
-                    headers={"Origin": "http://localhost:8080"},
+                    headers={"Origin": "http://localhost:8080", "X-Cortex-Owner-Token": owner_tok},
                     timeout=5,
                 )
                 self.assertEqual(first.status_code, 200, first.text)
                 older = requests.post(
                     f"{base}/api/owner/threads",
                     json={"id": "thread-1", "title": "older", "messages": [{"query": "old"}], "updatedAt": 1000, "focus_mode": "web"},
-                    headers={"Origin": "http://127.0.0.1:8080"},
+                    headers={"Origin": "http://127.0.0.1:8080", "X-Cortex-Owner-Token": owner_tok},
                     timeout=5,
                 )
                 self.assertEqual(older.status_code, 200, older.text)
                 self.assertEqual(older.json()["thread"]["title"], "newer")
                 listed = requests.get(
                     f"{base}/api/owner/threads",
-                    headers={"Origin": "https://machine.tailnet.ts.net"},
+                    headers={"Origin": "https://machine.example.ts.net", "X-Cortex-Owner-Token": owner_tok},
                     timeout=5,
                 )
                 self.assertEqual(listed.status_code, 200)
                 self.assertEqual(listed.json()["threads"][0]["title"], "newer")
                 self.assertEqual(listed.json()["threads"][0]["messages"][0]["query"], "new")
+
+                ctx.config.owner_api_token = ""
+                unconfigured = requests.get(
+                    f"{base}/api/owner/threads",
+                    headers={"Origin": "https://machine.example.ts.net", "X-Cortex-Owner-Token": owner_tok},
+                    timeout=5,
+                )
+                self.assertEqual(unconfigured.status_code, 503)
+                self.assertEqual(unconfigured.json()["code"], "OWNER_TOKEN_NOT_CONFIGURED")
             finally:
                 srv.shutdown()
                 srv.server_close()
@@ -284,6 +332,7 @@ class TestOwnerBackendSettingsOptionA(unittest.TestCase):
     def test_settings_tailnet_url_persists_validates_and_stays_private(self) -> None:
         html = (REPO_ROOT / "index.html").read_text(encoding="utf-8")
         self.assertIn('id="ownerBackendUrlInput"', html)
+        self.assertIn('id="ownerBackendTokenInput"', html)
         self.assertIn('id="btnSaveOwnerBackendUrl"', html)
         self.assertIn('id="btnClearOwnerBackendUrl"', html)
 
@@ -309,7 +358,7 @@ const ctx = {
   setTimeout: () => 0, clearTimeout: () => {},
   fetch: async (url, opts = {}) => {
     fetchCalls.push({ url: String(url), opts });
-    if (String(url).includes("/api/config")) return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    if (String(url).includes("/api/owner/ping")) return { ok: true, status: 200, json: async () => ({ ok: true }) };
     if (String(url).includes("/api/owner/threads")) return { ok: true, status: 200, json: async () => ({ ok: true, threads: [{ id: "from-laptop", title: "Laptop Search", messages: [{ query: "CPI" }], updatedAt: 999 }] }) };
     return { ok: false, status: 404, json: async () => ({}) };
   },
@@ -317,19 +366,24 @@ const ctx = {
 };
 ctx.window = ctx;
 vm.createContext(ctx);
+vm.runInContext(fs.readFileSync("src/verification/html_sanitizer.js", "utf8"), ctx);
 vm.runInContext(fs.readFileSync("src/core/thread_merge.js", "utf8"), ctx);
 vm.runInContext(fs.readFileSync("src/core/owner_backend_client.js", "utf8"), ctx);
-const sampleTailnetUrl = "https://" + ["my-laptop", "example-tailnet", "ts", "net"].join(".");
+const sampleTailnetUrl = "https://" + ["my-laptop", "machine", "example", "ts", "net"].join(".");
+const sampleToken = "dummy-owner-token-abcdef99";
 (async () => {
   const badEvil = ctx.CortexOwnerBackend.saveBaseUrl("https://evil.example");
-  const badHttp = ctx.CortexOwnerBackend.saveBaseUrl("http://" + ["my-laptop", "example-tailnet", "ts", "net"].join("."));
+  const badHttp = ctx.CortexOwnerBackend.saveBaseUrl("http://" + ["my-laptop", "machine", "example", "ts", "net"].join("."));
   const badPath = ctx.CortexOwnerBackend.saveBaseUrl(sampleTailnetUrl + "/extra");
   const saved = ctx.CortexOwnerBackend.saveBaseUrl(sampleTailnetUrl + "/");
+  const missingTokProbe = await ctx.CortexOwnerBackend.probe(true);
+  const savedTok = ctx.CortexOwnerBackend.saveOwnerToken(sampleToken);
   const activeUrl = ctx.CortexOwnerBackend.baseUrl();
   const synced = await ctx.CortexOwnerBackend.syncThreads([]);
   ctx.CortexOwnerBackend.clearBaseUrl();
   const afterClear = ctx.CortexOwnerBackend.baseUrl();
-  console.log(JSON.stringify({ sampleTailnetUrl, badEvil, badHttp, badPath, saved, activeUrl, synced, afterClear, fetchUrls: fetchCalls.map(c => c.url) }));
+  const afterClearTok = ctx.CortexOwnerBackend.ownerToken();
+  console.log(JSON.stringify({ sampleTailnetUrl, badEvil, badHttp, badPath, saved, missingTokProbe, savedTok, activeUrl, synced, afterClear, afterClearTok, fetchCalls }));
 })().catch((err) => { console.error(err); process.exit(1); });
 """
         res = subprocess.run([node, "-e", script], cwd=REPO_ROOT, capture_output=True, text=True, check=False)
@@ -339,11 +393,16 @@ const sampleTailnetUrl = "https://" + ["my-laptop", "example-tailnet", "ts", "ne
         self.assertFalse(out["badHttp"]["ok"])
         self.assertFalse(out["badPath"]["ok"])
         self.assertTrue(out["saved"]["ok"])
+        self.assertFalse(out["missingTokProbe"]["ok"])
+        self.assertEqual(out["missingTokProbe"]["reason"], "token_missing")
+        self.assertTrue(out["savedTok"]["ok"])
         self.assertEqual(out["saved"]["url"], out["sampleTailnetUrl"])
         self.assertEqual(out["activeUrl"], out["sampleTailnetUrl"])
         self.assertTrue(out["synced"]["ok"])
         self.assertEqual(out["synced"]["threads"][0]["id"], "from-laptop")
+        self.assertTrue(all(c["opts"].get("headers", {}).get("X-Cortex-Owner-Token") == "dummy-owner-token-abcdef99" for c in out["fetchCalls"]))
         self.assertEqual(out["afterClear"], "")
+        self.assertEqual(out["afterClearTok"], "")
 
     def test_multiturn_followup_continuity_context_and_cross_device_sync(self) -> None:
         html = (REPO_ROOT / "index.html").read_text(encoding="utf-8")
@@ -408,7 +467,7 @@ const ctx = {
     if (u.includes("/api/demo/chat")) {
       return { ok: true, status: 200, json: async () => ({ ok: true, answer: "Follow-up answered via proxy [1].", model: "openai/gpt-4o-mini", prompt_tokens: 12, completion_tokens: 8, total_tokens: 20, cost_usd: 0.00001, cost_source: "openrouter", latency_ms: 15 }) };
     }
-    if (u.includes("/api/config")) return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    if (u.includes("/api/owner/ping")) return { ok: true, status: 200, json: async () => ({ ok: true }) };
     if (u.includes("/api/owner/public-chat")) {
       return { ok: true, status: 200, json: async () => ({ ok: true, text: "Laptop follow-up response [1].", model_used: "google/gemini-2.5-flash-lite", estimated_cost_usd: 0.00002 }) };
     }
@@ -419,6 +478,7 @@ const ctx = {
 ctx.window = ctx;
 vm.createContext(ctx);
 for (const file of [
+  "src/verification/html_sanitizer.js",
   "src/core/browser_spend_guard.js",
   "src/core/thread_merge.js",
   "src/core/owner_backend_client.js",
@@ -470,7 +530,8 @@ for (const file of [
     priorSteps[0].sources,
     { dataScope: "public", threadHistory: priorSteps }
   );
-  ctx.CORTEX_OWNER_BACKEND_BASE_URL = "https://" + ["laptop", "example-tailnet", "ts", "net"].join(".");
+  ctx.CORTEX_OWNER_BACKEND_BASE_URL = "https://" + ["laptop", "machine", "example", "ts", "net"].join(".");
+  ctx.CORTEX_OWNER_BACKEND_TOKEN = "dummy-owner-token-abcdef99";
   await ctx.CortexOwnerBackend.probe(true);
   const laptopFollowUp = await ctx.window.CortexLocalAI.answerViaOwnerLaptop(
     "How much does it cost?",
@@ -545,8 +606,9 @@ for (const file of [
         self.assertFalse(out["openAfterReset"])
         self.assertEqual(out["barDisplayAfterReset"], "none")
 
-        # Verify 2-step multi-turn thread syncs intact via /api/owner/threads
+        # Verify 2-step multi-turn thread syncs intact via /api/owner/threads (with owner token)
         with tempfile.TemporaryDirectory() as tmp:
+            owner_tok = "dummy-owner-token-abcdef99"
             cfg = AppConfig(
                 host="127.0.0.1",
                 port=0,
@@ -554,6 +616,8 @@ for (const file of [
                 install_settings_path=Path(tmp) / "install.json",
                 openrouter_api_key="",
                 cloud_calls_enabled=False,
+                owner_tailnet_host="machine.example.ts.net",
+                owner_api_token=owner_tok,
             )
             srv, ctx, _thread = start_server(host="127.0.0.1", port=0, config=cfg)
             base = f"http://127.0.0.1:{srv.server_address[1]}"
@@ -570,13 +634,13 @@ for (const file of [
                         "updatedAt": 9000,
                         "focus_mode": "web",
                     },
-                    headers={"Origin": "https://ai.ambulkar.com"},
+                    headers={"Origin": "https://ai.ambulkar.com", "X-Cortex-Owner-Token": owner_tok},
                     timeout=5,
                 )
                 self.assertEqual(saved.status_code, 200, saved.text)
                 listed = requests.get(
                     f"{base}/api/owner/threads",
-                    headers={"Origin": "https://ai.ambulkar.com"},
+                    headers={"Origin": "https://ai.ambulkar.com", "X-Cortex-Owner-Token": owner_tok},
                     timeout=5,
                 )
                 self.assertEqual(listed.status_code, 200)

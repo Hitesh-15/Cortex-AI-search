@@ -121,19 +121,19 @@ class CortexCodeSandbox {
      * Generate HTML for an interactive code playground block
      */
     static formatInteractiveBlock(codeText, lang = 'javascript', blockId = null) {
-        const id = blockId || `code_${Math.random().toString(36).substr(2, 9)}`;
-        const cleanLang = (lang || 'code').toLowerCase().trim();
+        const id = String(blockId || `code_${Math.random().toString(36).substr(2, 9)}`).replace(/[^a-zA-Z0-9_-]/g, '');
+        const cleanLang = (lang || 'code').toLowerCase().trim().replace(/[^a-z0-9_-]/g, '') || 'code';
         const displayLang = cleanLang === 'js' ? 'JavaScript' : (cleanLang === 'py' ? 'Python' : cleanLang.toUpperCase());
         const isRunnable = cleanLang === 'javascript' || cleanLang === 'js' || cleanLang === 'python' || cleanLang === 'py';
 
         const runButtonHtml = isRunnable
-            ? `<button type="button" class="btn-code-action btn-code-run" onclick="CortexCodeSandbox.runBlock('${id}', '${cleanLang}')" title="Run code in browser sandbox">
+            ? `<button type="button" class="btn-code-action btn-code-run" data-code-action="run" data-code-id="${id}" data-code-lang="${cleanLang}" title="Run code in browser sandbox">
                     <i class="fa-solid fa-play text-emerald"></i> <span>Run in Sandbox</span>
                </button>`
             : '';
 
         // Escape HTML for safe rendering
-        const escapedCode = codeText
+        const escapedCode = String(codeText == null ? '' : codeText)
             .replace(/&/g, '&amp;')
             .replace(/</g, '&lt;')
             .replace(/>/g, '&gt;');
@@ -147,7 +147,7 @@ class CortexCodeSandbox {
                     </div>
                     <div class="cortex-code-actions">
                         ${runButtonHtml}
-                        <button type="button" class="btn-code-action btn-code-copy" onclick="CortexCodeSandbox.copyBlock('${id}')" title="Copy code to clipboard">
+                        <button type="button" class="btn-code-action btn-code-copy" data-code-action="copy" data-code-id="${id}" title="Copy code to clipboard">
                             <i class="fa-solid fa-copy"></i> <span>Copy</span>
                         </button>
                     </div>

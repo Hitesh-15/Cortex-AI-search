@@ -589,6 +589,31 @@ function initCortexApp() {
     }
 }
 
+function isUrlAllowedByConnectCsp(targetUrl) {
+    try {
+        if (typeof document === "undefined" || typeof window === "undefined") return true;
+        const meta = document.querySelector('meta[http-equiv="Content-Security-Policy"]');
+        if (!meta) return true;
+        const content = String(meta.getAttribute("content") || "");
+        const match = /(?:^|;)\s*connect-src\s+([^;]+)/i.exec(content);
+        if (!match) return true;
+        const tokens = match[1].trim().split(/\s+/).filter(Boolean);
+        const parsed = new URL(String(targetUrl || ""), window.location.href);
+        if (tokens.includes("'self'") && parsed.origin === window.location.origin && parsed.origin !== "null") {
+            return true;
+        }
+        if (tokens.includes(parsed.origin)) {
+            return true;
+        }
+        if (tokens.includes("https://*.ts.net") && parsed.protocol === "https:" && parsed.hostname.toLowerCase().endsWith(".ts.net")) {
+            return true;
+        }
+        return false;
+    } catch (e) {
+        return false;
+    }
+}
+
 // Live Financial Market Ticker Engine (Cache-Busted & Clock-Anchored)
 async function fetchLiveMarketTickers() {
     cortexTemporal.broadcastToUI();
@@ -633,10 +658,12 @@ async function fetchLiveMarketTickers() {
     }
 
     try {
+        const geckoUrl = "https://api.coingecko.com/api/v3/simple/price?ids=tether-gold,pax-gold,kinesis-silver&vs_currencies=usd&include_24hr_change=true";
+        if (!isUrlAllowedByConnectCsp(geckoUrl)) return;
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 3500);
         // Real Spot Gold & Silver API endpoint with strict HTTP cache-busting
-        const res = await fetch("https://api.coingecko.com/api/v3/simple/price?ids=tether-gold,pax-gold,kinesis-silver&vs_currencies=usd&include_24hr_change=true", {
+        const res = await fetch(geckoUrl, {
             signal: controller.signal,
             cache: "no-store"
         });
@@ -1513,44 +1540,46 @@ async function fetchDynamicTrendingPrompts(targetMode = null) {
 
     if (activeMode === "finance") {
         try {
-            const finController = new AbortController();
-            const finTimeout = setTimeout(() => finController.abort(), 4500);
             const rssUrl = "https://feeds.finance.yahoo.com/rss/2.0/headline?s=%5EGSPC,%5EIXIC,%5EDJI,%5ETNX,GC=F,CL=F&region=US&lang=en-US";
             const apiUrl = `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(rssUrl)}`;
-            const finRes = await fetch(apiUrl, { signal: finController.signal, cache: 'no-store' });
-            clearTimeout(finTimeout);
-            if (finRes.ok) {
-                const finData = await finRes.json().catch(() => null);
-                if (finData && finData.status === 'ok' && Array.isArray(finData.items)) {
-                    const seenTitles = new Set();
-                    const rawCards = [];
-                    for (const item of finData.items) {
-                        const title = String(item.title || '').trim();
-                        if (!title || title.length < 15 || title.length > 105) continue;
-                        const key = title.toLowerCase();
-                        if (seenTitles.has(key)) continue;
-                        seenTitles.add(key);
-                        rawCards.push({
-                            icon: "fa-chart-line",
-                            tagClass: "tag-finance",
-                            tagText: "Live Market",
-                            title: title,
-                            sub: "Live Market • Yahoo Finance",
-                            meta: "Live Market Signal",
-                            query: title
-                        });
-                    }
-                    const liveFinCards = diversifyFinanceCards(rawCards);
-                    if (liveFinCards.length > 0) {
-                        appState.dynamicSuggestions.finance = liveFinCards.slice(0, 6);
-                        localStorage.setItem("cortex_live_trends_v13", JSON.stringify({ savedAt: Date.now(), desks: appState.dynamicSuggestions }));
-                        if (typeof cortexTemporal !== "undefined" && cortexTemporal.markFeedSynced) {
-                            cortexTemporal.markFeedSynced("trends-finance");
+            if (isUrlAllowedByConnectCsp(apiUrl)) {
+                const finController = new AbortController();
+                const finTimeout = setTimeout(() => finController.abort(), 4500);
+                const finRes = await fetch(apiUrl, { signal: finController.signal, cache: 'no-store' });
+                clearTimeout(finTimeout);
+                if (finRes.ok) {
+                    const finData = await finRes.json().catch(() => null);
+                    if (finData && finData.status === 'ok' && Array.isArray(finData.items)) {
+                        const seenTitles = new Set();
+                        const rawCards = [];
+                        for (const item of finData.items) {
+                            const title = String(item.title || '').trim();
+                            if (!title || title.length < 15 || title.length > 105) continue;
+                            const key = title.toLowerCase();
+                            if (seenTitles.has(key)) continue;
+                            seenTitles.add(key);
+                            rawCards.push({
+                                icon: "fa-chart-line",
+                                tagClass: "tag-finance",
+                                tagText: "Live Market",
+                                title: title,
+                                sub: "Live Market • Yahoo Finance",
+                                meta: "Live Market Signal",
+                                query: title
+                            });
                         }
-                        if ((appState.activeFocusMode || "web") === "finance") {
-                            renderSuggestedCards("finance");
+                        const liveFinCards = diversifyFinanceCards(rawCards);
+                        if (liveFinCards.length > 0) {
+                            appState.dynamicSuggestions.finance = liveFinCards.slice(0, 6);
+                            localStorage.setItem("cortex_live_trends_v13", JSON.stringify({ savedAt: Date.now(), desks: appState.dynamicSuggestions }));
+                            if (typeof cortexTemporal !== "undefined" && cortexTemporal.markFeedSynced) {
+                                cortexTemporal.markFeedSynced("trends-finance");
+                            }
+                            if ((appState.activeFocusMode || "web") === "finance") {
+                                renderSuggestedCards("finance");
+                            }
+                            return;
                         }
-                        return;
                     }
                 }
             }
@@ -1567,6 +1596,26 @@ async function fetchDynamicTrendingPrompts(targetMode = null) {
     };
 
     const targetUrl = categoryEndpoints[activeMode] || categoryEndpoints.web;
+
+    if (!isUrlAllowedByConnectCsp(targetUrl)) {
+        if (window.CortexPrivateAssistant && window.CortexPrivateAssistant.backendAvailable && isUrlAllowedByConnectCsp("/api/trending")) {
+            try {
+                const localRes = await fetch(`/api/trending?mode=${encodeURIComponent(activeMode)}`, { cache: "no-store" });
+                if (localRes.ok) {
+                    const localData = await localRes.json().catch(() => null);
+                    if (localData && Array.isArray(localData.cards) && localData.cards.length > 0) {
+                        appState.dynamicSuggestions[activeMode] = localData.cards.slice(0, 6);
+                        if ((appState.activeFocusMode || "web") === activeMode) renderSuggestedCards(activeMode);
+                        return;
+                    }
+                }
+            } catch (e) {}
+        }
+        if ((appState.activeFocusMode || "web") === activeMode) {
+            renderSuggestedCards(activeMode);
+        }
+        return;
+    }
 
     try {
         const controller = new AbortController();
@@ -3090,7 +3139,7 @@ async function runAsyncSearchPipeline(userQuery) {
                 (streamText) => {
                     const answerEl = document.getElementById(`${stepId}_answer`);
                     if (answerEl) {
-                        answerEl.innerHTML = formatAIResponseHTML(streamText, sources);
+                        answerEl.innerHTML = sanitizeModelAnswerHTML(formatAIResponseHTML(streamText, sources));
                     }
                 },
                 priorSteps
@@ -3162,9 +3211,10 @@ async function runAsyncSearchPipeline(userQuery) {
             }
         }
 
+        const sanitizedAnswerHTML = sanitizeModelAnswerHTML(synthesisResult.answerHTML);
         const ansContainer = document.getElementById(`${stepId}_answer`);
         if (ansContainer) {
-            ansContainer.innerHTML = synthesisResult.answerHTML + discordCardHTML + costBannerHTML;
+            ansContainer.innerHTML = sanitizedAnswerHTML + discordCardHTML + costBannerHTML;
         }
 
         // Update Session Total Spend
@@ -3174,7 +3224,7 @@ async function runAsyncSearchPipeline(userQuery) {
 
         // Related Follow-up Questions (Dynamically Contextualized from Answer, Sources & Thread History)
         const previousSteps = thread.steps || [];
-        const relatedQuestions = generateRelatedQuestions(actualQuery, appState.activeFocusMode, synthesisResult.answerHTML, sources, previousSteps);
+        const relatedQuestions = generateRelatedQuestions(actualQuery, appState.activeFocusMode, sanitizedAnswerHTML, sources, previousSteps);
         if (stepElement && stepElement.isConnected) {
             renderRelatedQuestions(stepElement, relatedQuestions);
         }
@@ -3182,7 +3232,7 @@ async function runAsyncSearchPipeline(userQuery) {
         thread.steps.push({
             query: userQuery,
             sources: sources,
-            answer: synthesisResult.answerHTML,
+            answer: sanitizedAnswerHTML,
             related: relatedQuestions,
             telemetry: synthesisResult.telemetry,
             timestamp: new Date().toLocaleTimeString()
@@ -3198,7 +3248,7 @@ async function runAsyncSearchPipeline(userQuery) {
         updateActiveThreadContextBar();
     } catch (pipelineErr) {
         console.error("Search Pipeline Error:", pipelineErr);
-        const errHTML = `<div class="api-key-error-card" style="background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.4); padding: 16px; border-radius: 8px;"><h4 style="color: #fca5a5;"><i class="fa-solid fa-triangle-exclamation"></i> Search Pipeline Exception</h4><p style="color: #cbd5e1; font-size: 0.85rem;">${pipelineErr.message}</p></div>`;
+        const errHTML = `<div class="api-key-error-card" style="background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.4); padding: 16px; border-radius: 8px;"><h4 style="color: #fca5a5;"><i class="fa-solid fa-triangle-exclamation"></i> Search Pipeline Exception</h4><p style="color: #cbd5e1; font-size: 0.85rem;">${escapeHTML(pipelineErr && pipelineErr.message ? pipelineErr.message : String(pipelineErr || "Unknown error"))}</p></div>`;
         const ansEl = document.getElementById(`${stepId}_answer`);
         if (ansEl) {
             ansEl.innerHTML = errHTML;
@@ -3511,6 +3561,7 @@ async function fetchWebSources(query, focusMode, effortLevel) {
                 }
                 // Generator search extracts return pristine introductory paragraphs without HTML or mid-sentence fragments
                 const wikiUrl = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(wikiTarget)}&gsrlimit=6&prop=extracts|pageprops&exintro=1&explaintext=1&exsentences=4&utf8=&format=json&origin=*`;
+                if (!isUrlAllowedByConnectCsp(wikiUrl)) return;
                 const res = await fetch(wikiUrl, { signal: AbortSignal.timeout(4000), cache: "no-store" });
                 let wikiPagesAdded = 0;
                 const qKeyTerms = (entityAnalysis.keywords || []).map(k => k.toLowerCase());
@@ -3702,6 +3753,7 @@ async function fetchWebSources(query, focusMode, effortLevel) {
                 }
                 const searchTarget = isDigestQuery ? "artificial intelligence" : wikiEntity;
                 const openAlexUrl = `https://api.openalex.org/works?search=${encodeURIComponent(searchTarget)}&per-page=4&select=id,title,primary_location,abstract_inverted_index&mailto=cortex@ambulkar.com`;
+                if (!isUrlAllowedByConnectCsp(openAlexUrl)) return;
                 const res = await fetch(openAlexUrl, { signal: AbortSignal.timeout(1500) });
                 if (res.status === 429) { window._openAlexCooldownUntil = Date.now() + 60000; return; }
                 if (res.ok) {
@@ -3730,6 +3782,7 @@ async function fetchWebSources(query, focusMode, effortLevel) {
                     : (isOutageOrStatusQuery ? cleanQuery : (entityAnalysis.targetedQuery || shortSearch));
                 const wantsRecency = isOutageOrStatusQuery || /\b(latest|today|current|recent|breaking|now|this week|update|updates|news)\b/i.test(qLower);
                 const hnUrl = `https://hn.algolia.com/api/v1/search?query=${encodeURIComponent(hnPrimaryQuery)}&tags=(story,show_hn,ask_hn)&hitsPerPage=6`;
+                if (!isUrlAllowedByConnectCsp(hnUrl)) return;
                 const hnFetches = [];
                 if (wantsRecency) {
                     const recentUrl = `https://hn.algolia.com/api/v1/search_by_date?query=${encodeURIComponent(hnPrimaryQuery)}&tags=story&hitsPerPage=8`;
@@ -5756,7 +5809,7 @@ function generateLocalSynthesizedAnswer(query, sources, focusMode, effortLevel, 
 
         const citeBtn = (n) => {
             const num = Math.min(Math.max(1, n), maxCite);
-            return `<button type="button" class="citation-ref" data-source-num="${num}" onclick="jumpToSource(${num}, event)" onmouseenter="showCitationPreview(${num}, this)" onmouseleave="hideCitationPreview()" title="Source ${num}"><span class="citation-badge-num">${num}</span></button>`;
+            return `<button type="button" class="citation-ref" data-source-num="${num}" title="Source ${num}"><span class="citation-badge-num">${num}</span></button>`;
         };
 
         // Read live header ticker values directly from DOM so Digest always matches live market strip
@@ -8326,7 +8379,15 @@ Ground every factual assertion with inline citation badges [1], [2]. Output stri
     };
 }
 
-// Helper: Clean Markdown & HTML Response Formatter (Cortex Direct Precision Search Engine)
+// Helper: Clean Markdown & Escaped Whitelist-Sanitized HTML Response Formatter
+function sanitizeModelAnswerHTML(html) {
+    if (!html) return "";
+    if (typeof CortexSanitizer !== 'undefined' && typeof CortexSanitizer.sanitizeHTML === 'function') {
+        return CortexSanitizer.sanitizeHTML(String(html));
+    }
+    return String(html);
+}
+
 function formatAIResponseHTML(text, sources = null) {
     if (!text || text.trim() === "" || text === "undefined") {
         return "<p class=\"cortex-search-paragraph\">Synthesized verified web intelligence.</p>";
@@ -8336,13 +8397,17 @@ function formatAIResponseHTML(text, sources = null) {
     // Strip outer codeblock wrappers if returned by AI model
     clean = clean.replace(/^```(html|markdown|json)?\n?/gi, '').replace(/\n?```$/gi, '').trim();
 
-    // Preserve inner code blocks and chart widgets before Markdown transformations
+    // Preserve inner code blocks and chart widgets before escaping & Markdown transformations
     const preservedCodeBlocks = [];
     clean = clean.replace(/```([a-zA-Z0-9_\-:]*)\n([\s\S]*?)```/g, (match, lang, code) => {
         const token = `___CORTEX_CODE_BLOCK_${preservedCodeBlocks.length}___`;
-        preservedCodeBlocks.push({ lang: (lang || 'javascript').trim(), code: code.trim() });
+        const safeLang = String(lang || 'javascript').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'javascript';
+        preservedCodeBlocks.push({ lang: safeLang, code: code.trim() });
         return token;
     });
+
+    // Escape all raw HTML from model output FIRST so injected tags (<script>, <img onerror=...>, etc.) become inert text
+    clean = escapeHTML(clean);
 
     // Determine available sources count for deterministic citation cross-matching & verification
     let maxSourceNum = (Array.isArray(sources) && sources.length > 0) ? sources.length : 0;
@@ -8358,9 +8423,9 @@ function formatAIResponseHTML(text, sources = null) {
 
     // 1. Purge conversational pleasantries, robotic meta-filler, and disclaimers
     clean = clean
-        .replace(/^(?:<p[^>]*>)?\s*(?:Good morning|Good afternoon|Good evening|Good day|Hello|Greetings|Welcome)[.,!:]?\s*(?:<\/p>)?/gi, '')
-        .replace(/^(?:<h[1-4][^>]*>|<p[^>]*>|<strong>|<div[^>]*>)?\s*(?:Date Confirmed|Confirmed Date|Live Market Briefing|Global Markets Briefing|Market Briefing)[^:\n<]*:?\s*(?:—|-)?\s*(?:[A-Za-z]+,\s+[A-Za-z]+\s+\d{1,2},\s+\d{4})?[.,!:]?\s*(?:<\/h[1-4]>|<\/p>|<\/strong>|<\/div>)?/gim, '')
-        .replace(/^(?:<p[^>]*>)?\s*Today is\s+[A-Za-z]+,\s+[A-Za-z]+\s+\d{1,2},\s+\d{4}\b[.,!]?\s*/gim, '')
+        .replace(/^\s*(?:Good morning|Good afternoon|Good evening|Good day|Hello|Greetings|Welcome)[.,!:]?\s*/gi, '')
+        .replace(/^\s*(?:Date Confirmed|Confirmed Date|Live Market Briefing|Global Markets Briefing|Market Briefing)[^:\n]*:?\s*(?:—|-)?\s*(?:[A-Za-z]+,\s+[A-Za-z]+\s+\d{1,2},\s+\d{4})?[.,!:]?\s*/gim, '')
+        .replace(/^\s*Today is\s+[A-Za-z]+,\s+[A-Za-z]+\s+\d{1,2},\s+\d{4}\b[.,!]?\s*/gim, '')
         .replace(/^[0-9]+\s*[\w\s—\-]+(?:data availability in the provided corpus|from the provided sources)[^\n]*/gim, '')
         .replace(/Zero\s+[\w-]+\s*data exists in the provided source set\.?/gi, '')
         .replace(/There is no mention of\s+[^.\n]+\.?/gi, '')
@@ -8372,15 +8437,24 @@ function formatAIResponseHTML(text, sources = null) {
         .replace(/from the provided sources/gi, 'from industry telemetry');
 
     // 2. Strip fake executive memo headers and metadata strips
-    clean = clean.replace(/(?:<h[1-3][^>]*>|<p[^>]*>)?\s*(?:Executive Research Memo|Research Memo|Market Intelligence Briefing):\s*([^<]+)(?:<\/h[1-3]>|<\/p>)?/gi, '<h3 class="cortex-search-subheading">$1</h3>');
-    clean = clean.replace(/(?:<p[^>]*>)?\s*Date:\s*[^|]+\s*\|\s*Prepared for:\s*[^|]+\s*\|\s*Classification:\s*[^<\n]+(?:<\/p>)?/gi, '');
+    clean = clean.replace(/^\s*(?:Executive Research Memo|Research Memo|Market Intelligence Briefing):\s*([^\n]+)/gim, '<h3 class="cortex-search-subheading">$1</h3>');
+    clean = clean.replace(/^\s*Date:\s*[^|\n]+\s*\|\s*Prepared for:\s*[^|\n]+\s*\|\s*Classification:\s*[^\n]+/gim, '');
 
-    // 3. Standardize Markdown headers to clean Cortex Search subheadings
+    // 3. Standardize Markdown headers, emphasis, code spans, safe links, and lists
     clean = clean
         .replace(/^### (.*$)/gim, '<h3 class="cortex-search-subheading">$1</h3>')
         .replace(/^## (.*$)/gim, '<h3 class="cortex-search-subheading">$1</h3>')
         .replace(/^# (.*$)/gim, '<h3 class="cortex-search-subheading">$1</h3>')
-        .replace(/<h[234][^>]*>(.*?)<\/h[234]>/gi, '<h3 class="cortex-search-subheading">$1</h3>')
+        .replace(/\[([^\]\n]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g, (m, linkLabel, rawHref) => {
+            const safeFn = (typeof CortexSanitizer !== 'undefined' && typeof CortexSanitizer.isSafeUrl === 'function')
+                ? CortexSanitizer.isSafeUrl
+                : (u) => /^https?:\/\//i.test(String(u || '').trim());
+            const unescapedHref = String(rawHref || '').replace(/&amp;/g, '&').replace(/&#0?39;/g, "'").replace(/&quot;/g, '"');
+            if (safeFn(unescapedHref)) {
+                return `<a href="${escapeHTML(unescapedHref)}" target="_blank" rel="noopener noreferrer">${linkLabel}</a>`;
+            }
+            return linkLabel;
+        })
         .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
         .replace(/\*(.*?)\*/g, '<em>$1</em>')
         .replace(/`([0-9]{4})`/g, '$1')
@@ -8388,7 +8462,7 @@ function formatAIResponseHTML(text, sources = null) {
         .replace(/^\s*[\-\*]\s+(.*$)/gim, '<li>$1</li>');
 
     // Detect standalone section header lines (e.g. "Key Features & Capabilities")
-    clean = clean.replace(/^(?:<strong>|<p[^>]*>)?([A-Z][A-Za-z0-9\s&–—\-/]{3,50})(?:<\/strong>|<\/p>)?$/gm, (match, heading) => {
+    clean = clean.replace(/^([A-Z][A-Za-z0-9\s&–—\-/]{3,50})$/gm, (match, heading) => {
         const trimmed = heading.trim();
         if (!trimmed.endsWith('.') && trimmed.length < 50 && !trimmed.toLowerCase().includes('http') && !trimmed.toLowerCase().startsWith('step ') && !trimmed.toLowerCase().startsWith('note')) {
             return `<h3 class="cortex-search-subheading">${trimmed}</h3>`;
@@ -8397,13 +8471,13 @@ function formatAIResponseHTML(text, sources = null) {
     });
 
     // Clean Numbered Section Titles
-    clean = clean.replace(/(?:^|<p[^>]*>|<h[34][^>]*>)\s*([1-9]|1[0-2])\.\s+([A-Z][\w\s&–—\-/]{2,50})(?::|\(([^)]+)\))(?:\s*<\/p>|\s*<\/h[34]>|\s*\n|$)/gim, (match, num, title, subtitle) => {
+    clean = clean.replace(/^(?:<h3 class="cortex-search-subheading">)?\s*([1-9]|1[0-2])\.\s+([A-Z][\w\s&–—\-/]{2,50})(?::|\(([^)]+)\))(?:\s*<\/h3>|\s*\n|$)/gim, (match, num, title, subtitle) => {
         const subHtml = subtitle ? `<span class="section-subtitle">(${subtitle.trim()})</span>` : '';
         return `<h3 class="cortex-search-subheading"><span class="cortex-subheading-num">${num}</span> ${title.trim()} ${subHtml}</h3>`;
     });
 
     // Convert Conclusion / Takeaways into structured Cortex Takeaway Card
-    clean = clean.replace(/(?:<p[^>]*>)?\s*(?:Conclusion|Strategic Outlook|Key Takeaway|Bottom Line):\s*([^<\n]+(?:<br>[^<\n]+)*)(?:<\/p>)?/gi, (match, conclText) => {
+    clean = clean.replace(/^\s*(?:<strong>)?(?:Conclusion|Strategic Outlook|Key Takeaway|Bottom Line)(?:<\/strong>)?:\s*([^\n]+)/gim, (match, conclText) => {
         return `
             <div class="cortex-takeaway-card">
                 <div class="cortex-takeaway-label"><i class="fa-solid fa-lightbulb text-amber"></i> Key Takeaway</div>
@@ -8411,7 +8485,7 @@ function formatAIResponseHTML(text, sources = null) {
             </div>
         `;
     });
-    clean = clean.replace(/<h3 class="cortex-search-subheading">\s*(?:Key Takeaway|Bottom Line|Conclusion|Strategic Outlook)\s*<\/h3>\s*<p class="cortex-search-paragraph">([\s\S]*?)<\/p>/gi, (match, pText) => {
+    clean = clean.replace(/<h3 class="cortex-search-subheading">\s*(?:Key Takeaway|Bottom Line|Conclusion|Strategic Outlook)\s*<\/h3>\s*([^\n<][^\n]*)/gi, (match, pText) => {
         return `
             <div class="cortex-takeaway-card">
                 <div class="cortex-takeaway-label"><i class="fa-solid fa-lightbulb text-amber"></i> Key Takeaway</div>
@@ -8421,20 +8495,16 @@ function formatAIResponseHTML(text, sources = null) {
     });
 
     // Strip redundant trailing bibliography lists
-    clean = clean.replace(/(?:<h[1-4][^>]*>|<p[^>]*>|<strong>|<div[^>]*>)?\s*(?:References referenced|References\b|Sources cited|Citations\b|Sources list)(?:<\/h[1-4]>|<\/p>|<\/strong>|<\/div>)?:?\s*(?:<ul[^>]*>[\s\S]*?<\/ul>|<ol[^>]*>[\s\S]*?<\/ol>|(?:<p[^>]*>)?\s*\[[0-9]+\][\s\S]*)/gi, '');
+    clean = clean.replace(/^(?:<h3 class="cortex-search-subheading">)?\s*(?:References referenced|References\b|Sources cited|Citations\b|Sources list)(?:<\/h3>)?:?\s*(?:\n\s*(?:<li>|\[[0-9]+\])[\s\S]*)?$/gim, '');
 
-    // Normalize all citation spans into [N]
-    clean = clean.replace(/<(?:span|button)[^>]*class="citation-ref"[^>]*>\[?([0-9]{1,2})\]?<\/(?:span|button)>/gi, '[$1]');
-    clean = clean.replace(/<span class="citation-badge-num">([0-9]{1,2})<\/span>/gi, '$1');
-
-    // Convert all [N] to clickable button with clean title attribute and deterministic verification
+    // Convert all [N] to clickable citation badges (delegated event listener in app.js, zero inline on* attributes)
     clean = clean.replace(/\[([0-9]{1,2})\]/g, (match, numStr) => {
         let n = parseInt(numStr, 10);
         if (isNaN(n) || n <= 0) return '';
         if (maxSourceNum > 0 && n > maxSourceNum) {
             n = ((n - 1) % maxSourceNum) + 1;
         }
-        return `<button type="button" class="citation-ref" data-source-num="${n}" onclick="jumpToSource(${n}, event)" onmouseenter="showCitationPreview(${n}, this)" onmouseleave="hideCitationPreview()" title="Source ${n}"><span class="citation-badge-num">${n}</span></button>`;
+        return `<button type="button" class="citation-ref" data-source-num="${n}" title="Source ${n}"><span class="citation-badge-num">${n}</span></button>`;
     });
 
     // Clean any whitespace between citation badges and punctuation marks
@@ -8472,15 +8542,14 @@ function formatAIResponseHTML(text, sources = null) {
                 } catch (e) {
                     blockHtml = typeof CortexCodeSandbox !== 'undefined'
                         ? CortexCodeSandbox.formatInteractiveBlock(block.code, block.lang)
-                        : `<pre class="cortex-code-pre"><code>${block.code}</code></pre>`;
+                        : `<pre class="cortex-code-pre"><code>${escapeHTML(block.code)}</code></pre>`;
                 }
             } else if (typeof CortexCodeSandbox !== 'undefined' && CortexCodeSandbox.formatInteractiveBlock) {
                 blockHtml = CortexCodeSandbox.formatInteractiveBlock(block.code, block.lang);
             } else {
-                const escaped = block.code.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-                blockHtml = `<pre class="cortex-code-pre"><code class="language-${block.lang}">${escaped}</code></pre>`;
+                blockHtml = `<pre class="cortex-code-pre"><code class="language-${escapeHTML(block.lang)}">${escapeHTML(block.code)}</code></pre>`;
             }
-            clean = clean.replace(token, blockHtml);
+            clean = clean.replace(token, () => blockHtml);
         });
     }
 
@@ -8498,7 +8567,7 @@ function formatAIResponseHTML(text, sources = null) {
         clean += '</div>'.repeat(openDivCount - closeDivCount);
     }
 
-    return clean;
+    return sanitizeModelAnswerHTML(clean);
 }
 
 // Sleek In-App Toast Notification Controller
@@ -8797,13 +8866,25 @@ function hideCitationPreview() {
     }, 220);
 }
 
-// Global Event Delegation for Citations
+// Global Event Delegation for Citations & Interactive Code Sandbox
 document.addEventListener('click', (e) => {
     const btn = e.target.closest('.citation-ref');
     if (btn) {
         const num = btn.getAttribute('data-source-num') || btn.getAttribute('data-src-num') || btn.textContent.replace(/[^0-9]/g, '');
         if (num) {
             jumpToSource(Number(num), e);
+        }
+        return;
+    }
+    const codeBtn = e.target.closest('.btn-code-action[data-code-action]');
+    if (codeBtn && typeof CortexCodeSandbox !== 'undefined') {
+        const action = codeBtn.getAttribute('data-code-action');
+        const id = codeBtn.getAttribute('data-code-id');
+        const lang = codeBtn.getAttribute('data-code-lang') || 'javascript';
+        if (action === 'run' && id && typeof CortexCodeSandbox.runBlock === 'function') {
+            CortexCodeSandbox.runBlock(id, lang);
+        } else if (action === 'copy' && id && typeof CortexCodeSandbox.copyBlock === 'function') {
+            CortexCodeSandbox.copyBlock(id);
         }
     }
 });
@@ -9558,12 +9639,18 @@ function renderViewport() {
                         <div class="sources-pill-strip">
                             <span class="sources-label"><i class="fa-solid fa-link text-cyan"></i> Sources (${step.sources.length})</span>
                             <div class="source-chips-row">
-                                ${step.sources.slice(0, 4).map(s => `
-                                    <a href="${escapeHTML(normalizeSourceUrl(s.url))}" target="_blank" rel="noopener" class="source-chip" data-source-num="${s.num}" title="${escapeHTML(s.title)}">
+                                ${step.sources.slice(0, 4).map(s => {
+                                    const normalizedUrl = normalizeSourceUrl(s.url);
+                                    const safeUrl = (typeof CortexSanitizer !== 'undefined' && typeof CortexSanitizer.isSafeUrl === 'function' && !CortexSanitizer.isSafeUrl(normalizedUrl))
+                                        ? '#'
+                                        : normalizedUrl;
+                                    return `
+                                    <a href="${escapeHTML(safeUrl)}" target="_blank" rel="noopener" class="source-chip" data-source-num="${s.num}" title="${escapeHTML(s.title)}">
                                         <span class="source-chip-num">${s.num}</span>
-                                        <span>${escapeHTML(formatSourceDomainLabel(s.domain, s.url))}</span>
+                                        <span>${escapeHTML(formatSourceDomainLabel(s.domain, safeUrl))}</span>
                                     </a>
-                                `).join('')}
+                                `;
+                                }).join('')}
                             </div>
                         </div>
                     </div>
@@ -9595,7 +9682,7 @@ function renderViewport() {
                             ${turnBadge}
                         </div>
                         ${sourcesMarkup}
-                        <div class="ai-answer-box">${step.answer}</div>
+                        <div class="ai-answer-box">${sanitizeModelAnswerHTML(step.answer)}</div>
                         ${followUpsMarkup}
                     </div>
                 `;
@@ -9858,15 +9945,25 @@ function updateApiKeyVisibility(provider) {
 
 function hydrateOwnerBackendSettingsUI() {
     const input = document.getElementById("ownerBackendUrlInput");
+    const tokenInput = document.getElementById("ownerBackendTokenInput");
     const statusEl = document.getElementById("ownerBackendStatusText");
     const current = (window.CortexOwnerBackend && typeof window.CortexOwnerBackend.baseUrl === "function")
         ? window.CortexOwnerBackend.baseUrl()
         : "";
+    const currentToken = (window.CortexOwnerBackend && typeof window.CortexOwnerBackend.ownerToken === "function")
+        ? window.CortexOwnerBackend.ownerToken()
+        : "";
     if (input) input.value = current;
+    if (tokenInput) tokenInput.value = currentToken;
     if (!statusEl) return;
     if (!current) {
         statusEl.style.color = "#94a3b8";
         statusEl.textContent = "Not configured — public demo proxy is used for all searches.";
+        return;
+    }
+    if (!currentToken) {
+        statusEl.style.color = "#fbbf24";
+        statusEl.textContent = `URL saved (${current}) — enter your Owner Device Token (CORTEX_OWNER_TOKEN) to connect.`;
         return;
     }
     statusEl.style.color = "#38bdf8";
@@ -9877,6 +9974,9 @@ function hydrateOwnerBackendSettingsUI() {
             if (r && r.ok) {
                 statusEl.style.color = "#34d399";
                 statusEl.textContent = `Connected to your laptop (${current}).`;
+            } else if (r && r.reason === "unauthorized") {
+                statusEl.style.color = "#f87171";
+                statusEl.textContent = "Owner device token was rejected by your laptop — check CORTEX_OWNER_TOKEN.";
             } else {
                 statusEl.style.color = "#fbbf24";
                 statusEl.textContent = `Saved (${current}) — laptop offline or Tailscale off; falling back to public demo.`;
@@ -9887,6 +9987,7 @@ function hydrateOwnerBackendSettingsUI() {
 
 async function saveOwnerBackendUrlFromSettings() {
     const input = document.getElementById("ownerBackendUrlInput");
+    const tokenInput = document.getElementById("ownerBackendTokenInput");
     const statusEl = document.getElementById("ownerBackendStatusText");
     if (!window.CortexOwnerBackend || typeof window.CortexOwnerBackend.saveBaseUrl !== "function") return;
     const res = window.CortexOwnerBackend.saveBaseUrl(input ? input.value : "");
@@ -9896,6 +9997,16 @@ async function saveOwnerBackendUrlFromSettings() {
             statusEl.textContent = res.error || "Invalid URL.";
         }
         return;
+    }
+    if (typeof window.CortexOwnerBackend.saveOwnerToken === "function") {
+        const tokRes = window.CortexOwnerBackend.saveOwnerToken(tokenInput ? tokenInput.value : "");
+        if (!tokRes.ok) {
+            if (statusEl) {
+                statusEl.style.color = "#f87171";
+                statusEl.textContent = tokRes.error || "Enter a valid Owner Device Token.";
+            }
+            return;
+        }
     }
     if (input) input.value = res.url;
     if (statusEl) {
@@ -9912,6 +10023,12 @@ async function saveOwnerBackendUrlFromSettings() {
             window.CortexOwnerBackend.scheduleSync();
         }
         if (typeof showToast === "function") showToast("Connected to your laptop over Tailscale.", "success");
+    } else if (probe && probe.reason === "unauthorized") {
+        if (statusEl) {
+            statusEl.style.color = "#f87171";
+            statusEl.textContent = `Saved (${res.url}) — owner device token rejected (check CORTEX_OWNER_TOKEN in .env).`;
+        }
+        if (typeof showToast === "function") showToast("Owner device token rejected by laptop.", "warning");
     } else {
         if (statusEl) {
             statusEl.style.color = "#fbbf24";
@@ -9927,13 +10044,15 @@ function clearOwnerBackendUrlFromSettings() {
         window.CortexOwnerBackend.clearBaseUrl();
     }
     const input = document.getElementById("ownerBackendUrlInput");
+    const tokenInput = document.getElementById("ownerBackendTokenInput");
     const statusEl = document.getElementById("ownerBackendStatusText");
     if (input) input.value = "";
+    if (tokenInput) tokenInput.value = "";
     if (statusEl) {
         statusEl.style.color = "#94a3b8";
         statusEl.textContent = "Cleared — public demo proxy is used for all searches.";
     }
-    if (typeof showToast === "function") showToast("Cleared laptop Tailscale URL from this browser.", "info");
+    if (typeof showToast === "function") showToast("Cleared laptop Tailscale URL & token from this browser.", "info");
 }
 window.clearOwnerBackendUrlFromSettings = clearOwnerBackendUrlFromSettings;
 

@@ -2,6 +2,13 @@
 
 All notable changes, continuous architectural improvements, and daily/weekly feature updates to **Cortex** ([ai.ambulkar.com](https://ai.ambulkar.com)) are documented in this file.
 
+## 🛡️ [v7.4.13] — 2026-12-15 (Security & Independent Review Hardening)
+### **XSS Sanitization, Strict CSP, Per-Device Owner Token & Hygiene**
+1. **Whitelist HTML Sanitizer & XSS Defense (`src/verification/html_sanitizer.js`, `app.js`, `src/core/owner_backend_client.js`)**: Escapes raw model text first inside `formatAIResponseHTML`, strips `<script>`, `<img onerror>`, `<iframe>`, `<style>`, inline `on*=` attributes, and `javascript:`/`data:` URLs via a local zero-CDN whitelist sanitizer across live answers, streaming, `${step.answer}` viewport renders, and Tailscale-synced threads.
+2. **Content-Security-Policy (`index.html`, `firebase.json`)**: Added a CSP `<meta>` tag on `ai.ambulkar.com` (`default-src 'self'`, `connect-src` restricted to `'self'`, `https://cortex-demo-proxy.ambulkar.workers.dev`, and `https://*.ts.net`, no `unsafe-eval`) with CSP-aware browser fetch guards, plus a strict CSP header on `lab.ambulkar.com` in `firebase.json`.
+3. **Owner Token Auth & Tightened Origins (`cortex_server.py`, `private_assistant/config.py`, `workers/demo_proxy_core.js`, `index.html`)**: Replaced wildcard `*.ts.net` origin allowance with exact `CORTEX_OWNER_TAILNET_HOST` matching, removed `https://lab.ambulkar.com` from Worker and laptop allowed origins, and enforced per-device `X-Cortex-Owner-Token` (`CORTEX_OWNER_TOKEN`) authentication across all `/api/owner/*` endpoints.
+4. **Hygiene, Dependencies & Worker Status Parity (`requirements.txt`, `scripts/pre_commit_hygiene.py`, `workers/demo_proxy_core.js`, `PROGRESS.md`)**: Standardized placeholder tailnet hosts to `machine.example.ts.net`, blocked all non-example `*.ts.net` hosts in the pre-commit hook (now executable `100755`), added `requirements.txt` and tracked `scratch/check_js.py`, documented deployed-vs-git `DEMO_PROXY_ENABLED`, and aligned `/api/demo/status` `active_default_model` with the live visitor catalog used by `/api/demo/chat`.
+
 ## 🛡️ [v7.4.13] — 2026-12-14
 ### **Multi-Turn Follow-Up Thread Continuity & Cross-Device Session Sync**
 1. **Stay Inside Active Thread (`app.js`, `index.html`, `styles.css`)**: Submitting a question from the bottom search bar while viewing an open thread now automatically appends a `Follow-up #N` turn inside that same thread (`activeThreadId`) instead of clearing the viewport and creating a brand-new thread. Added a **Continuing thread** bar above the input box with turn counter and one-click **+ New Thread** reset (plus turn counts in sidebar history and thread header).

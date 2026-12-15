@@ -7,8 +7,9 @@
 # Dependency directories
 node_modules/
 dist/
-# Temporary scratch files
-scratch/
+# Temporary scratch files (keep tracked syntax check runner)
+scratch/*
+!scratch/check_js.py
 __pycache__/
 *.pyc
 private_assistant/__pycache__/

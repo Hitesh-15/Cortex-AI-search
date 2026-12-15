@@ -1,7 +1,8 @@
 # Public demo proxy. No secrets belong in this file.
 # Create the KV namespace first, paste its id below, then:
 #   wrangler secret put OPENROUTER_API_KEY
-# Leave DEMO_PROXY_ENABLED = "false" until you are ready to serve visitors.
+# Deployed Worker runs enabled on Cloudflare after `wrangler deploy`; git intentionally keeps "false" as a safe default.
+# Leave DEMO_PROXY_ENABLED = "false" in git until explicitly flipping on locally for deploy.
 name = "cortex-demo-proxy"
 main = "demo_proxy.js"
 compatibility_date = "2026-12-10"

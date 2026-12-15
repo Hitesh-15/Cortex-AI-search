@@ -263,11 +263,26 @@ const enabled = { DEMO_PROXY_ENABLED: "true", OPENROUTER_API_KEY: SECRET };
     const text = JSON.stringify(json);
     check("status shape includes active_default_model", json.ok === true && json.enabled === true && json.configured === true && json.active_default_model === "openai/gpt-6-luna-pro" && "calls_used_today" in json && "spend_month_usd" in json, text);
     check("status has no secret", !text.includes(SECRET) && !text.includes("203.0.113") && !text.toLowerCase().includes("question"));
+    const coldStore = createMemoryStore();
+    const coldStatus = await handleDemoProxy(new Request("https://proxy.example/api/demo/status", { method: "GET" }), enabled, {
+        store: coldStore,
+        now: NOW,
+        catalogFetchImpl: async () => new Response(JSON.stringify(MOCK_CATALOG), { status: 200 }),
+    });
+    const coldJson = await coldStatus.json();
+    check("cold cache status matches live default model", coldJson.active_default_model === "openai/gpt-6-luna-pro", JSON.stringify(coldJson));
     const denied = await handleDemoProxy(new Request("https://proxy.example/api/demo/status", {
         method: "GET",
         headers: { Origin: "https://evil.example" },
     }), enabled, { store, now: NOW });
     check("status origin", denied.status === 403);
+    const labDenied = await handleDemoProxy(new Request("https://proxy.example/api/demo/status", {
+        method: "GET",
+        headers: { Origin: "https://lab.ambulkar.com" },
+    }), enabled, { store, now: NOW });
+    check("lab origin removed from worker status", labDenied.status === 403);
+    const labChatDenied = await runChat(enabled, createMemoryStore(), { question: "Hello" }, { origin: "https://lab.ambulkar.com" });
+    check("lab origin removed from worker chat", labChatDenied.status === 403 && labChatDenied.json.code === "ORIGIN_NOT_ALLOWED");
 }
 
 {

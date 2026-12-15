@@ -1,7 +1,7 @@
 /**
  * Owner laptop backend. The URL is configured in one place: OWNER_BACKEND_BASE_URL.
  * Leave it empty until Tailscale HTTPS is up.
- * Example: "https://your-laptop.tailnet-name.ts.net"
+ * Example: "https://machine.example.ts.net"
  * Tests may set window.CORTEX_OWNER_BACKEND_BASE_URL.
  * This client never sends an API key.
  */
@@ -9,6 +9,7 @@ const OWNER_BACKEND_BASE_URL = "";
 
 (function (root) {
     const STORAGE_KEY = "cortex_owner_backend_url";
+    const TOKEN_STORAGE_KEY = "cortex_owner_backend_token";
     const PROBE_MS = 1200;
     const CHAT_MS = 20000;
     const CACHE_MS = 15000;
@@ -59,7 +60,7 @@ const OWNER_BACKEND_BASE_URL = "";
             return {
                 ok: false,
                 url: "",
-                error: "Enter a valid Tailscale URL (https://<device>.example-tailnet.ts.net) or http://127.0.0.1:8080",
+                error: "Enter a valid Tailscale URL (https://<device>.machine.example.ts.net) or http://127.0.0.1:8080",
             };
         }
         try {
@@ -71,10 +72,51 @@ const OWNER_BACKEND_BASE_URL = "";
         return { ok: true, url: clean, error: "" };
     }
 
+    function ownerToken() {
+        const hasOverride = root && Object.prototype.hasOwnProperty.call(root, "CORTEX_OWNER_BACKEND_TOKEN");
+        if (hasOverride) {
+            return String(root.CORTEX_OWNER_BACKEND_TOKEN || "").trim();
+        }
+        try {
+            if (typeof localStorage !== "undefined" && localStorage) {
+                return String(localStorage.getItem(TOKEN_STORAGE_KEY) || "").trim();
+            }
+        } catch (e) {}
+        return "";
+    }
+
+    function saveOwnerToken(raw) {
+        const clean = String(raw || "").replace(/[\r\n]/g, "").trim();
+        if (!clean || /\s/.test(clean)) {
+            return {
+                ok: false,
+                error: "Enter a non-empty owner device token (no spaces).",
+            };
+        }
+        try {
+            if (typeof localStorage !== "undefined" && localStorage) {
+                localStorage.setItem(TOKEN_STORAGE_KEY, clean);
+            }
+        } catch (e) {}
+        probeCache = { at: 0, ok: false };
+        return { ok: true, error: "" };
+    }
+
+    function clearOwnerToken() {
+        try {
+            if (typeof localStorage !== "undefined" && localStorage) {
+                localStorage.removeItem(TOKEN_STORAGE_KEY);
+            }
+        } catch (e) {}
+        probeCache = { at: 0, ok: false };
+        return { ok: true };
+    }
+
     function clearBaseUrl() {
         try {
             if (typeof localStorage !== "undefined" && localStorage) {
                 localStorage.removeItem(STORAGE_KEY);
+                localStorage.removeItem(TOKEN_STORAGE_KEY);
             }
         } catch (e) {}
         probeCache = { at: 0, ok: false };
@@ -98,16 +140,43 @@ const OWNER_BACKEND_BASE_URL = "";
         };
     }
 
+    function sanitizeSyncedStep(step) {
+        if (!step || typeof step !== "object") return step;
+        const copy = Object.assign({}, step);
+        const san = root && root.CortexSanitizer;
+        if (typeof copy.answer === "string") {
+            copy.answer = (san && typeof san.sanitizeHTML === "function")
+                ? san.sanitizeHTML(copy.answer)
+                : copy.answer.replace(/<script[\s\S]*?<\/script>/gi, "").replace(/\son\w+\s*=/gi, " data-blocked=");
+        }
+        if (Array.isArray(copy.sources)) {
+            copy.sources = copy.sources.map((src) => {
+                if (!src || typeof src !== "object") return src;
+                const sCopy = Object.assign({}, src);
+                const rawUrl = String(sCopy.url || "").trim();
+                const isSafe = (san && typeof san.isSafeUrl === "function")
+                    ? san.isSafeUrl(rawUrl)
+                    : /^https?:\/\//i.test(rawUrl);
+                if (!isSafe) {
+                    sCopy.url = "#";
+                }
+                return sCopy;
+            });
+        }
+        return copy;
+    }
+
     function fromServerThread(thread) {
         const ms = root.CortexThreadMerge
             ? root.CortexThreadMerge.updatedMs(thread)
             : (Date.parse(thread.updated_at || "") || Number(thread.updatedAt || 0));
+        const rawSteps = Array.isArray(thread.messages) ? thread.messages : (Array.isArray(thread.steps) ? thread.steps : []);
         return {
             id: thread.id,
             title: thread.title || "Research Thread",
             focusMode: thread.focus_mode || thread.focusMode || "web",
             updatedAt: ms,
-            steps: Array.isArray(thread.messages) ? thread.messages : (Array.isArray(thread.steps) ? thread.steps : []),
+            steps: rawSteps.map(sanitizeSyncedStep),
         };
     }
 
@@ -117,6 +186,11 @@ const OWNER_BACKEND_BASE_URL = "";
             probeCache = { at: Date.now(), ok: false };
             return { ok: false, reason: "unconfigured" };
         }
+        const token = ownerToken();
+        if (!token) {
+            probeCache = { at: Date.now(), ok: false };
+            return { ok: false, reason: "token_missing" };
+        }
         const now = Date.now();
         if (!force && (now - probeCache.at) < CACHE_MS) {
             return { ok: probeCache.ok, cached: true };
@@ -124,13 +198,18 @@ const OWNER_BACKEND_BASE_URL = "";
         const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
         const timer = setTimeout(() => { if (controller) controller.abort(); }, PROBE_MS);
         try {
-            const res = await fetch(base + "/api/config", {
+            const res = await fetch(base + "/api/owner/ping", {
                 method: "GET",
+                headers: { "X-Cortex-Owner-Token": token },
                 cache: "no-store",
                 signal: controller ? controller.signal : undefined,
             });
-            probeCache = { at: now, ok: Boolean(res && res.ok) };
-            return { ok: probeCache.ok };
+            const ok = Boolean(res && res.ok);
+            probeCache = { at: now, ok };
+            if (!ok && res && (res.status === 401 || res.status === 403 || res.status === 503)) {
+                return { ok: false, reason: "unauthorized", status: res.status };
+            }
+            return { ok };
         } catch (e) {
             probeCache = { at: now, ok: false };
             return { ok: false, reason: "unreachable" };
@@ -141,8 +220,10 @@ const OWNER_BACKEND_BASE_URL = "";
 
     async function ask(question, model, context) {
         const reached = await probe(false);
-        if (!reached.ok) return { ok: false, unreachable: true };
+        if (!reached.ok) return { ok: false, unreachable: reached.reason !== "unauthorized" && reached.reason !== "token_missing", code: reached.reason };
         const base = baseUrl();
+        const token = ownerToken();
+        if (!token) return { ok: false, unreachable: false, code: "token_missing" };
         const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
         const timer = setTimeout(() => { if (controller) controller.abort(); }, CHAT_MS);
         const q = String(question || "").trim().slice(0, 4000);
@@ -151,7 +232,10 @@ const OWNER_BACKEND_BASE_URL = "";
         try {
             const res = await fetch(base + "/api/owner/public-chat", {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-Cortex-Owner-Token": token,
+                },
                 body: JSON.stringify({
                     prompt: promptBody,
                     system_prompt: `Current UTC date/time: ${new Date().toISOString()}. Answer the public question directly and concisely using the live market snapshot and numbered web sources [1]..[N] when provided. Cite sources inline as [1], [2]. When Prior Thread Conversation is included, treat the question as a follow-up in the same thread and build directly on the earlier outcome.`,
@@ -201,7 +285,16 @@ const OWNER_BACKEND_BASE_URL = "";
         syncing = true;
         try {
             const base = baseUrl();
-            const listed = await fetch(base + "/api/owner/threads", { method: "GET", cache: "no-store" });
+            const token = ownerToken();
+            if (!token) {
+                setSyncLabel("token missing");
+                return { ok: false, paused: true, threads: localThreads };
+            }
+            const listed = await fetch(base + "/api/owner/threads", {
+                method: "GET",
+                headers: { "X-Cortex-Owner-Token": token },
+                cache: "no-store",
+            });
             const payload = listed.ok ? await listed.json() : { threads: [] };
             const remote = (payload.threads || []).map(fromServerThread);
             const merge = root.CortexThreadMerge;
@@ -214,7 +307,10 @@ const OWNER_BACKEND_BASE_URL = "";
                 if (!other || localMs > remoteMs) {
                     await fetch(base + "/api/owner/threads", {
                         method: "POST",
-                        headers: { "Content-Type": "application/json" },
+                        headers: {
+                            "Content-Type": "application/json",
+                            "X-Cortex-Owner-Token": token,
+                        },
                         body: JSON.stringify(toServerThread(thread)),
                     });
                 }
@@ -255,10 +351,14 @@ const OWNER_BACKEND_BASE_URL = "";
 
     root.CortexOwnerBackend = {
         STORAGE_KEY,
+        TOKEN_STORAGE_KEY,
         normalizeOwnerBackendUrl,
         baseUrl,
         saveBaseUrl,
         clearBaseUrl,
+        ownerToken,
+        saveOwnerToken,
+        clearOwnerToken,
         probe,
         ask,
         syncThreads,

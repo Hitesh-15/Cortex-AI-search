@@ -84,7 +84,6 @@ export const LIMITS = Object.freeze({
 
 const EXACT_ORIGINS = new Set([
     "https://ai.ambulkar.com",
-    "https://lab.ambulkar.com",
 ]);
 
 export function createMemoryStore(nowFn = () => Date.now()) {
@@ -508,19 +507,6 @@ function jsonResponse(status, body, origin) {
     return new Response(JSON.stringify(body), { status, headers });
 }
 
-async function readCachedCatalog(store) {
-    if (!store) return [];
-    const cachedRaw = await store.get(PRICE_CAP.catalogKey);
-    if (!cachedRaw) return [];
-    try {
-        const parsed = JSON.parse(cachedRaw);
-        if (Array.isArray(parsed) && parsed.length > 0 && parsed.every(isValidCatalogEntry)) {
-            return parsed;
-        }
-    } catch (e) {}
-    return [];
-}
-
 function statusPayload(env, dayStats, monthStats, activeDefaultModel = "") {
     const requests = Math.max(0, Math.round(Number(dayStats.requests) || 0));
     const remaining = Math.max(0, LIMITS.globalDaily - requests);
@@ -686,14 +672,17 @@ export async function handleDemoProxy(request, env = {}, deps = {}) {
     }
 
     if (method === "GET" && pathname === "/api/demo/status") {
+        const fetchImpl = deps.catalogFetchImpl || deps.fetchImpl || fetch;
         if (!store) {
-            return jsonResponse(200, statusPayload(env, emptyDay(), emptyMonth()), origin);
+            const catalog = await loadVisitorCatalog(null, fetchImpl);
+            const activeDefault = catalog.length > 0 ? catalog[0].id : FALLBACK_VISITOR_MODEL.id;
+            return jsonResponse(200, statusPayload(env, emptyDay(), emptyMonth(), activeDefault), origin);
         }
-        const [{ dayStats, monthStats }, cached] = await Promise.all([
+        const [{ dayStats, monthStats }, catalog] = await Promise.all([
             loadStats(store, day, month),
-            readCachedCatalog(store),
+            loadVisitorCatalog(store, fetchImpl),
         ]);
-        const activeDefault = cached.length > 0 ? cached[0].id : FALLBACK_VISITOR_MODEL.id;
+        const activeDefault = catalog.length > 0 ? catalog[0].id : FALLBACK_VISITOR_MODEL.id;
         return jsonResponse(200, statusPayload(env, dayStats, monthStats, activeDefault), origin);
     }
 

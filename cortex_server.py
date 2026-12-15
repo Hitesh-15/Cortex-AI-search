@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hmac
 import html as html_lib
 import json
 import mimetypes
@@ -335,13 +336,20 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
         origin = (self.headers.get("Origin") or "").strip()
         if not origin:
             return True
-        if origin in {"https://ai.ambulkar.com", "https://lab.ambulkar.com"}:
+        if origin == "https://ai.ambulkar.com":
             return True
         parsed_origin = urlparse(origin)
         host = (parsed_origin.hostname or "").lower()
         if parsed_origin.scheme == "http" and host in {"localhost", "127.0.0.1"}:
             return True
-        if parsed_origin.scheme == "https" and host.endswith(".ts.net"):
+        configured_host = (getattr(self.ctx.config, "owner_tailnet_host", "") or "").strip().lower()
+        if not configured_host:
+            ts_url = (getattr(self.ctx.config, "tailscale_base_url", "") or "").strip()
+            if "://" in ts_url:
+                cand = (urlparse(ts_url).hostname or "").strip().lower()
+                if cand.endswith(".ts.net"):
+                    configured_host = cand
+        if parsed_origin.scheme == "https" and configured_host and host == configured_host:
             return True
         return False
 
@@ -352,7 +360,7 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
         return {
             "Access-Control-Allow-Origin": origin,
             "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
-            "Access-Control-Allow-Headers": "Content-Type",
+            "Access-Control-Allow-Headers": "Content-Type, X-Cortex-Owner-Token",
             "Access-Control-Allow-Private-Network": "true",
             "Vary": "Origin, Access-Control-Request-Private-Network",
         }
@@ -364,7 +372,39 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                 format_error(
                     "ORIGIN_NOT_ALLOWED",
                     "This laptop only accepts the configured site origins.",
-                    "Open Cortex from ai.ambulkar.com, lab.ambulkar.com, localhost, or this tailnet.",
+                    "Open Cortex from ai.ambulkar.com, localhost, or your configured owner tailnet host.",
+                ),
+            )
+            return None
+        expected_token = (getattr(self.ctx.config, "owner_api_token", "") or "").strip()
+        if not expected_token:
+            self._send_json(
+                503,
+                format_error(
+                    "OWNER_TOKEN_NOT_CONFIGURED",
+                    "Owner device token is not configured on this server.",
+                    "Set CORTEX_OWNER_TOKEN in your local .env and restart cortex_server.py.",
+                ),
+            )
+            return None
+        provided_token = (self.headers.get("X-Cortex-Owner-Token") or "").strip()
+        if not provided_token:
+            self._send_json(
+                401,
+                format_error(
+                    "OWNER_TOKEN_REQUIRED",
+                    "Owner device token header (X-Cortex-Owner-Token) is required.",
+                    "Enter your Owner Device Token in Cortex Settings next to your Laptop Tailscale URL.",
+                ),
+            )
+            return None
+        if not hmac.compare_digest(provided_token.encode("utf-8"), expected_token.encode("utf-8")):
+            self._send_json(
+                403,
+                format_error(
+                    "OWNER_TOKEN_INVALID",
+                    "Invalid owner device token.",
+                    "Ensure the Owner Device Token in Settings matches CORTEX_OWNER_TOKEN in .env.",
                 ),
             )
             return None
@@ -379,7 +419,7 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                 format_error(
                     "ORIGIN_NOT_ALLOWED",
                     "This laptop only accepts the configured site origins.",
-                    "Open Cortex from ai.ambulkar.com, lab.ambulkar.com, localhost, or this tailnet.",
+                    "Open Cortex from ai.ambulkar.com, localhost, or your configured owner tailnet host.",
                 ),
             )
             return
@@ -774,6 +814,13 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             if not admin:
                 return
             self._send_json(200, list_invites_and_users(self.ctx.conn))
+            return
+
+        if path == "/api/owner/ping":
+            user = self._owner_tailnet_user()
+            if not user:
+                return
+            self._send_json(200, {"ok": True, "authenticated": True})
             return
 
         if path == "/api/owner/threads":

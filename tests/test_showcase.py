@@ -62,7 +62,7 @@ class ShowcaseIsolationAndHubTest(unittest.TestCase):
             assert_strict_demo_isolation(config=base_cfg, env={}, hostname="localhost")
 
         with self.assertRaises(ShowcaseIsolationError):
-            assert_strict_demo_isolation(config=base_cfg, env={}, hostname="example-tailnet.ts.net")
+            assert_strict_demo_isolation(config=base_cfg, env={}, hostname="machine.example.ts.net")
 
         bad_cfg = {**base_cfg, "demo_mode": False}
         with self.assertRaises(ShowcaseIsolationError):
@@ -255,7 +255,15 @@ class ShowcaseIsolationAndHubTest(unittest.TestCase):
             for block in headers
             for h in block.get("headers", [])
         }
-        self.assertTrue({"X-Content-Type-Options", "X-Frame-Options", "Referrer-Policy"}.issubset(all_header_keys))
+        self.assertTrue({"X-Content-Type-Options", "X-Frame-Options", "Referrer-Policy", "Content-Security-Policy"}.issubset(all_header_keys))
+        csp_val = next(
+            h.get("value", "")
+            for block in headers
+            for h in block.get("headers", [])
+            if h.get("key") == "Content-Security-Policy"
+        )
+        self.assertIn("script-src 'self'", csp_val)
+        self.assertNotIn("unsafe-eval", csp_val.lower())
 
         gitignore_txt = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8")
         self.assertIn(".firebaserc", gitignore_txt)
