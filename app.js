@@ -306,6 +306,92 @@ var appState = {
 let _lastSearchTimestamp = 0;
 let _lastSearchQueryStr = "";
 
+function hasOpenActiveThread() {
+    const heroView = typeof document !== "undefined" ? document.getElementById("emptyHeroView") : null;
+    const heroVisible = Boolean(heroView && heroView.style && heroView.style.display && heroView.style.display !== "none");
+    if (heroVisible || !appState.activeThreadId) return false;
+    const thread = (appState.threads || []).find(t => t && t.id === appState.activeThreadId);
+    return Boolean(thread && Array.isArray(thread.steps) && thread.steps.length > 0);
+}
+window.hasOpenActiveThread = hasOpenActiveThread;
+
+function buildThreadTopBarHTML(thread) {
+    const count = (thread && Array.isArray(thread.steps)) ? thread.steps.length : 0;
+    const turnsText = count > 0 ? `${count} ${count === 1 ? "turn" : "turns"}` : "Active thread";
+    return `
+        <div id="btnThreadReturnDashboard" class="thread-top-bar">
+            <button type="button" class="btn-return-dashboard" onclick="switchToDashboardView()">
+                <i class="fa-solid fa-arrow-left"></i> Return to Dashboard
+            </button>
+            <div class="thread-top-actions">
+                <span id="threadTopTurnCount" class="thread-ctx-turns">${escapeHTML(turnsText)}</span>
+                <button type="button" class="btn-new-thread-pill" onclick="resetToNewSearch()" title="Start a fresh separate thread">
+                    <i class="fa-solid fa-plus"></i> New Thread
+                </button>
+            </div>
+        </div>
+    `;
+}
+
+function updateActiveThreadContextBar() {
+    if (typeof document === "undefined") return;
+    const bar = document.getElementById("activeThreadContextBar");
+    const titleEl = document.getElementById("activeThreadContextTitle");
+    const turnsEl = document.getElementById("activeThreadContextTurns");
+    const input = document.getElementById("searchInput");
+    const heroView = document.getElementById("emptyHeroView");
+    const heroVisible = Boolean(heroView && heroView.style && heroView.style.display && heroView.style.display !== "none");
+    const thread = (!heroVisible && appState.activeThreadId)
+        ? (appState.threads || []).find(t => t && t.id === appState.activeThreadId)
+        : null;
+    const count = (thread && Array.isArray(thread.steps)) ? thread.steps.length : 0;
+    const show = Boolean(thread && (count > 0 || appState.isSearching));
+    if (bar && bar.style) {
+        bar.style.display = show ? "flex" : "none";
+    }
+    if (show && titleEl) {
+        titleEl.textContent = thread.title || "Research Thread";
+    }
+    if (show && turnsEl) {
+        turnsEl.textContent = count > 0 ? `(${count} ${count === 1 ? "turn" : "turns"})` : "(starting...)";
+    }
+    if (input) {
+        input.placeholder = show
+            ? "Ask a follow-up in this thread... (Type @ to pick a frontier model)"
+            : "Ask anything or drop files... (Type @ to pick a frontier model)";
+    }
+}
+window.updateActiveThreadContextBar = updateActiveThreadContextBar;
+
+function buildContextualSearchQuery(actualQuery, previousSteps) {
+    const cleanQ = String(actualQuery || "").trim();
+    if (!cleanQ || !Array.isArray(previousSteps) || previousSteps.length === 0) return cleanQ;
+    const rawAnchor = String((previousSteps[0] && previousSteps[0].query) || "")
+        .replace(/^@[a-zA-Z0-9\.\-\_\:\/]+\s*/, "")
+        .replace(/\s+/g, " ")
+        .trim();
+    if (!rawAnchor) return cleanQ;
+    const stop = new Set(["what", "why", "how", "who", "when", "where", "which", "are", "the", "for", "with", "and", "from", "that", "this", "about", "into", "does", "did", "can", "will", "explain"]);
+    const anchorWords = rawAnchor
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, " ")
+        .split(/\s+/)
+        .filter((w) => w.length >= 3 && !stop.has(w));
+    const qLower = cleanQ.toLowerCase();
+    const overlap = anchorWords.filter((w) => qLower.includes(w)).length;
+    if (anchorWords.length > 0 && overlap >= Math.min(2, anchorWords.length)) {
+        return cleanQ;
+    }
+    const wordCount = cleanQ.split(/\s+/).length;
+    const hasRef = /\b(it|its|that|this|they|them|those|these|above|previous|earlier|more|also|compare|cost|pricing|price|why|how|explain|details|example|difference|alternative|instead|pros|cons|risks)\b/i.test(cleanQ);
+    if (wordCount <= 10 || hasRef) {
+        const anchorTopic = rawAnchor.replace(/[?!.]+$/, "").slice(0, 60).trim();
+        return anchorTopic ? `${anchorTopic} ${cleanQ}` : cleanQ;
+    }
+    return cleanQ;
+}
+window.buildContextualSearchQuery = buildContextualSearchQuery;
+
 function executeSearch(userQuery, isFollowUp = false) {
     if (!userQuery || !userQuery.trim()) return;
 
@@ -493,6 +579,13 @@ function initCortexApp() {
     initCookieConsent();
     if (window.CortexOwnerBackend && typeof window.CortexOwnerBackend.baseUrl === "function" && window.CortexOwnerBackend.baseUrl() && typeof window.CortexOwnerBackend.scheduleSync === "function") {
         window.CortexOwnerBackend.scheduleSync();
+    }
+    if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+        document.addEventListener("visibilitychange", () => {
+            if (!document.hidden && window.CortexOwnerBackend && typeof window.CortexOwnerBackend.baseUrl === "function" && window.CortexOwnerBackend.baseUrl() && typeof window.CortexOwnerBackend.scheduleSync === "function") {
+                window.CortexOwnerBackend.scheduleSync();
+            }
+        });
     }
 }
 
@@ -1200,6 +1293,7 @@ function selectResearchDesk(mode) {
         activeThread.style.display = "none";
         activeThread.innerHTML = "";
     }
+    updateActiveThreadContextBar();
 
     // 3. Update Hero Badge, Title, and Subtitle
     const badgeText = document.getElementById("heroBadgeText");
@@ -1240,7 +1334,7 @@ function selectResearchDesk(mode) {
         deskNameEl.textContent = deskNames[currentMode] || "Market & Web";
     }
 
-    closeMobileSidebar();
+    if (typeof closeMobileSidebar === "function") closeMobileSidebar();
 }
 window.selectResearchDesk = selectResearchDesk;
 window.setFocusMode = selectResearchDesk;
@@ -2280,7 +2374,7 @@ function setupSearchForm() {
         if (query) {
             if (typeof clearSearchError === "function") clearSearchError();
             if (input) input.value = "";
-            executeSearch(query);
+            executeSearch(query, hasOpenActiveThread());
         } else {
             if (typeof showSearchError === "function") {
                 showSearchError("Please enter a research topic or search query.");
@@ -2701,6 +2795,10 @@ async function runAsyncSearchPipeline(userQuery) {
     if (!thread) {
         thread = createNewThread(actualQuery);
     }
+    const priorSteps = Array.isArray(thread.steps) ? thread.steps.slice() : [];
+    const turnNumber = priorSteps.length + 1;
+    appState.isSearching = true;
+    updateActiveThreadContextBar();
 
     // Instantly transition viewport from empty hero to active chat thread view
     const heroView = document.getElementById("emptyHeroView");
@@ -2709,11 +2807,13 @@ async function runAsyncSearchPipeline(userQuery) {
     if (heroView) heroView.style.display = "none";
     if (container) {
         container.style.display = "flex";
-        if (!document.getElementById("btnThreadReturnDashboard")) {
-            const returnNav = document.createElement("div");
-            returnNav.id = "btnThreadReturnDashboard";
-            returnNav.innerHTML = `<button type="button" class="btn-return-dashboard" onclick="switchToDashboardView()"><i class="fa-solid fa-arrow-left"></i> Return to Dashboard</button>`;
-            container.prepend(returnNav);
+        if (priorSteps.length > 0 && typeof container.querySelectorAll === "function") {
+            container.querySelectorAll(".related-questions-wrapper").forEach((el) => {
+                if (el && typeof el.remove === "function") el.remove();
+            });
+        }
+        if (!document.getElementById("btnThreadReturnDashboard") && typeof container.insertAdjacentHTML === "function") {
+            container.insertAdjacentHTML("afterbegin", buildThreadTopBarHTML(thread));
         }
     }
 
@@ -2763,10 +2863,14 @@ async function runAsyncSearchPipeline(userQuery) {
     } else if (targetModelOverride) {
         badgeHTML = `<span style="font-size: 0.75rem; background: rgba(168, 85, 247, 0.2); border: 1px solid rgba(168, 85, 247, 0.4); color: #c084fc; padding: 2px 8px; border-radius: 4px; margin-left: 8px;"><i class="fa-solid fa-tag"></i> @${formatSingleModelName(targetModelOverride)}</span>`;
     }
+    const followUpBadgeHTML = priorSteps.length > 0
+        ? `<span class="thread-turn-badge">Follow-up #${turnNumber}</span>`
+        : '';
 
     stepElement.innerHTML = `
         <div class="user-query-heading">
-            ${actualQuery}
+            ${escapeHTML(actualQuery)}
+            ${followUpBadgeHTML}
             ${badgeHTML}
         </div>
 
@@ -2823,13 +2927,16 @@ async function runAsyncSearchPipeline(userQuery) {
 
     container.appendChild(stepElement);
     const scrollArea = document.getElementById("viewScrollArea");
-    if (scrollArea) {
+    if (priorSteps.length > 0 && typeof stepElement.scrollIntoView === "function") {
+        stepElement.scrollIntoView({ behavior: "smooth", block: "start" });
+    } else if (scrollArea) {
         scrollArea.scrollTo({ top: 0, behavior: "smooth" });
     }
 
     try {
-        // Step 2: Fetch Web Sources
-        const sources = await fetchWebSources(actualQuery, appState.activeFocusMode, resolvedEffort);
+        // Step 2: Fetch Web Sources (anchor vague follow-ups using the active thread topic)
+        const retrievalQuery = buildContextualSearchQuery(actualQuery, priorSteps);
+        const sources = await fetchWebSources(retrievalQuery, appState.activeFocusMode, resolvedEffort);
         renderSourcesGrid(stepId, sources);
         
         const s2El = document.getElementById(`${stepId}_s2`);
@@ -2849,8 +2956,8 @@ async function runAsyncSearchPipeline(userQuery) {
         // MULTI-MODEL SIDE-BY-SIDE COMPARISON MODE
         if (isComparisonMode) {
             const [resGemini, resClaude] = await Promise.all([
-                synthesizeAIResponse(actualQuery, sources, appState.activeFocusMode, resolvedEffort, effortClassification, "google/gemini-3.7-flash"),
-                synthesizeAIResponse(actualQuery, sources, appState.activeFocusMode, resolvedEffort, effortClassification, "anthropic/claude-sonnet-5")
+                synthesizeAIResponse(actualQuery, sources, appState.activeFocusMode, resolvedEffort, effortClassification, "google/gemini-3.7-flash", null, priorSteps),
+                synthesizeAIResponse(actualQuery, sources, appState.activeFocusMode, resolvedEffort, effortClassification, "anthropic/claude-sonnet-5", null, priorSteps)
             ]);
 
             const combinedCost = (resGemini.costUSD || 0) + (resClaude.costUSD || 0);
@@ -2985,7 +3092,8 @@ async function runAsyncSearchPipeline(userQuery) {
                     if (answerEl) {
                         answerEl.innerHTML = formatAIResponseHTML(streamText, sources);
                     }
-                }
+                },
+                priorSteps
             );
         }
         
@@ -3082,6 +3190,12 @@ async function runAsyncSearchPipeline(userQuery) {
 
         saveThreadsToLocalStorage();
         renderThreadHistory();
+        const topTurnEl = typeof document !== "undefined" ? document.getElementById("threadTopTurnCount") : null;
+        if (topTurnEl) {
+            const c = thread.steps.length;
+            topTurnEl.textContent = `${c} ${c === 1 ? "turn" : "turns"}`;
+        }
+        updateActiveThreadContextBar();
     } catch (pipelineErr) {
         console.error("Search Pipeline Error:", pipelineErr);
         const errHTML = `<div class="api-key-error-card" style="background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.4); padding: 16px; border-radius: 8px;"><h4 style="color: #fca5a5;"><i class="fa-solid fa-triangle-exclamation"></i> Search Pipeline Exception</h4><p style="color: #cbd5e1; font-size: 0.85rem;">${pipelineErr.message}</p></div>`;
@@ -3103,6 +3217,7 @@ async function runAsyncSearchPipeline(userQuery) {
     } finally {
         appState.isSearching = false;
         if (typeof setSearchLoading === "function") setSearchLoading(false);
+        updateActiveThreadContextBar();
     }
 }
 
@@ -3113,7 +3228,7 @@ function resetToNewSearch() {
     appState.threads = appState.threads.filter(t => t.steps && t.steps.length > 0);
     saveThreadsToLocalStorage();
     renderThreadHistory();
-    closeMobileSidebar();
+    if (typeof closeMobileSidebar === "function") closeMobileSidebar();
     selectResearchDesk(appState.activeFocusMode || "web");
     const searchInput = document.getElementById("searchInput");
     if (searchInput) {
@@ -4518,7 +4633,7 @@ document.addEventListener("click", (e) => {
 });
 
 // AI Response Synthesis Engine (High-Throughput Streaming & Speed Optimization)
-async function synthesizeAIResponse(query, sources, focusMode, effortLevel, effortClass, modelOverride = null, onStreamChunk = null) {
+async function synthesizeAIResponse(query, sources, focusMode, effortLevel, effortClass, modelOverride = null, onStreamChunk = null, threadHistory = []) {
     const provider = appState.settings.provider || "openrouter";
     const apiKey = appState.settings.apiKeys[provider] || "";
     const modelSelect = provider === "local" ? "cortex-local-engine" : (appState.settings.model || "openrouter/auto");
@@ -4549,6 +4664,7 @@ async function synthesizeAIResponse(query, sources, focusMode, effortLevel, effo
             dataScope: "public",
             hasBrowserCloudKey: false,
             explicitModel: (activeModel && activeModel.includes("/")) ? activeModel : "",
+            threadHistory: Array.isArray(threadHistory) ? threadHistory : [],
             onStatus: (statusMsg) => {
                 if (typeof onStreamChunk === "function" && statusMsg) {
                     const el = document.querySelector(".ai-answer-box .text-muted");
@@ -5534,6 +5650,7 @@ async function executeDeepResearchPipeline(actualQuery, stepId, stepElement, tar
     saveThreadsToLocalStorage();
     renderThreadHistory();
     appState.isSearching = false;
+    updateActiveThreadContextBar();
 }
 window.executeDeepResearchPipeline = executeDeepResearchPipeline;
 
@@ -9396,8 +9513,8 @@ function renderRelatedQuestions(parentContainer, questions) {
         <span class="related-label"><i class="fa-solid fa-lightbulb text-cyan"></i> Cortex Suggested Follow-up Searches:</span>
         <div class="related-chips">
             ${questions.map(q => `
-                <button type="button" class="related-chip-btn" onclick="executeSearch('${q.replace(/'/g, "\\'")}', true)">
-                    <span class="related-chip-text">${q}</span>
+                <button type="button" class="related-chip-btn" data-followup-query="${escapeHTML(q)}" onclick="executeSearch(this.getAttribute('data-followup-query'), true)">
+                    <span class="related-chip-text">${escapeHTML(q)}</span>
                     <i class="fa-solid fa-arrow-right"></i>
                 </button>
             `).join('')}
@@ -9426,6 +9543,7 @@ function renderViewport() {
             searchInput.value = "";
             searchInput.focus();
         }
+        updateActiveThreadContextBar();
         const scrollArea = document.getElementById("viewScrollArea");
         if (scrollArea) scrollArea.scrollTo({ top: 0, behavior: "smooth" });
     } else {
@@ -9433,7 +9551,8 @@ function renderViewport() {
         if (heroView) heroView.style.display = "none";
         if (threadContainer) {
             threadContainer.style.display = "flex";
-            threadContainer.innerHTML = thread.steps.map((step, idx) => {
+            const topBarHTML = buildThreadTopBarHTML(thread);
+            const stepsHTML = thread.steps.map((step, idx) => {
                 const sourcesMarkup = (step.sources && step.sources.length > 0) ? `
                     <div class="research-compact-header-bar" style="margin-bottom: 12px;">
                         <div class="sources-pill-strip">
@@ -9450,13 +9569,14 @@ function renderViewport() {
                     </div>
                 ` : '';
 
-                const followUpsMarkup = (step.related && step.related.length > 0) ? `
+                const isLastStep = idx === thread.steps.length - 1;
+                const followUpsMarkup = (isLastStep && step.related && step.related.length > 0) ? `
                     <div class="related-questions-wrapper" style="margin-top: 14px;">
                         <span class="related-label"><i class="fa-solid fa-lightbulb text-cyan"></i> Cortex Suggested Follow-up Searches:</span>
                         <div class="related-chips">
                             ${step.related.map(q => `
-                                <button type="button" class="related-chip-btn" onclick="executeSearch('${q.replace(/'/g, "\\'")}', true)">
-                                    <span class="related-chip-text">${q}</span>
+                                <button type="button" class="related-chip-btn" data-followup-query="${escapeHTML(q)}" onclick="executeSearch(this.getAttribute('data-followup-query'), true)">
+                                    <span class="related-chip-text">${escapeHTML(q)}</span>
                                     <i class="fa-solid fa-arrow-right"></i>
                                 </button>
                             `).join('')}
@@ -9464,10 +9584,15 @@ function renderViewport() {
                     </div>
                 ` : '';
 
+                const turnBadge = idx > 0
+                    ? `<span class="thread-turn-badge">Follow-up #${idx + 1}</span>`
+                    : '';
+
                 return `
                     <div class="query-thread-block" style="margin-bottom: 24px;">
                         <div class="user-query-heading">
-                            ${step.query}
+                            ${escapeHTML(step.query)}
+                            ${turnBadge}
                         </div>
                         ${sourcesMarkup}
                         <div class="ai-answer-box">${step.answer}</div>
@@ -9475,7 +9600,9 @@ function renderViewport() {
                     </div>
                 `;
             }).join('');
+            threadContainer.innerHTML = topBarHTML + stepsHTML;
         }
+        updateActiveThreadContextBar();
         const scrollArea = document.getElementById("viewScrollArea");
         if (scrollArea) scrollArea.scrollTo({ top: 0, behavior: "smooth" });
     }
@@ -9502,15 +9629,18 @@ function renderThreadHistory() {
         const costStr = t.cumulativeCostUSD ? `$${t.cumulativeCostUSD.toFixed(4)}` : "";
         const isWatchdog = t.isWatchdogActive;
         const isActive = t.id === appState.activeThreadId;
+        const stepCount = Array.isArray(t.steps) ? t.steps.length : 0;
+        const turnChip = stepCount > 1 ? `<span title="${stepCount} turns in thread" style="font-size: 0.62rem; color: #38bdf8; background: rgba(56,189,248,0.12); padding: 1px 5px; border-radius: 9999px; font-weight: 600;">${stepCount}</span>` : '';
         return `
-            <div class="thread-item ${isActive ? 'active' : ''}" onclick="switchThread('${t.id}')" title="${t.title}">
+            <div class="thread-item ${isActive ? 'active' : ''}" data-thread-id="${escapeHTML(t.id)}" onclick="switchThread(this.getAttribute('data-thread-id'))" title="${escapeHTML(t.title)}">
                 <span class="thread-item-title" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1;">
-                    <i class="fa-regular fa-message text-muted" style="margin-right: 6px; font-size: 0.75rem;"></i> ${t.title}
+                    <i class="fa-regular fa-message text-muted" style="margin-right: 6px; font-size: 0.75rem;"></i> ${escapeHTML(t.title)}
                 </span>
                 <div style="display: flex; align-items: center; gap: 4px; flex-shrink: 0; margin-left: 4px;">
+                    ${turnChip}
                     ${isWatchdog ? `<span title="Topic Tracking Active" style="font-size: 0.62rem; color: #2dd4bf; background: rgba(45,212,191,0.15); padding: 1px 4px; border-radius: 4px; font-weight: 600;"><i class="fa-solid fa-bell"></i></span>` : ''}
                     ${costStr ? `<span style="font-size: 0.65rem; color: #94a3b8; font-family: monospace;" title="Cumulative Thread Cost">${costStr}</span>` : ''}
-                    <button class="thread-del-btn" onclick="event.stopPropagation(); deleteThread('${t.id}')" title="Delete Thread">
+                    <button class="thread-del-btn" data-thread-id="${escapeHTML(t.id)}" onclick="event.stopPropagation(); deleteThread(this.getAttribute('data-thread-id'))" title="Delete Thread">
                         <i class="fa-solid fa-xmark"></i>
                     </button>
                 </div>
@@ -9536,7 +9666,7 @@ function switchThread(threadId) {
     appState.activeThreadId = threadId;
     renderThreadHistory();
     renderViewport();
-    closeMobileSidebar();
+    if (typeof closeMobileSidebar === "function") closeMobileSidebar();
     const scrollArea = document.getElementById("viewScrollArea");
     if (scrollArea) scrollArea.scrollTo({ top: 0, behavior: "smooth" });
 }

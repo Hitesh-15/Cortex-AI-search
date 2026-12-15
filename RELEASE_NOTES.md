@@ -2,6 +2,12 @@
 
 All notable changes, continuous architectural improvements, and daily/weekly feature updates to **Cortex** ([ai.ambulkar.com](https://ai.ambulkar.com)) are documented in this file.
 
+## 🛡️ [v7.4.13] — 2026-12-14
+### **Multi-Turn Follow-Up Thread Continuity & Cross-Device Session Sync**
+1. **Stay Inside Active Thread (`app.js`, `index.html`, `styles.css`)**: Submitting a question from the bottom search bar while viewing an open thread now automatically appends a `Follow-up #N` turn inside that same thread (`activeThreadId`) instead of clearing the viewport and creating a brand-new thread. Added a **Continuing thread** bar above the input box with turn counter and one-click **+ New Thread** reset (plus turn counts in sidebar history and thread header).
+2. **Bounded Prior-Turn Context & Anchored Search (`src/core/local_ai_gateway.js`, `src/core/owner_backend_client.js`, `app.js`)**: Both `Live Intelligence` and `Answered by your laptop` (plus local Ollama) now receive up to the last 3 stripped Q&A turns from `thread.steps` cleanly bounded under `<= 2800` chars (never stored in Worker KV), while `buildContextualSearchQuery` anchors short/referential follow-up searches with the active thread topic.
+3. **Cross-Device Turn Sync & XSS Hardening (`src/core/owner_backend_client.js`, `app.js`)**: `scheduleSync()` and tab visibility sync re-render the open thread viewport if another Tailscale device added a follow-up turn, and follow-up / thread-switch handlers use `escapeHTML` + `data-*` attributes instead of inline JS string interpolation.
+
 ## 🛡️ [v7.4.12] — 2026-12-14
 ### **Mark `lab.ambulkar.com` Deployed & Live**
 1. **Deployment Docs & Progress (`docs/deployment/LAB-DEPLOYMENT-PLAN.md`, `PROGRESS.md`, `tests/test_showcase.py`)**: Updated `LAB-DEPLOYMENT-PLAN.md`, `PROGRESS.md` (Phase F & `v7.4.11`), and `test_showcase.py` to reflect that `https://lab.ambulkar.com` is live on Firebase Hosting Spark (`$0.00/mo`) while keeping `ambulkar.com` untouched on its placeholder.

@@ -516,16 +516,23 @@ class CortexLocalAIGatewayEngine {
             groundingLine
         ].filter(Boolean).join('\n');
 
-        const userPrompt = `Query: "${query}"\n\nVerified Sources${crawlStamp}:\n${sourceContext}`;
+        const priorBlock = this.formatThreadHistoryContext(options && options.threadHistory);
+        const userPrompt = [
+            `Query: "${query}"`,
+            priorBlock ? `\n${priorBlock}` : '',
+            `\nVerified Sources${crawlStamp}:\n${sourceContext}`
+        ].filter(Boolean).join('\n');
         return { systemPrompt, userPrompt };
     }
 
     /**
      * Chat completion for the research desk. Local only; the caller decides fallback.
      */
-    async generateCompletion(query, sources = [], onStreamChunk = null) {
+    async generateCompletion(query, sources = [], onStreamChunk = null, options = {}) {
         const model = this.config.model || '';
-        const { systemPrompt, userPrompt } = this.buildDeskPrompts(query, sources);
+        const { systemPrompt, userPrompt } = this.buildDeskPrompts(query, sources, {
+            threadHistory: options && options.threadHistory
+        });
         const local = await this.completeRaw(systemPrompt, userPrompt);
         if (local.success && local.text && local.text.trim().length > 20) {
             if (typeof onStreamChunk === 'function') onStreamChunk(local.text);
@@ -606,7 +613,41 @@ class CortexLocalAIGatewayEngine {
         };
     }
 
-    buildPublicGroundingContext(sources) {
+    stripHtmlForContext(raw) {
+        const cleaned = String(raw || '')
+            .replace(/<script\b[\s\S]*?<\/script>/gi, ' ')
+            .replace(/<style\b[\s\S]*?<\/style>/gi, ' ')
+            .replace(/<div class="cortex-status-line"[^>]*>[\s\S]*?<\/div>/gi, ' ')
+            .replace(/<div class="unified-telemetry-bar"[\s\S]*$/i, ' ')
+            .replace(/<[^>]+>/g, ' ')
+            .replace(/&nbsp;/gi, ' ')
+            .replace(/&amp;/gi, '&')
+            .replace(/&lt;/gi, '<')
+            .replace(/&gt;/gi, '>')
+            .replace(/&quot;/gi, '"')
+            .replace(/&#0*39;/g, "'")
+            .replace(/\s+/g, ' ')
+            .trim();
+        return cleaned;
+    }
+
+    formatThreadHistoryContext(threadHistory, maxChars = 1100) {
+        if (!Array.isArray(threadHistory) || threadHistory.length === 0) return '';
+        const valid = threadHistory.filter((s) => s && (String(s.query || '').trim() || String(s.answer || '').trim())).slice(-3);
+        if (valid.length === 0) return '';
+        const offset = Math.max(0, threadHistory.length - valid.length);
+        const lines = ['Prior Thread Conversation (follow-up in the same thread — answer in context of these earlier turns):'];
+        valid.forEach((step, idx) => {
+            const turnNum = offset + idx + 1;
+            const q = String(step.query || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+            const a = this.stripHtmlForContext(step.answer || '').slice(0, 300);
+            if (q) lines.push(`Turn ${turnNum} User: ${q}`);
+            if (a) lines.push(`Turn ${turnNum} Assistant: ${a}`);
+        });
+        return lines.join('\n').slice(0, maxChars);
+    }
+
+    buildPublicGroundingContext(sources, threadHistory = []) {
         const lines = [];
         const now = new Date();
         const temporal = (typeof window !== 'undefined' && window.cortexTemporal) ? window.cortexTemporal : null;
@@ -627,6 +668,10 @@ class CortexLocalAIGatewayEngine {
             if (mParts.length > 0) {
                 lines.push(`Live Market Tickers: ${mParts.join(' | ')}`);
             }
+        }
+        const historyBlock = this.formatThreadHistoryContext(threadHistory);
+        if (historyBlock) {
+            lines.push(historyBlock);
         }
         const safeSources = Array.isArray(sources) ? sources.slice(0, 6) : [];
         if (safeSources.length > 0) {
@@ -650,7 +695,7 @@ class CortexLocalAIGatewayEngine {
         if (!owner || typeof owner.baseUrl !== 'function' || !owner.baseUrl()) return null;
         if (this.classifyDataScope((options && options.dataScope) || 'public') !== 'public') return null;
         let result = null;
-        const context = this.buildPublicGroundingContext(sources);
+        const context = this.buildPublicGroundingContext(sources, options && options.threadHistory);
         try {
             result = await owner.ask(String(query || ''), (options && options.explicitModel) || '', context);
         } catch (e) {
@@ -715,7 +760,7 @@ class CortexLocalAIGatewayEngine {
             return off('Live Intelligence is paused');
         }
         let result = null;
-        const context = this.buildPublicGroundingContext(sources);
+        const context = this.buildPublicGroundingContext(sources, options && options.threadHistory);
         try {
             result = await proxy.chat(String(query || ''), '', context);
         } catch (e) {
@@ -780,9 +825,11 @@ class CortexLocalAIGatewayEngine {
         }
         const hasBackend = Boolean(pa && pa.backendAvailable && typeof pa.askLocalOllama === 'function');
 
+        const threadHistory = (options && Array.isArray(options.threadHistory)) ? options.threadHistory : [];
+
         if (isPersonalScope) {
             if (hasBackend) {
-                const { systemPrompt, userPrompt } = this.buildDeskPrompts(query, sources);
+                const { systemPrompt, userPrompt } = this.buildDeskPrompts(query, sources, { threadHistory });
                 const backendRes = await pa.askLocalOllama(userPrompt, systemPrompt, 'personal', onStatus);
                 if (backendRes && backendRes.success && backendRes.text && backendRes.text.trim().length > 10) {
                     this.markOllamaVerified(true, backendRes.modelUsed || 'gpt-oss:20b');
@@ -809,7 +856,7 @@ class CortexLocalAIGatewayEngine {
                     useExtractive: true
                 };
             }
-            const localOnlyRes = await this.generateCompletion(query, sources, onStreamChunk);
+            const localOnlyRes = await this.generateCompletion(query, sources, onStreamChunk, { threadHistory });
             if (localOnlyRes && localOnlyRes.success && localOnlyRes.html) {
                 return {
                     active: true,
@@ -907,7 +954,7 @@ class CortexLocalAIGatewayEngine {
         ) {
             const explicitModel = (options && options.explicitModel) ? String(options.explicitModel).trim() : '';
             if (onStatus) onStatus(`Searching live web & synthesizing (${explicitModel || 'auto'})...`);
-            const { systemPrompt, userPrompt } = this.buildDeskPrompts(query, sources, { liveWebSearch: true });
+            const { systemPrompt, userPrompt } = this.buildDeskPrompts(query, sources, { liveWebSearch: true, threadHistory });
             const t0 = Date.now();
             const orRes = await pa.askPublicOpenRouter(userPrompt, systemPrompt, explicitModel);
             const latencyMs = Math.max(1, Date.now() - t0);
@@ -1015,7 +1062,7 @@ class CortexLocalAIGatewayEngine {
         }
 
         if (hasBackend) {
-            const { systemPrompt, userPrompt } = this.buildDeskPrompts(query, sources);
+            const { systemPrompt, userPrompt } = this.buildDeskPrompts(query, sources, { threadHistory });
             const backendRes = await pa.askLocalOllama(userPrompt, systemPrompt, 'public', onStatus);
             if (backendRes && backendRes.success && backendRes.text && backendRes.text.trim().length > 10) {
                 this.markOllamaVerified(true, backendRes.modelUsed || 'gpt-oss:20b');
@@ -1055,7 +1102,7 @@ class CortexLocalAIGatewayEngine {
             };
         }
 
-        const localRes = await this.generateCompletion(query, sources, onStreamChunk);
+        const localRes = await this.generateCompletion(query, sources, onStreamChunk, { threadHistory });
         if (localRes && localRes.success && localRes.html) {
             return {
                 active: true,

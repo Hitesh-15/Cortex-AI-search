@@ -55,7 +55,7 @@
     <!-- Font Awesome Icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <!-- Custom CSS -->
-    <link rel="stylesheet" href="styles.css?v=7.4.10">
+    <link rel="stylesheet" href="styles.css?v=7.4.13">
 </head>
 
 <body>
@@ -411,6 +411,20 @@
                     ondragleave="handleSearchDragLeave(event)" ondrop="handleSearchDrop(event)">
                     <!-- ATTACHED DOCUMENTS PILL BAR -->
                     <div id="attachedFilesBar" class="attached-files-bar" style="display: none;"></div>
+
+                    <!-- ACTIVE THREAD CONTINUATION BAR -->
+                    <div id="activeThreadContextBar" class="active-thread-context-bar" style="display: none;">
+                        <span class="thread-ctx-indicator">
+                            <span class="thread-ctx-dot"></span>
+                            <span class="thread-ctx-label">Continuing thread:</span>
+                            <strong id="activeThreadContextTitle" class="thread-ctx-title"></strong>
+                            <span id="activeThreadContextTurns" class="thread-ctx-turns"></span>
+                        </span>
+                        <button type="button" class="btn-new-thread-pill" id="btnNewThreadFromBar"
+                            onclick="resetToNewSearch()" title="Start a fresh separate thread">
+                            <i class="fa-solid fa-plus"></i> New Thread
+                        </button>
+                    </div>
 
                     <div class="search-input-row" id="standardInputRow">
                         <input type="file" id="docFileInput" multiple accept=".pdf,.txt,.md,.json,.csv,.doc,.docx"
@@ -1269,9 +1283,16 @@
                     style="background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.38); border-radius: 8px; padding: 12px 16px; margin-bottom: 14px;">
                     <div
                         style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-                        <strong style="color: #34d399; font-size: 0.95rem;">🛡️ Version 7.4.12 (Mark <code>lab.ambulkar.com</code> Deployed &amp; Live)</strong>
+                        <strong style="color: #34d399; font-size: 0.95rem;">🛡️ Version 7.4.13 (Multi-Turn Follow-Up Thread Continuity &amp; Cross-Device Sync)</strong>
                         <span
                             style="font-size: 0.72rem; color: #34d399; background: rgba(52, 211, 153, 0.15); padding: 2px 8px; border-radius: 12px; font-weight: 600;">LATEST</span>
+                    </div>
+                    <p style="margin: 0; font-size: 0.82rem; color: #cbd5e1;">Follow-up questions typed in the bottom search bar while viewing an open thread now stay in the same thread (<code>Follow-up #N</code>), display a <strong>Continuing thread</strong> indicator with a one-click <strong>+ New Thread</strong> button, pass the last 3 stripped Q&amp;A turns to both <code>Live Intelligence</code> and <code>Answered by your laptop</code> (plus local Ollama), anchor vague follow-up web searches to the thread topic, and live-refresh across Tailscale devices.</p>
+                </div>
+                <div
+                    style="background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 8px; padding: 12px 16px; margin-bottom: 14px;">
+                    <div style="margin-bottom: 4px;">
+                        <strong style="color: #38bdf8; font-size: 0.95rem;">🛡️ Version 7.4.12 (Mark <code>lab.ambulkar.com</code> Deployed &amp; Live)</strong>
                     </div>
                     <p style="margin: 0; font-size: 0.82rem; color: #cbd5e1;">Updated <code>LAB-DEPLOYMENT-PLAN.md</code>, <code>PROGRESS.md</code>, and <code>test_showcase.py</code> to record <code>https://lab.ambulkar.com</code> as deployed and live on the free Firebase Spark tier while keeping <code>ambulkar.com</code> on its placeholder.</p>
                 </div>
@@ -1776,9 +1797,9 @@
     <script src="src/core/device_key.js?v=2026.12.02.03"></script>
     <script src="src/core/browser_spend_guard.js?v=7.4.6"></script>
     <script src="src/core/thread_merge.js?v=7.4.3"></script>
-    <script src="src/core/owner_backend_client.js?v=7.4.8"></script>
+    <script src="src/core/owner_backend_client.js?v=7.4.13"></script>
     <script src="src/core/demo_proxy_client.js?v=7.4.9"></script>
-    <script src="src/core/local_ai_gateway.js?v=7.4.8"></script>
+    <script src="src/core/local_ai_gateway.js?v=7.4.13"></script>
     <script src="src/retrieval/institutional_radar.js?v=7.3.3"></script>
     <script src="src/core/autonomous_bot.js?v=7.4.1"></script>
     <script src="src/core/pwa_manager.js?v=2026.11.18.04"></script>
@@ -1787,7 +1808,7 @@
     <script src="src/core/private_assistant_client.js?v=7.4.1"></script>
     <script src="src/core/private_stage2_ui.js?v=7.3.9"></script>
     <!-- Application Script -->
-    <script src="app.js?v=7.4.10"></script>
+    <script src="app.js?v=7.4.13"></script>
 </body>
 
 </html>

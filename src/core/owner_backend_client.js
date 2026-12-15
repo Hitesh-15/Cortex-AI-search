@@ -154,7 +154,7 @@ const OWNER_BACKEND_BASE_URL = "";
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                     prompt: promptBody,
-                    system_prompt: `Current UTC date/time: ${new Date().toISOString()}. Answer the public question directly and concisely using the live market snapshot and numbered web sources [1]..[N] when provided. Cite sources inline as [1], [2].`,
+                    system_prompt: `Current UTC date/time: ${new Date().toISOString()}. Answer the public question directly and concisely using the live market snapshot and numbered web sources [1]..[N] when provided. Cite sources inline as [1], [2]. When Prior Thread Conversation is included, treat the question as a follow-up in the same thread and build directly on the earlier outcome.`,
                     data_scope: "public",
                     model: model || "",
                 }),
@@ -232,6 +232,9 @@ const OWNER_BACKEND_BASE_URL = "";
 
     function scheduleSync() {
         const threads = (root.appState && Array.isArray(root.appState.threads)) ? root.appState.threads : [];
+        const prevActiveId = (root.appState && root.appState.activeThreadId) || null;
+        const prevThread = prevActiveId ? threads.find((t) => t && t.id === prevActiveId) : null;
+        const prevStepsCount = (prevThread && Array.isArray(prevThread.steps)) ? prevThread.steps.length : 0;
         syncThreads(threads).then((result) => {
             if (!result || !result.ok || !root.appState) return;
             root.appState.threads = result.threads;
@@ -239,6 +242,14 @@ const OWNER_BACKEND_BASE_URL = "";
                 localStorage.setItem("ambu_threads", JSON.stringify(result.threads));
             } catch (e) {}
             if (typeof root.renderThreadHistory === "function") root.renderThreadHistory();
+            if (prevActiveId && !root.appState.isSearching) {
+                const updated = (result.threads || []).find((t) => t && t.id === prevActiveId);
+                const nextStepsCount = (updated && Array.isArray(updated.steps)) ? updated.steps.length : 0;
+                if (nextStepsCount !== prevStepsCount && nextStepsCount > 0) {
+                    if (typeof root.renderViewport === "function") root.renderViewport();
+                    if (typeof root.updateActiveThreadContextBar === "function") root.updateActiveThreadContextBar();
+                }
+            }
         }).catch(() => setSyncLabel("sync paused"));
     }
 
