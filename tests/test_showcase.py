@@ -221,9 +221,10 @@ class ShowcaseIsolationAndHubTest(unittest.TestCase):
             self.assertNotRegex(content, re.compile(r"sk-or-[A-Za-z0-9_-]{8,}"))
             self.assertNotRegex(content, re.compile(r"AIza[0-9A-Za-z_-]{20,}"))
 
-        # Deployment plan must clearly stay NOT DEPLOYED and document Spark + caps
+        # Deployment plan must reflect live Spark deployment + hard caps
         plan_txt = DEPLOY_PLAN.read_text(encoding="utf-8")
-        self.assertIn("NOT DEPLOYED", plan_txt)
+        self.assertIn("DEPLOYED & LIVE", plan_txt)
+        self.assertIn("https://lab.ambulkar.com", plan_txt)
         self.assertIn("Spark", plan_txt)
         self.assertIn("$1.00/month", plan_txt)
         self.assertIn("lab.ambulkar.com", plan_txt)

@@ -1,7 +1,6 @@
 # Public Showcase Deployment Plan — `lab.ambulkar.com`
 
-> **STATUS:** `PREPARED ONLY — NOT DEPLOYED`
-> Do **not** run `firebase deploy`, configure DNS, or provision hosting without explicit operator sign-off after reviewing `feature/showcase`.
+> **STATUS:** `DEPLOYED & LIVE — https://lab.ambulkar.com` (Firebase Hosting Spark `$0.00/mo`, isolated public showcase project; `ambulkar.com` remains untouched on its placeholder).
 
 ---
 
