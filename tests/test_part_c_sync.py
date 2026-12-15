@@ -82,7 +82,7 @@ for (const file of [
     [{ id: "t1", title: "remote older", updatedAt: 100, steps: [{ query: "remote" }] }, { id: "t3", title: "only remote", updatedAt: 80, steps: [] }]
   );
   ctx.CORTEX_OWNER_BACKEND_BASE_URL = "https://" + ["laptop", "machine", "example", "ts", "net"].join(".");
-  ctx.CORTEX_OWNER_BACKEND_TOKEN = "dummy-owner-token-abcdef99";
+  ctx.CORTEX_OWNER_BACKEND_TOKEN = "dummy-owner-token-abcdef990011223344";
   ctx.CORTEX_DEMO_PROXY_BASE_URL = "https://demo.example.test";
   const sources = [{ title: "CPI", domain: "bls.gov", url: "https://www.bls.gov/cpi/", snippet: "Prices.", num: 1 }];
   const fallen = await ctx.synthesizeAIResponse("What is CPI?", sources, "all", "medium", "medium");
@@ -136,7 +136,7 @@ for (const file of [
                 return self._body
 
         with tempfile.TemporaryDirectory() as tmp:
-            owner_tok = "dummy-owner-token-abcdef99"
+            owner_tok = "dummy-owner-token-abcdef990011223344"
             cfg = AppConfig(
                 host="127.0.0.1",
                 port=0,
@@ -201,7 +201,7 @@ for (const file of [
 class TestOwnerTailnetApi(unittest.TestCase):
     def test_origin_gate_kill_switch_and_last_edit(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            owner_tok = "dummy-owner-token-abcdef99"
+            owner_tok = "dummy-owner-token-abcdef990011223344"
             cfg = AppConfig(
                 host="127.0.0.1",
                 port=0,
@@ -263,10 +263,19 @@ class TestOwnerTailnetApi(unittest.TestCase):
                 self.assertEqual(missing_tok.status_code, 401)
                 self.assertEqual(missing_tok.json()["code"], "OWNER_TOKEN_REQUIRED")
 
+                short_tok = requests.post(
+                    f"{base}/api/owner/threads",
+                    json={"id": "t", "title": "x", "messages": [], "updatedAt": 1},
+                    headers={"Origin": "https://machine.example.ts.net", "X-Cortex-Owner-Token": "short-token"},
+                    timeout=5,
+                )
+                self.assertEqual(short_tok.status_code, 403)
+                self.assertEqual(short_tok.json()["code"], "OWNER_TOKEN_INVALID")
+
                 wrong_tok = requests.post(
                     f"{base}/api/owner/threads",
                     json={"id": "t", "title": "x", "messages": [], "updatedAt": 1},
-                    headers={"Origin": "https://machine.example.ts.net", "X-Cortex-Owner-Token": "wrong-token"},
+                    headers={"Origin": "https://machine.example.ts.net", "X-Cortex-Owner-Token": "wrong-token-0123456789012345678901"},
                     timeout=5,
                 )
                 self.assertEqual(wrong_tok.status_code, 403)
@@ -314,6 +323,15 @@ class TestOwnerTailnetApi(unittest.TestCase):
                 self.assertEqual(listed.json()["threads"][0]["title"], "newer")
                 self.assertEqual(listed.json()["threads"][0]["messages"][0]["query"], "new")
 
+                ctx.config.owner_api_token = "too-short-env-token"
+                short_env = requests.get(
+                    f"{base}/api/owner/threads",
+                    headers={"Origin": "https://machine.example.ts.net", "X-Cortex-Owner-Token": "too-short-env-token"},
+                    timeout=5,
+                )
+                self.assertEqual(short_env.status_code, 503)
+                self.assertEqual(short_env.json()["code"], "OWNER_TOKEN_NOT_CONFIGURED")
+
                 ctx.config.owner_api_token = ""
                 unconfigured = requests.get(
                     f"{base}/api/owner/threads",
@@ -351,9 +369,21 @@ const ctx = {
     removeItem: (k) => ls.delete(k)
   },
   sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
-  document: { readyState: "complete", querySelector: () => null, querySelectorAll: () => [], getElementById: () => null, addEventListener: () => {} },
+  document: (() => {
+    const appendedMetas = [];
+    return {
+      readyState: "complete",
+      head: { appendChild: (el) => appendedMetas.push(el) },
+      createElement: (tag) => ({ tagName: tag.toUpperCase(), attrs: {}, setAttribute(k, v) { this.attrs[k] = String(v); }, getAttribute(k) { return this.attrs[k] || null; } }),
+      querySelector: (sel) => (sel.includes("data-cortex-owner-csp") ? (appendedMetas.find((m) => m.attrs["data-cortex-owner-csp"] === "1") || null) : null),
+      querySelectorAll: () => [],
+      getElementById: () => null,
+      addEventListener: () => {},
+      _appendedMetas: appendedMetas
+    };
+  })(),
   navigator: {},
-  location: { origin: "https://ai.ambulkar.com", href: "https://ai.ambulkar.com/", search: "", hash: "" },
+  location: { hostname: "ai.ambulkar.com", origin: "https://ai.ambulkar.com", href: "https://ai.ambulkar.com/", search: "", hash: "" },
   URL, Date, Math, JSON, AbortController,
   setTimeout: () => 0, clearTimeout: () => {},
   fetch: async (url, opts = {}) => {
@@ -370,20 +400,22 @@ vm.runInContext(fs.readFileSync("src/verification/html_sanitizer.js", "utf8"), c
 vm.runInContext(fs.readFileSync("src/core/thread_merge.js", "utf8"), ctx);
 vm.runInContext(fs.readFileSync("src/core/owner_backend_client.js", "utf8"), ctx);
 const sampleTailnetUrl = "https://" + ["my-laptop", "machine", "example", "ts", "net"].join(".");
-const sampleToken = "dummy-owner-token-abcdef99";
+const sampleToken = "dummy-owner-token-abcdef990011223344";
 (async () => {
   const badEvil = ctx.CortexOwnerBackend.saveBaseUrl("https://evil.example");
   const badHttp = ctx.CortexOwnerBackend.saveBaseUrl("http://" + ["my-laptop", "machine", "example", "ts", "net"].join("."));
   const badPath = ctx.CortexOwnerBackend.saveBaseUrl(sampleTailnetUrl + "/extra");
   const saved = ctx.CortexOwnerBackend.saveBaseUrl(sampleTailnetUrl + "/");
   const missingTokProbe = await ctx.CortexOwnerBackend.probe(true);
+  const shortTokRejected = ctx.CortexOwnerBackend.saveOwnerToken("too-short-token");
   const savedTok = ctx.CortexOwnerBackend.saveOwnerToken(sampleToken);
+  const ownerCspContent = ctx.document._appendedMetas.length ? ctx.document._appendedMetas[0].getAttribute("content") : "";
   const activeUrl = ctx.CortexOwnerBackend.baseUrl();
   const synced = await ctx.CortexOwnerBackend.syncThreads([]);
   ctx.CortexOwnerBackend.clearBaseUrl();
   const afterClear = ctx.CortexOwnerBackend.baseUrl();
   const afterClearTok = ctx.CortexOwnerBackend.ownerToken();
-  console.log(JSON.stringify({ sampleTailnetUrl, badEvil, badHttp, badPath, saved, missingTokProbe, savedTok, activeUrl, synced, afterClear, afterClearTok, fetchCalls }));
+  console.log(JSON.stringify({ sampleTailnetUrl, badEvil, badHttp, badPath, saved, missingTokProbe, shortTokRejected, savedTok, ownerCspContent, activeUrl, synced, afterClear, afterClearTok, fetchCalls }));
 })().catch((err) => { console.error(err); process.exit(1); });
 """
         res = subprocess.run([node, "-e", script], cwd=REPO_ROOT, capture_output=True, text=True, check=False)
@@ -395,12 +427,18 @@ const sampleToken = "dummy-owner-token-abcdef99";
         self.assertTrue(out["saved"]["ok"])
         self.assertFalse(out["missingTokProbe"]["ok"])
         self.assertEqual(out["missingTokProbe"]["reason"], "token_missing")
+        self.assertFalse(out["shortTokRejected"]["ok"])
+        self.assertIn("32", out["shortTokRejected"]["error"])
         self.assertTrue(out["savedTok"]["ok"])
+        self.assertEqual(
+            out["ownerCspContent"],
+            f"connect-src 'self' https://cortex-demo-proxy.ambulkar.workers.dev {out['sampleTailnetUrl']}",
+        )
         self.assertEqual(out["saved"]["url"], out["sampleTailnetUrl"])
         self.assertEqual(out["activeUrl"], out["sampleTailnetUrl"])
         self.assertTrue(out["synced"]["ok"])
         self.assertEqual(out["synced"]["threads"][0]["id"], "from-laptop")
-        self.assertTrue(all(c["opts"].get("headers", {}).get("X-Cortex-Owner-Token") == "dummy-owner-token-abcdef99" for c in out["fetchCalls"]))
+        self.assertTrue(all(c["opts"].get("headers", {}).get("X-Cortex-Owner-Token") == "dummy-owner-token-abcdef990011223344" for c in out["fetchCalls"]))
         self.assertEqual(out["afterClear"], "")
         self.assertEqual(out["afterClearTok"], "")
 
@@ -531,7 +569,7 @@ for (const file of [
     { dataScope: "public", threadHistory: priorSteps }
   );
   ctx.CORTEX_OWNER_BACKEND_BASE_URL = "https://" + ["laptop", "machine", "example", "ts", "net"].join(".");
-  ctx.CORTEX_OWNER_BACKEND_TOKEN = "dummy-owner-token-abcdef99";
+  ctx.CORTEX_OWNER_BACKEND_TOKEN = "dummy-owner-token-abcdef990011223344";
   await ctx.CortexOwnerBackend.probe(true);
   const laptopFollowUp = await ctx.window.CortexLocalAI.answerViaOwnerLaptop(
     "How much does it cost?",
@@ -608,7 +646,7 @@ for (const file of [
 
         # Verify 2-step multi-turn thread syncs intact via /api/owner/threads (with owner token)
         with tempfile.TemporaryDirectory() as tmp:
-            owner_tok = "dummy-owner-token-abcdef99"
+            owner_tok = "dummy-owner-token-abcdef990011223344"
             cfg = AppConfig(
                 host="127.0.0.1",
                 port=0,

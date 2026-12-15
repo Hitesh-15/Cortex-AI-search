@@ -71,6 +71,24 @@ const MARKET_TICKER_SPECS = Object.freeze([
 
 const ALLOWED_PROVIDERS = new Set(["openai", "google"]);
 
+export const ALLOWED_SOURCE_HOSTS = Object.freeze(new Set([
+    "en.wikipedia.org",
+    "api.openalex.org",
+    "hacker-news.firebaseio.com",
+    "feeds.finance.yahoo.com",
+]));
+
+export const SOURCES_LIMITS = Object.freeze({
+    maxQueryChars: 240,
+    maxUpstreamBytes: 262144,
+    timeoutMs: 3500,
+    searchCacheTtlSeconds: 900,
+    trendingCacheTtlSeconds: 600,
+    hnTopCacheTtlSeconds: 600,
+    visitorDaily: 10,
+    globalDaily: 100,
+});
+
 export const LIMITS = Object.freeze({
     maxQuestionChars: 1000,
     maxContextChars: 3200,
@@ -622,6 +640,387 @@ export async function fetchPublicMarketTickers(store, fetchImpl) {
     return tickers;
 }
 
+function decodeXmlEntities(text) {
+    return String(text || "")
+        .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+        .replace(/&amp;/g, "&")
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">")
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;|&apos;/g, "'")
+        .replace(/<[^>]+>/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+}
+
+export async function fetchAllowedSourceText(rawUrl, fetchImpl, opts = {}) {
+    let parsed;
+    try {
+        parsed = new URL(String(rawUrl || ""));
+    } catch (e) {
+        return { ok: false, code: "SOURCE_HOST_NOT_ALLOWED", text: "" };
+    }
+    const host = String(parsed.hostname || "").toLowerCase();
+    if (parsed.protocol !== "https:" || !ALLOWED_SOURCE_HOSTS.has(host)) {
+        return { ok: false, code: "SOURCE_HOST_NOT_ALLOWED", text: "" };
+    }
+    const maxBytes = Number(opts.maxBytes) > 0 ? Number(opts.maxBytes) : SOURCES_LIMITS.maxUpstreamBytes;
+    const timeoutMs = Number(opts.timeoutMs) > 0 ? Number(opts.timeoutMs) : SOURCES_LIMITS.timeoutMs;
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    try {
+        const res = await fetchImpl(parsed.toString(), {
+            method: "GET",
+            redirect: "manual",
+            headers: {
+                "User-Agent": "CortexResearchBot/7.4 (+https://ai.ambulkar.com)",
+                Accept: "application/json, application/xml, text/xml",
+            },
+            signal: controller ? controller.signal : undefined,
+        });
+        if (!res || !res.ok || (res.status >= 300 && res.status < 400)) {
+            return { ok: false, code: "SOURCE_UPSTREAM_ERROR", text: "" };
+        }
+        const contentLen = res.headers && typeof res.headers.get === "function"
+            ? Number(res.headers.get("Content-Length") || 0)
+            : 0;
+        if (Number.isFinite(contentLen) && contentLen > maxBytes) {
+            return { ok: false, code: "UPSTREAM_TOO_LARGE", text: "" };
+        }
+        if (res.body && typeof res.body.getReader === "function") {
+            const reader = res.body.getReader();
+            const chunks = [];
+            let total = 0;
+            while (true) {
+                const step = await reader.read();
+                if (step.done) break;
+                const val = step.value;
+                total += val ? val.byteLength : 0;
+                if (total > maxBytes) {
+                    try { await reader.cancel(); } catch (e) {}
+                    return { ok: false, code: "UPSTREAM_TOO_LARGE", text: "" };
+                }
+                if (val) chunks.push(val);
+            }
+            const merged = new Uint8Array(total);
+            let offset = 0;
+            for (const c of chunks) {
+                merged.set(c, offset);
+                offset += c.byteLength;
+            }
+            return { ok: true, code: "", text: new TextDecoder().decode(merged) };
+        }
+        const text = await res.text();
+        if (new TextEncoder().encode(text).byteLength > maxBytes) {
+            return { ok: false, code: "UPSTREAM_TOO_LARGE", text: "" };
+        }
+        return { ok: true, code: "", text };
+    } catch (e) {
+        return { ok: false, code: "SOURCE_UPSTREAM_TIMEOUT", text: "" };
+    } finally {
+        if (timer) clearTimeout(timer);
+    }
+}
+
+function parseYahooRssXml(xmlText) {
+    const items = [];
+    const itemRe = /<item\b[^>]*>([\s\S]*?)<\/item>/gi;
+    let m;
+    while ((m = itemRe.exec(String(xmlText || ""))) !== null && items.length < 15) {
+        const block = m[1];
+        const titleM = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(block);
+        const linkM = /<link\b[^>]*>([\s\S]*?)<\/link>/i.exec(block);
+        const pubM = /<pubDate\b[^>]*>([\s\S]*?)<\/pubDate>/i.exec(block);
+        const title = decodeXmlEntities(titleM ? titleM[1] : "");
+        const link = decodeXmlEntities(linkM ? linkM[1] : "");
+        if (!title || title.length < 10 || !/^https?:\/\//i.test(link)) continue;
+        let domain = "finance.yahoo.com";
+        try {
+            domain = new URL(link).hostname.replace(/^www\./, "").toLowerCase();
+        } catch (e) {}
+        items.push({
+            title,
+            url: link,
+            domain,
+            pubDate: decodeXmlEntities(pubM ? pubM[1] : ""),
+        });
+    }
+    return items;
+}
+
+async function fetchHnTopStories(store, fetchImpl) {
+    if (store) {
+        const cached = await store.get("sources:hn:top:v1");
+        if (cached) {
+            try {
+                const parsed = JSON.parse(cached);
+                if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+            } catch (e) {}
+        }
+    }
+    const idsRes = await fetchAllowedSourceText("https://hacker-news.firebaseio.com/v0/topstories.json", fetchImpl);
+    if (!idsRes.ok) return [];
+    let ids = [];
+    try {
+        const arr = JSON.parse(idsRes.text);
+        if (Array.isArray(arr)) ids = arr.slice(0, 18).filter((n) => Number.isFinite(Number(n)));
+    } catch (e) {
+        ids = [];
+    }
+    if (ids.length === 0) return [];
+    const settled = await Promise.allSettled(
+        ids.map(async (id) => {
+            const itemRes = await fetchAllowedSourceText(`https://hacker-news.firebaseio.com/v0/item/${encodeURIComponent(id)}.json`, fetchImpl);
+            if (!itemRes.ok) return null;
+            return JSON.parse(itemRes.text);
+        }),
+    );
+    const stories = [];
+    for (const row of settled) {
+        if (row.status !== "fulfilled" || !row.value || !row.value.title) continue;
+        const s = row.value;
+        const id = Number(s.id);
+        const hnUrl = `https://news.ycombinator.com/item?id=${id}`;
+        const rawUrl = (typeof s.url === "string" && /^https?:\/\//i.test(s.url)) ? s.url : hnUrl;
+        let domain = "news.ycombinator.com";
+        try {
+            domain = new URL(rawUrl).hostname.replace(/^www\./, "").toLowerCase();
+        } catch (e) {}
+        stories.push({
+            id,
+            title: String(s.title).trim(),
+            url: rawUrl,
+            domain,
+            hnUrl,
+            score: Math.max(0, Math.round(Number(s.score) || 0)),
+            descendants: Math.max(0, Math.round(Number(s.descendants) || 0)),
+            time: Math.max(0, Math.round(Number(s.time) || 0)),
+            text: s.text ? decodeXmlEntities(s.text).slice(0, 350) : "",
+            kids: Array.isArray(s.kids) ? s.kids.slice(0, 5) : [],
+        });
+    }
+    if (store && stories.length > 0) {
+        await store.put("sources:hn:top:v1", JSON.stringify(stories), {
+            expirationTtl: SOURCES_LIMITS.hnTopCacheTtlSeconds,
+        });
+    }
+    return stories;
+}
+
+const VALID_SOURCE_MODES = new Set(["web", "finance", "academic", "code", "writing"]);
+const MODE_KEYWORDS = {
+    academic: /\b(quantum|physics|paper|arxiv|study|research|biology|science|math|model|llm|neural)\b/i,
+    code: /\b(rust|python|database|compiler|kernel|wasm|linux|git|code|programming|api|js|ts|sql|ai)\b/i,
+    finance: /\b(market|stock|revenue|earnings|valuation|fed|rate|bond|oil|gold|bank|ipo|sec|finance|economy)\b/i,
+    writing: /\b(strategy|policy|enterprise|management|governance|essay|memo|history|law|design)\b/i,
+};
+
+export async function fetchDemoSources({ kind, q = "", mode = "web" }, store, fetchImpl) {
+    const cleanMode = VALID_SOURCE_MODES.has(String(mode || "").toLowerCase()) ? String(mode).toLowerCase() : "web";
+    if (kind === "trending") {
+        const cacheKey = `sources:trending:v1:${cleanMode}`;
+        if (store) {
+            const cachedRaw = await store.get(cacheKey);
+            if (cachedRaw) {
+                try {
+                    const parsed = JSON.parse(cachedRaw);
+                    if (parsed && Array.isArray(parsed.items)) {
+                        return { ok: true, kind: "trending", mode: cleanMode, items: parsed.items, cached: true };
+                    }
+                } catch (e) {}
+            }
+        }
+        let items = [];
+        if (cleanMode === "finance") {
+            const rssUrl = "https://feeds.finance.yahoo.com/rss/2.0/headline?s=%5EGSPC,%5EIXIC,%5EDJI,%5ETNX,GC=F,CL=F&region=US&lang=en-US";
+            const rssRes = await fetchAllowedSourceText(rssUrl, fetchImpl);
+            if (rssRes.ok) {
+                items = parseYahooRssXml(rssRes.text).map((it) => ({
+                    title: it.title,
+                    url: it.url,
+                    domain: it.domain || "finance.yahoo.com",
+                    source: "yahoo_rss",
+                    score: 0,
+                    descendants: 0,
+                }));
+            }
+        }
+        if (items.length === 0) {
+            const stories = await fetchHnTopStories(store, fetchImpl);
+            const kw = MODE_KEYWORDS[cleanMode];
+            const filtered = kw ? stories.filter((s) => kw.test(s.title)) : stories;
+            const picked = filtered.length >= 3 ? filtered : stories;
+            items = picked.slice(0, 8).map((s) => ({
+                title: s.title,
+                url: s.url,
+                domain: s.domain,
+                hnUrl: s.hnUrl,
+                source: "hn_firebase",
+                score: s.score,
+                descendants: s.descendants,
+            }));
+        }
+        if (store && items.length > 0) {
+            await store.put(cacheKey, JSON.stringify({ items }), {
+                expirationTtl: SOURCES_LIMITS.trendingCacheTtlSeconds,
+            });
+        }
+        return { ok: true, kind: "trending", mode: cleanMode, items, cached: false };
+    }
+
+    const cleanQ = String(q || "").trim().slice(0, SOURCES_LIMITS.maxQueryChars);
+    const cacheKey = `sources:search:v1:${cleanMode}:${await sha256Hex(cleanQ.toLowerCase())}`;
+    if (store) {
+        const cachedRaw = await store.get(cacheKey);
+        if (cachedRaw) {
+            try {
+                const parsed = JSON.parse(cachedRaw);
+                if (parsed && Array.isArray(parsed.sources)) {
+                    return { ok: true, kind: "search", mode: cleanMode, sources: parsed.sources, cached: true };
+                }
+            } catch (e) {}
+        }
+    }
+
+    const qTerms = cleanQ.toLowerCase().split(/\s+/).filter((t) => t.length >= 2);
+    const wantsAcademic = cleanMode === "academic" || /\b(doi|arxiv|paper|papers|journal|journals|study|research)\b/i.test(cleanQ);
+    const wantsFinance = cleanMode === "finance" || /\b(stock|market|yield|oil|gold|silver|copper|s&p|nasdaq|vix|fed|inflation|cpi|earnings)\b/i.test(cleanQ);
+
+    const wikiUrl = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(cleanQ)}&gsrlimit=5&prop=extracts&exintro=1&explaintext=1&exsentences=4&utf8=&format=json`;
+    const oaUrl = `https://api.openalex.org/works?search=${encodeURIComponent(cleanQ)}&per-page=4&select=id,title,primary_location`;
+    const yahooRssUrl = "https://feeds.finance.yahoo.com/rss/2.0/headline?s=%5EGSPC,%5EIXIC,%5EDJI,%5ETNX,GC=F,CL=F&region=US&lang=en-US";
+
+    const [wikiRes, hnStories, oaRes, yahooRes] = await Promise.all([
+        fetchAllowedSourceText(wikiUrl, fetchImpl),
+        fetchHnTopStories(store, fetchImpl),
+        wantsAcademic ? fetchAllowedSourceText(oaUrl, fetchImpl) : Promise.resolve({ ok: false, text: "" }),
+        wantsFinance ? fetchAllowedSourceText(yahooRssUrl, fetchImpl) : Promise.resolve({ ok: false, text: "" }),
+    ]);
+
+    const combined = [];
+    const seen = new Set();
+    const pushSource = (row) => {
+        if (!row || !row.title || !row.url || combined.length >= 12) return;
+        const key = String(row.url).toLowerCase().split("?")[0];
+        if (seen.has(key)) return;
+        seen.add(key);
+        combined.push(row);
+    };
+
+    if (wikiRes.ok) {
+        try {
+            const wJson = JSON.parse(wikiRes.text);
+            const pages = wJson && wJson.query && wJson.query.pages ? Object.values(wJson.query.pages) : [];
+            pages.sort((a, b) => (a.index || 0) - (b.index || 0));
+            for (const p of pages) {
+                if (!p || !p.title) continue;
+                const snippet = String(p.extract || "").replace(/\s+/g, " ").trim();
+                if (snippet.length < 25) continue;
+                pushSource({
+                    title: String(p.title).trim(),
+                    domain: "wikipedia.org",
+                    url: `https://en.wikipedia.org/wiki/${encodeURIComponent(String(p.title).replace(/\s+/g, "_"))}`,
+                    snippet,
+                    provider: "wikipedia",
+                });
+            }
+        } catch (e) {}
+    }
+
+    const hnMatches = hnStories.filter((s) => {
+        const hay = `${s.title} ${s.domain}`.toLowerCase();
+        return qTerms.some((t) => hay.includes(t));
+    });
+    for (const s of hnMatches.slice(0, 4)) {
+        pushSource({
+            title: s.title,
+            domain: s.domain,
+            url: s.url,
+            snippet: s.text || `Reported by ${s.domain}: "${s.title}".`,
+            hnPoints: s.score,
+            hnComments: s.descendants,
+            hnDiscussionUrl: s.hnUrl,
+            provider: "hn_firebase",
+        });
+    }
+    const topHn = hnMatches[0];
+    if (topHn && Array.isArray(topHn.kids) && topHn.kids.length > 0 && topHn.descendants >= 3) {
+        const kidSettled = await Promise.allSettled(
+            topHn.kids.slice(0, 3).map(async (kidId) => {
+                const kr = await fetchAllowedSourceText(`https://hacker-news.firebaseio.com/v0/item/${encodeURIComponent(kidId)}.json`, fetchImpl);
+                if (!kr.ok) return null;
+                return JSON.parse(kr.text);
+            }),
+        );
+        const excerpts = [];
+        for (const k of kidSettled) {
+            if (k.status === "fulfilled" && k.value && k.value.text) {
+                const txt = decodeXmlEntities(k.value.text);
+                if (txt.length >= 60) excerpts.push(txt.slice(0, 260));
+            }
+        }
+        if (excerpts.length > 0) {
+            pushSource({
+                title: `Hacker News Discussion: ${topHn.title}`,
+                domain: "news.ycombinator.com",
+                url: topHn.hnUrl,
+                snippet: excerpts.join(" "),
+                hnPoints: topHn.score,
+                hnComments: topHn.descendants,
+                isDiscussionExcerpt: true,
+                provider: "hn_firebase",
+            });
+        }
+    }
+
+    if (oaRes.ok) {
+        try {
+            const oaJson = JSON.parse(oaRes.text);
+            const works = Array.isArray(oaJson && oaJson.results) ? oaJson.results : [];
+            for (const w of works) {
+                if (!w || !w.title) continue;
+                const landing = w.primary_location && w.primary_location.landing_page_url;
+                const url = (typeof landing === "string" && /^https?:\/\//i.test(landing))
+                    ? landing
+                    : (typeof w.id === "string" && /^https?:\/\//i.test(w.id) ? w.id : "https://openalex.org");
+                let dom = "openalex.org";
+                try { dom = new URL(url).hostname.replace(/^www\./, "").toLowerCase(); } catch (e) {}
+                pushSource({
+                    title: String(w.title).trim(),
+                    domain: dom,
+                    url,
+                    snippet: `Scholarly publication indexed by OpenAlex: ${String(w.title).trim()}.`,
+                    provider: "openalex",
+                });
+            }
+        } catch (e) {}
+    }
+
+    if (yahooRes.ok) {
+        const rssItems = parseYahooRssXml(yahooRes.text);
+        const matchingRss = rssItems.filter((it) => {
+            const hay = it.title.toLowerCase();
+            return qTerms.some((t) => hay.includes(t));
+        });
+        for (const it of (matchingRss.length > 0 ? matchingRss : rssItems).slice(0, 3)) {
+            pushSource({
+                title: it.title,
+                domain: it.domain || "finance.yahoo.com",
+                url: it.url,
+                snippet: `Market headline (${it.pubDate || "live feed"}): ${it.title}.`,
+                provider: "yahoo_rss",
+            });
+        }
+    }
+
+    if (store && combined.length > 0) {
+        await store.put(cacheKey, JSON.stringify({ sources: combined }), {
+            expirationTtl: SOURCES_LIMITS.searchCacheTtlSeconds,
+        });
+    }
+    return { ok: true, kind: "search", mode: cleanMode, sources: combined, cached: false };
+}
+
 function applySpend(dayStats, monthStats, delta) {
     dayStats.spendUsd = roundUsd(roundUsd(dayStats.spendUsd) + delta);
     monthStats.spendUsd = roundUsd(roundUsd(monthStats.spendUsd) + delta);
@@ -669,6 +1068,47 @@ export async function handleDemoProxy(request, env = {}, deps = {}) {
     if (method === "GET" && pathname === "/api/demo/tickers") {
         const tickers = await fetchPublicMarketTickers(store, deps.tickerFetchImpl || deps.fetchImpl || fetch);
         return jsonResponse(200, { ok: true, tickers }, origin);
+    }
+
+    if (method === "GET" && pathname === "/api/demo/sources") {
+        const kind = String((urlObj && urlObj.searchParams.get("kind")) || "search").trim().toLowerCase();
+        const mode = String((urlObj && urlObj.searchParams.get("mode")) || "web").trim().toLowerCase();
+        const q = String((urlObj && urlObj.searchParams.get("q")) || "").trim();
+        if (kind !== "search" && kind !== "trending") {
+            return jsonResponse(400, { ok: false, code: "BAD_REQUEST", error: "Unsupported sources kind" }, origin);
+        }
+        if (kind === "search") {
+            if (!q) {
+                return jsonResponse(400, { ok: false, code: "QUESTION_REQUIRED", error: "Query is required" }, origin);
+            }
+            if (q.length > SOURCES_LIMITS.maxQueryChars) {
+                return jsonResponse(400, { ok: false, code: "QUESTION_TOO_LONG", error: "Query is too long" }, origin);
+            }
+        }
+        const ip = String(request.headers.get("CF-Connecting-IP") || "").trim();
+        if (!ip) {
+            return jsonResponse(400, { ok: false, code: "VISITOR_IP_REQUIRED", error: "Visitor address is required" }, origin);
+        }
+        if (store) {
+            const visSrcKey = "src:" + await visitorKey(store, day, `${kind}:${ip}`, env.DEMO_VISITOR_SALT);
+            const daySrcKey = `srcday:${kind}:${day}`;
+            const visCount = Math.max(0, Math.round(Number(await store.get(visSrcKey)) || 0));
+            const dayCount = Math.max(0, Math.round(Number(await store.get(daySrcKey)) || 0));
+            if (visCount >= SOURCES_LIMITS.visitorDaily) {
+                return jsonResponse(429, { ok: false, code: "VISITOR_DAILY_CAP", error: "Daily limit reached, try tomorrow" }, origin);
+            }
+            if (dayCount >= SOURCES_LIMITS.globalDaily) {
+                return jsonResponse(429, { ok: false, code: "GLOBAL_DAILY_CAP", error: "Daily limit reached, try tomorrow" }, origin);
+            }
+            await store.put(visSrcKey, String(visCount + 1), { expirationTtl: 172800 });
+            await store.put(daySrcKey, String(dayCount + 1), { expirationTtl: 172800 });
+        }
+        const sourceResult = await fetchDemoSources(
+            { kind, q, mode },
+            store,
+            deps.sourcesFetchImpl || deps.fetchImpl || fetch,
+        );
+        return jsonResponse(200, sourceResult, origin);
     }
 
     if (method === "GET" && pathname === "/api/demo/status") {

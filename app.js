@@ -255,7 +255,7 @@ class CortexTemporalIntelligenceEngine {
                     } else {
                         const arrowIcon = data.isUp ? '<i class="fa-solid fa-arrow-trend-up"></i>' : '<i class="fa-solid fa-arrow-trend-down"></i>';
                         valSpan.className = `ticker-val ${data.isUp ? 'up' : 'down'}`;
-                        valSpan.innerHTML = `${data.val} ${arrowIcon} ${data.change}`;
+                        valSpan.innerHTML = `${escapeHTML(data.val)} ${arrowIcon} ${escapeHTML(data.change)}`;
                     }
                 }
             }
@@ -320,12 +320,12 @@ function buildThreadTopBarHTML(thread) {
     const turnsText = count > 0 ? `${count} ${count === 1 ? "turn" : "turns"}` : "Active thread";
     return `
         <div id="btnThreadReturnDashboard" class="thread-top-bar">
-            <button type="button" class="btn-return-dashboard" onclick="switchToDashboardView()">
+            <button type="button" class="btn-return-dashboard" data-action="dashboard-view">
                 <i class="fa-solid fa-arrow-left"></i> Return to Dashboard
             </button>
             <div class="thread-top-actions">
                 <span id="threadTopTurnCount" class="thread-ctx-turns">${escapeHTML(turnsText)}</span>
-                <button type="button" class="btn-new-thread-pill" onclick="resetToNewSearch()" title="Start a fresh separate thread">
+                <button type="button" class="btn-new-thread-pill" data-action="new-search" title="Start a fresh separate thread">
                     <i class="fa-solid fa-plus"></i> New Thread
                 </button>
             </div>
@@ -589,31 +589,6 @@ function initCortexApp() {
     }
 }
 
-function isUrlAllowedByConnectCsp(targetUrl) {
-    try {
-        if (typeof document === "undefined" || typeof window === "undefined") return true;
-        const meta = document.querySelector('meta[http-equiv="Content-Security-Policy"]');
-        if (!meta) return true;
-        const content = String(meta.getAttribute("content") || "");
-        const match = /(?:^|;)\s*connect-src\s+([^;]+)/i.exec(content);
-        if (!match) return true;
-        const tokens = match[1].trim().split(/\s+/).filter(Boolean);
-        const parsed = new URL(String(targetUrl || ""), window.location.href);
-        if (tokens.includes("'self'") && parsed.origin === window.location.origin && parsed.origin !== "null") {
-            return true;
-        }
-        if (tokens.includes(parsed.origin)) {
-            return true;
-        }
-        if (tokens.includes("https://*.ts.net") && parsed.protocol === "https:" && parsed.hostname.toLowerCase().endsWith(".ts.net")) {
-            return true;
-        }
-        return false;
-    } catch (e) {
-        return false;
-    }
-}
-
 // Live Financial Market Ticker Engine (Cache-Busted & Clock-Anchored)
 async function fetchLiveMarketTickers() {
     cortexTemporal.broadcastToUI();
@@ -650,52 +625,12 @@ async function fetchLiveMarketTickers() {
                     }
                 });
                 cortexTemporal.markFeedSynced("market-tickers");
-                if (tData.tickers.gold && tData.tickers.silver && tData.tickers.sp500) {
-                    return;
-                }
+                return;
             }
         } catch (err) {}
     }
 
-    try {
-        const geckoUrl = "https://api.coingecko.com/api/v3/simple/price?ids=tether-gold,pax-gold,kinesis-silver&vs_currencies=usd&include_24hr_change=true";
-        if (!isUrlAllowedByConnectCsp(geckoUrl)) return;
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 3500);
-        // Real Spot Gold & Silver API endpoint with strict HTTP cache-busting
-        const res = await fetch(geckoUrl, {
-            signal: controller.signal,
-            cache: "no-store"
-        });
-        clearTimeout(timeout);
-
-        if (res.ok) {
-            const data = await res.json();
-            const goldObj = data["tether-gold"] || data["pax-gold"] || {};
-            const goldPrice = goldObj.usd;
-            const goldChange = typeof goldObj.usd_24h_change === "number" ? goldObj.usd_24h_change : 0;
-
-            // Accept valid gold spot prices ($2,500 - $7,500/oz)
-            if (goldPrice && goldPrice >= 2500 && goldPrice <= 7500) {
-                const formattedVal = `$${goldPrice.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/oz`;
-                const formattedChange = (goldChange >= 0 ? `+${goldChange.toFixed(2)}%` : `${goldChange.toFixed(2)}%`);
-                cortexTemporal.updateAsset('gold', formattedVal, formattedChange, goldChange >= 0, goldPrice);
-            }
-
-            const silverObj = data["kinesis-silver"] || {};
-            const silverPrice = silverObj.usd;
-            const silverChange = typeof silverObj.usd_24h_change === "number" ? silverObj.usd_24h_change : 0;
-            if (silverPrice && silverPrice >= 20 && silverPrice <= 150) {
-                const formattedSilver = `$${silverPrice.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/oz`;
-                const formattedSilverChange = (silverChange >= 0 ? `+${silverChange.toFixed(2)}%` : `${silverChange.toFixed(2)}%`);
-                cortexTemporal.updateAsset('silver', formattedSilver, formattedSilverChange, silverChange >= 0, silverPrice);
-            }
-            cortexTemporal.markFeedSynced("market-tickers");
-        }
-    } catch(err) {
-        // Fallback to unified master baseline
-        cortexTemporal.broadcastToUI();
-    }
+    cortexTemporal.broadcastToUI();
 }
 
 async function syncLiveTelemetryClock() {
@@ -1438,18 +1373,26 @@ function renderSuggestedCards(mode) {
             displayCards = newCards.slice(0, 4);
         }
 
+        const cleanToken = (val, fallback) => {
+            const s = String(val || "").replace(/[^a-zA-Z0-9 _-]/g, "").trim();
+            return s || fallback;
+        };
         const existingButtons = grid.querySelectorAll(".trending-card");
         if (existingButtons.length === displayCards.length && existingButtons.length === 4) {
             displayCards.forEach((c, idx) => {
                 const btn = existingButtons[idx];
                 const cardPrompt = (c.title || c.query || "").trim();
+                const safeTagClass = cleanToken(c.tagClass, "tag-tech");
+                const safeIcon = cleanToken(c.icon, "fa-bolt");
+                const safeTagText = escapeHTML(c.tagText || "Trending");
+                btn.setAttribute("data-action", "search-card");
                 btn.setAttribute("data-query", cardPrompt);
-                btn.setAttribute("onclick", "executeSearch(this.getAttribute('data-query'))");
+                btn.removeAttribute("onclick");
                 btn.classList.add("suggested-card");
                 const tagEl = btn.querySelector(".trending-card-tag");
                 if (tagEl) {
-                    tagEl.className = `trending-card-tag ${c.tagClass || 'tag-tech'}`;
-                    tagEl.innerHTML = `<i class="fa-solid ${c.icon || 'fa-bolt'}"></i> ${c.tagText || 'Trending'}`;
+                    tagEl.className = `trending-card-tag ${safeTagClass}`;
+                    tagEl.innerHTML = `<i class="fa-solid ${safeIcon}"></i> ${safeTagText}`;
                 }
                 const titleEl = btn.querySelector(".trending-card-title, .suggested-card-title");
                 if (titleEl) {
@@ -1472,14 +1415,18 @@ function renderSuggestedCards(mode) {
 
         const newHtml = displayCards.map(c => {
             const cardPrompt = (c.title || c.query || "").trim();
+            const safeTagClass = cleanToken(c.tagClass, "tag-tech");
+            const safeIcon = cleanToken(c.icon, "fa-bolt");
+            const safeTagText = escapeHTML(c.tagText || "Trending");
+            const safeMeta = escapeHTML(c.meta || c.sub || "Real-time Web Intelligence");
             return `
-            <button type="button" class="trending-card suggested-card" onclick="executeSearch(this.getAttribute('data-query'))" data-query="${cardPrompt.replace(/"/g, '&quot;')}">
+            <button type="button" class="trending-card suggested-card" data-action="search-card" data-query="${escapeHTML(cardPrompt)}">
                 <div class="trending-card-top">
-                    <span class="trending-card-tag ${c.tagClass || 'tag-tech'}"><i class="fa-solid ${c.icon || 'fa-bolt'}"></i> ${c.tagText || 'Trending'}</span>
+                    <span class="trending-card-tag ${safeTagClass}"><i class="fa-solid ${safeIcon}"></i> ${safeTagText}</span>
                     <i class="fa-solid fa-arrow-right trending-arrow"></i>
                 </div>
-                <div class="trending-card-title suggested-card-text suggested-card-title">${cardPrompt}</div>
-                <div class="trending-card-meta suggested-card-sub">${c.meta || c.sub || 'Real-time Web Intelligence'}</div>
+                <div class="trending-card-title suggested-card-text suggested-card-title">${escapeHTML(cardPrompt)}</div>
+                <div class="trending-card-meta suggested-card-sub">${safeMeta}</div>
             </button>
         `;
         }).join('');
@@ -1530,7 +1477,7 @@ function diversifyFinanceCards(rawCards) {
     return diversified;
 }
 
-// Autonomous Multi-Category Real-Time Trends Ingestion Engine
+// Autonomous Multi-Category Real-Time Trends Ingestion Engine (Worker-proxied on public site)
 async function fetchDynamicTrendingPrompts(targetMode = null) {
     const activeMode = targetMode || appState.activeFocusMode || "web";
 
@@ -1538,191 +1485,114 @@ async function fetchDynamicTrendingPrompts(targetMode = null) {
         appState.dynamicSuggestions = JSON.parse(JSON.stringify(FALLBACK_DESK_SUGGESTIONS));
     }
 
-    if (activeMode === "finance") {
+    if (window.CortexPrivateAssistant && window.CortexPrivateAssistant.backendAvailable) {
         try {
-            const rssUrl = "https://feeds.finance.yahoo.com/rss/2.0/headline?s=%5EGSPC,%5EIXIC,%5EDJI,%5ETNX,GC=F,CL=F&region=US&lang=en-US";
-            const apiUrl = `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(rssUrl)}`;
-            if (isUrlAllowedByConnectCsp(apiUrl)) {
-                const finController = new AbortController();
-                const finTimeout = setTimeout(() => finController.abort(), 4500);
-                const finRes = await fetch(apiUrl, { signal: finController.signal, cache: 'no-store' });
-                clearTimeout(finTimeout);
-                if (finRes.ok) {
-                    const finData = await finRes.json().catch(() => null);
-                    if (finData && finData.status === 'ok' && Array.isArray(finData.items)) {
-                        const seenTitles = new Set();
-                        const rawCards = [];
-                        for (const item of finData.items) {
-                            const title = String(item.title || '').trim();
-                            if (!title || title.length < 15 || title.length > 105) continue;
-                            const key = title.toLowerCase();
-                            if (seenTitles.has(key)) continue;
-                            seenTitles.add(key);
-                            rawCards.push({
-                                icon: "fa-chart-line",
-                                tagClass: "tag-finance",
-                                tagText: "Live Market",
-                                title: title,
-                                sub: "Live Market • Yahoo Finance",
-                                meta: "Live Market Signal",
-                                query: title
-                            });
-                        }
-                        const liveFinCards = diversifyFinanceCards(rawCards);
-                        if (liveFinCards.length > 0) {
-                            appState.dynamicSuggestions.finance = liveFinCards.slice(0, 6);
-                            localStorage.setItem("cortex_live_trends_v13", JSON.stringify({ savedAt: Date.now(), desks: appState.dynamicSuggestions }));
-                            if (typeof cortexTemporal !== "undefined" && cortexTemporal.markFeedSynced) {
-                                cortexTemporal.markFeedSynced("trends-finance");
-                            }
-                            if ((appState.activeFocusMode || "web") === "finance") {
-                                renderSuggestedCards("finance");
-                            }
-                            return;
-                        }
-                    }
+            const localRes = await fetch(`/api/trending?mode=${encodeURIComponent(activeMode)}`, { cache: "no-store" });
+            if (localRes.ok) {
+                const localData = await localRes.json().catch(() => null);
+                if (localData && Array.isArray(localData.cards) && localData.cards.length > 0) {
+                    appState.dynamicSuggestions[activeMode] = localData.cards.slice(0, 6);
+                    if ((appState.activeFocusMode || "web") === activeMode) renderSuggestedCards(activeMode);
+                    return;
                 }
             }
         } catch (e) {}
     }
 
-    const weekAgo = Math.floor(Date.now() / 1000) - 7 * 86400;
-    const categoryEndpoints = {
-        web: "https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=30",
-        academic: `https://hn.algolia.com/api/v1/search?tags=story&query=paper&optionalWords=arxiv+research+physics+biology+quantum&numericFilters=points>15,created_at_i>${weekAgo}&hitsPerPage=30`,
-        code: `https://hn.algolia.com/api/v1/search?tags=story&query=release&optionalWords=github+rust+compiler+kernel+database&numericFilters=points>15,created_at_i>${weekAgo}&hitsPerPage=30`,
-        finance: `https://hn.algolia.com/api/v1/search?tags=story&query=market&optionalWords=stock+revenue+earnings+valuation+fed&numericFilters=points>15,created_at_i>${weekAgo}&hitsPerPage=30`,
-        writing: `https://hn.algolia.com/api/v1/search?tags=story&query=enterprise&optionalWords=strategy+policy+management+governance&numericFilters=points>15,created_at_i>${weekAgo}&hitsPerPage=30`
-    };
-
-    const targetUrl = categoryEndpoints[activeMode] || categoryEndpoints.web;
-
-    if (!isUrlAllowedByConnectCsp(targetUrl)) {
-        if (window.CortexPrivateAssistant && window.CortexPrivateAssistant.backendAvailable && isUrlAllowedByConnectCsp("/api/trending")) {
-            try {
-                const localRes = await fetch(`/api/trending?mode=${encodeURIComponent(activeMode)}`, { cache: "no-store" });
-                if (localRes.ok) {
-                    const localData = await localRes.json().catch(() => null);
-                    if (localData && Array.isArray(localData.cards) && localData.cards.length > 0) {
-                        appState.dynamicSuggestions[activeMode] = localData.cards.slice(0, 6);
-                        if ((appState.activeFocusMode || "web") === activeMode) renderSuggestedCards(activeMode);
-                        return;
-                    }
-                }
-            } catch (e) {}
-        }
-        if ((appState.activeFocusMode || "web") === activeMode) {
-            renderSuggestedCards(activeMode);
-        }
-        return;
-    }
-
-    try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 2500);
-
-        const res = await fetch(targetUrl, { signal: controller.signal, cache: "no-store" });
-        clearTimeout(timeoutId);
-
-        if (res.ok) {
-            const data = await res.json();
-            if (data.hits && Array.isArray(data.hits)) {
+    const proxy = (typeof window !== "undefined") ? window.CortexDemoProxy : null;
+    if (proxy && typeof proxy.sources === "function" && typeof proxy.baseUrl === "function" && proxy.baseUrl()) {
+        try {
+            const res = await proxy.sources({ kind: "trending", mode: activeMode });
+            if (res && res.ok && Array.isArray(res.items) && res.items.length > 0) {
                 const liveCards = [];
-                for (const hit of data.hits) {
-                    if (!hit.title) continue;
-                    const rawTitle = hit.title.trim();
-                    if (/^(ask hn|tell hn|hiring|incident|outage|down|show hn:\s*my)/i.test(rawTitle)) continue;
-                    if (rawTitle.length < 10 || rawTitle.length > 95) continue;
+                const seenTitles = new Set();
+                for (const item of res.items) {
+                    const rawTitle = String((item && item.title) || "").trim();
+                    if (!rawTitle || /^(ask hn|tell hn|hiring|incident|outage|down|show hn:\s*my)/i.test(rawTitle)) continue;
+                    if (rawTitle.length < 10 || rawTitle.length > 105) continue;
+                    const cleanTitle = rawTitle.replace(/^show hn:\s*/i, "").replace(/\s+[-|–—].*$/, "").trim();
+                    const key = cleanTitle.toLowerCase();
+                    if (!cleanTitle || seenTitles.has(key)) continue;
+                    seenTitles.add(key);
 
-                    let cleanTitle = rawTitle.replace(/^show hn:\s*/i, '').replace(/\s+[-|–—].*$/, '').trim();
                     let icon = "fa-bolt";
-                    let sub = "Live Trending Breakthrough";
-                    let tagClass = "tag-tech";
-                    let tagText = "Deep Tech";
-
+                    let sub = item.source === "yahoo_rss" ? "Live Market • Yahoo Finance" : "Live Trending Breakthrough";
+                    let tagClass = item.source === "yahoo_rss" ? "tag-finance" : "tag-tech";
+                    let tagText = item.source === "yahoo_rss" ? "Live Market" : "Deep Tech";
                     const titleLower = cleanTitle.toLowerCase();
-                    if (activeMode === "academic" || titleLower.includes("quantum") || titleLower.includes("physics") || titleLower.includes("paper") || titleLower.includes("arxiv") || titleLower.includes("fusion") || titleLower.includes("biology") || titleLower.includes("cell")) {
+
+                    if (activeMode === "academic" || /\b(quantum|physics|paper|arxiv|biology)\b/.test(titleLower)) {
                         icon = "fa-atom";
                         sub = "Scientific Preprint & Theory";
                         tagClass = "tag-tech";
                         tagText = "arXiv & Science";
-                    } else if (activeMode === "code" || titleLower.includes("rust") || titleLower.includes("python") || titleLower.includes("database") || titleLower.includes("compiler") || titleLower.includes("duckdb") || titleLower.includes("kernel") || titleLower.includes("wasm")) {
+                    } else if (activeMode === "code" || /\b(rust|python|database|compiler|kernel|wasm)\b/.test(titleLower)) {
                         icon = "fa-code";
                         sub = "Systems & Software Engineering";
                         tagClass = "tag-tech";
                         tagText = "Engineering";
-                    } else if (activeMode === "finance" || titleLower.includes("market") || titleLower.includes("revenue") || titleLower.includes("acquisition") || titleLower.includes("earnings") || titleLower.includes("fed") || titleLower.includes("valuation")) {
+                    } else if (activeMode === "finance" || /\b(market|revenue|earnings|fed|valuation)\b/.test(titleLower)) {
                         icon = "fa-chart-line";
-                        sub = "Institutional Market Intelligence";
+                        sub = item.source === "yahoo_rss" ? "Live Market • Yahoo Finance" : "Institutional Market Intelligence";
                         tagClass = "tag-finance";
-                        tagText = "Markets & Tech";
-                    } else if (activeMode === "writing" || titleLower.includes("strategy") || titleLower.includes("policy") || titleLower.includes("enterprise") || titleLower.includes("memo")) {
+                        tagText = item.source === "yahoo_rss" ? "Live Market" : "Markets & Tech";
+                    } else if (activeMode === "writing" || /\b(strategy|policy|enterprise|memo)\b/.test(titleLower)) {
                         icon = "fa-feather-pointed";
                         sub = "Strategic Analysis & Memo";
                         tagClass = "tag-strategy";
                         tagText = "Deliverable Studio";
-                    } else if (titleLower.includes("ai") || titleLower.includes("llm") || titleLower.includes("model") || titleLower.includes("gpt") || titleLower.includes("claude") || titleLower.includes("deepseek") || titleLower.includes("agent")) {
+                    } else if (/\b(ai|llm|model|gpt|claude|deepseek|agent)\b/.test(titleLower)) {
                         icon = "fa-brain";
                         sub = "Frontier AI & Neural Models";
                         tagClass = "tag-ai";
                         tagText = "Frontier AI";
                     }
 
-                    const promptText = cleanTitle;
-                    const pts = hit.points || 0;
-                    const comments = hit.num_comments || 0;
-                    let metaText = sub;
-                    if (pts > 0 || comments > 0) {
-                        metaText = `${pts} pts • ${comments} comments • Live Ingest`;
-                    }
-
+                    const pts = Number(item.score || 0);
+                    const comments = Number(item.descendants || 0);
+                    const metaText = (pts > 0 || comments > 0) ? `${pts} pts • ${comments} comments • Live Ingest` : sub;
                     liveCards.push({
-                        icon: icon,
-                        title: promptText,
+                        icon,
+                        title: cleanTitle,
                         sub: metaText,
                         meta: metaText,
-                        tagClass: tagClass,
-                        tagText: tagText,
-                        query: promptText
+                        tagClass,
+                        tagText,
+                        query: cleanTitle,
                     });
-
                     if (liveCards.length >= 6) break;
                 }
 
+                const finalList = activeMode === "finance" ? diversifyFinanceCards(liveCards) : liveCards;
                 const baseCategoryCards = FALLBACK_DESK_SUGGESTIONS[activeMode] || FALLBACK_DESK_SUGGESTIONS.web;
-                const fullSet = [...liveCards];
-
+                const fullSet = [...finalList];
                 for (const card of baseCategoryCards) {
                     if (fullSet.length >= 6) break;
                     if (!fullSet.some(c => c.title.toLowerCase() === card.title.toLowerCase())) {
                         fullSet.push(card);
                     }
                 }
-
                 appState.dynamicSuggestions[activeMode] = fullSet.slice(0, 6);
-                localStorage.setItem("cortex_live_trends_v13", JSON.stringify({ savedAt: Date.now(), desks: appState.dynamicSuggestions }));
+                try {
+                    localStorage.setItem("cortex_live_trends_v13", JSON.stringify({ savedAt: Date.now(), desks: appState.dynamicSuggestions }));
+                } catch (e) {}
                 if (typeof cortexTemporal !== "undefined" && cortexTemporal.markFeedSynced) {
                     cortexTemporal.markFeedSynced(`trends-${activeMode}`);
                 }
-                if ((appState.activeFocusMode || "web") === activeMode) {
-                    renderSuggestedCards(activeMode);
-                }
             }
-        }
-    } catch (e) {
-        // Fallback gracefully
+        } catch (e) {}
+    }
+
+    if ((appState.activeFocusMode || "web") === activeMode) {
+        renderSuggestedCards(activeMode);
     }
 }
 
 async function prefetchAllResearchDesks() {
-    const desks = ["web", "finance", "academic", "code", "writing"];
-    for (const d of desks) {
-        try {
-            await fetchDynamicTrendingPrompts(d);
-        } catch (e) {
-            // graceful fallback
-        }
-    }
+    const activeDesk = appState.activeFocusMode || "web";
+    try {
+        await fetchDynamicTrendingPrompts(activeDesk);
+    } catch (e) {}
 }
 window.prefetchAllResearchDesks = prefetchAllResearchDesks;
 
@@ -1735,11 +1605,6 @@ async function refreshLiveTrendingCards(interactive = false) {
         await fetchDynamicTrendingPrompts(activeDesk);
         if (typeof fetchLiveMarketTickers === "function") {
             await fetchLiveMarketTickers();
-        }
-        // Background refresh other desks asynchronously
-        const otherDesks = ["web", "finance", "academic", "code", "writing"].filter(d => d !== activeDesk);
-        for (const d of otherDesks) {
-            fetchDynamicTrendingPrompts(d);
         }
     } finally {
         if (icon) {
@@ -2032,7 +1897,7 @@ function renderFrontierModelsShowcase(latestByFamily, syncedAt) {
             : ctx);
         const tip = detail ? `@${id} · ${detail}` : `@${id}`;
         const activeCls = activeModelId && activeModelId === id ? " active" : "";
-        return `<button type="button" class="frontier-model-pill${activeCls}" data-model-id="${escapeHTML(id)}" title="${escapeHTML(tip)}" onclick="selectFrontierModelPill(this.getAttribute('data-model-id'))">
+        return `<button type="button" class="frontier-model-pill${activeCls}" data-model-id="${escapeHTML(id)}" title="${escapeHTML(tip)}" data-action="select-frontier-model">
             <span class="frontier-model-dot${famClass ? ` frontier-dot-${famClass}` : ""}"></span>
             <span class="frontier-model-name">${escapeHTML(shortName)}</span>
         </button>`;
@@ -2165,7 +2030,7 @@ function handleAtMentionQuery() {
     activeMentionIndex = 0;
     const headerHtml = `<div class="at-mention-header">Trusted Frontier Families · openai · claude · gemini · deepseek · qwen · grok · llama</div>`;
     menu.innerHTML = headerHtml + filtered.map((m, idx) => `
-        <div class="at-item ${idx === 0 ? 'active' : ''}" data-tag="${escapeHTML(m.tag)}" onmousedown="event.preventDefault(); applyChosenMentionTag(this.getAttribute('data-tag'))" onclick="applyChosenMentionTag(this.getAttribute('data-tag'))">
+        <div class="at-item ${idx === 0 ? 'active' : ''}" data-tag="${escapeHTML(m.tag)}" data-mousedown-action="choose-at" data-action="choose-at">
             <span class="at-tag">${escapeHTML(m.tag)}</span>
             <span class="at-name">${escapeHTML(m.name)}</span>
             <span class="at-desc">${escapeHTML(m.desc)}</span>
@@ -2318,11 +2183,11 @@ function handleSlashCommandQuery() {
 
     activeSlashIndex = 0;
     menu.innerHTML = filtered.map((c, idx) => `
-        <div class="slash-cmd-item ${idx === 0 ? 'selected' : ''}" data-cmd="${c.cmd}" onmousedown="event.preventDefault(); applyChosenSlashCommand('${c.cmd}')" onclick="applyChosenSlashCommand('${c.cmd}')">
-            <span class="slash-cmd-badge">${c.cmd}</span>
+        <div class="slash-cmd-item ${idx === 0 ? 'selected' : ''}" data-cmd="${escapeHTML(c.cmd)}" data-mousedown-action="choose-slash" data-action="choose-slash">
+            <span class="slash-cmd-badge">${escapeHTML(c.cmd)}</span>
             <div class="slash-cmd-info" style="display: flex; flex-direction: column; gap: 2px;">
-                <span class="slash-cmd-title" style="color: #f8fafc; font-size: 13px; font-weight: 600;">${c.title}</span>
-                <span class="slash-cmd-desc" style="font-size: 11px; color: #94a3b8;">${c.desc}</span>
+                <span class="slash-cmd-title" style="color: #f8fafc; font-size: 13px; font-weight: 600;">${escapeHTML(c.title)}</span>
+                <span class="slash-cmd-desc" style="font-size: 11px; color: #94a3b8;">${escapeHTML(c.desc)}</span>
             </div>
         </div>
     `).join('');
@@ -2930,12 +2795,12 @@ async function runAsyncSearchPipeline(userQuery) {
                 <div class="source-chips-row" id="${stepId}_chips">
                     <span class="source-chip"><span class="source-chip-num"><i class="fa-solid fa-spinner fa-spin"></i></span> Searching web...</span>
                 </div>
-                <button type="button" class="btn-all-sources" id="${stepId}_btn_all" style="display:none;" onclick="toggleSourcesDrawer('${stepId}')">
+                <button type="button" class="btn-all-sources" id="${stepId}_btn_all" style="display:none;" data-action="toggle-sources" data-step-id="${stepId}">
                     <i class="fa-solid fa-layer-group"></i> +<span id="${stepId}_more_count">0</span> more ▾
                 </button>
             </div>
 
-            <button type="button" class="btn-workflow-pill" id="${stepId}_btn_workflow" onclick="toggleWorkflowDetails('${stepId}')">
+            <button type="button" class="btn-workflow-pill" id="${stepId}_btn_workflow" data-action="toggle-workflow" data-step-id="${stepId}">
                 <i class="fa-solid fa-bolt text-teal"></i> <span id="${stepId}_workflow_txt">Workflow</span> <i class="fa-solid fa-chevron-down" style="font-size:0.65rem;"></i>
             </button>
         </div>
@@ -2944,7 +2809,7 @@ async function runAsyncSearchPipeline(userQuery) {
         <div class="sources-drawer" id="${stepId}_sources_drawer" style="display: none;">
             <div class="sources-drawer-header">
                 <span><i class="fa-solid fa-globe text-cyan"></i> Verified Web Sources (<span id="${stepId}_drawer_count">0</span> Total)</span>
-                <button type="button" class="btn-close-drawer" onclick="toggleSourcesDrawer('${stepId}')"><i class="fa-solid fa-xmark"></i></button>
+                <button type="button" class="btn-close-drawer" data-action="toggle-sources" data-step-id="${stepId}"><i class="fa-solid fa-xmark"></i></button>
             </div>
             <div class="sources-drawer-grid" id="${stepId}_sources_grid"></div>
         </div>
@@ -3014,13 +2879,13 @@ async function runAsyncSearchPipeline(userQuery) {
             const comparisonHTML = `
                 <div class="cortex-compare-container" style="margin-top: 6px;">
                     <div class="cortex-compare-header">
-                        <button type="button" class="btn-compare-tab active" onclick="switchCompareTab('${stepId}', 'a')" id="${stepId}_tab_a" style="background: rgba(56, 189, 248, 0.15); border: 1px solid rgba(56, 189, 248, 0.4); color: #38bdf8; padding: 6px 14px; border-radius: 6px; font-weight: 600; font-size: 0.82rem; cursor: pointer; transition: all 0.2s;">
+                        <button type="button" class="btn-compare-tab active" data-action="switch-compare-tab" data-step-id="${stepId}" data-tab="a" id="${stepId}_tab_a" style="background: rgba(56, 189, 248, 0.15); border: 1px solid rgba(56, 189, 248, 0.4); color: #38bdf8; padding: 6px 14px; border-radius: 6px; font-weight: 600; font-size: 0.82rem; cursor: pointer; transition: all 0.2s;">
                             ⚡ Gemini 3.7 Flash View
                         </button>
-                        <button type="button" class="btn-compare-tab" onclick="switchCompareTab('${stepId}', 'b')" id="${stepId}_tab_b" style="background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1); color: #94a3b8; padding: 6px 14px; border-radius: 6px; font-weight: 600; font-size: 0.82rem; cursor: pointer; transition: all 0.2s;">
+                        <button type="button" class="btn-compare-tab" data-action="switch-compare-tab" data-step-id="${stepId}" data-tab="b" id="${stepId}_tab_b" style="background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1); color: #94a3b8; padding: 6px 14px; border-radius: 6px; font-weight: 600; font-size: 0.82rem; cursor: pointer; transition: all 0.2s;">
                             🧠 Claude Sonnet 5 View
                         </button>
-                        <button type="button" class="btn-compare-tab" onclick="switchCompareTab('${stepId}', 'both')" id="${stepId}_tab_both" style="background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1); color: #94a3b8; padding: 6px 14px; border-radius: 6px; font-weight: 600; font-size: 0.82rem; cursor: pointer; transition: all 0.2s;">
+                        <button type="button" class="btn-compare-tab" data-action="switch-compare-tab" data-step-id="${stepId}" data-tab="both" id="${stepId}_tab_both" style="background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1); color: #94a3b8; padding: 6px 14px; border-radius: 6px; font-weight: 600; font-size: 0.82rem; cursor: pointer; transition: all 0.2s;">
                             🔀 Split View Side-by-Side
                         </button>
                     </div>
@@ -3080,13 +2945,13 @@ async function runAsyncSearchPipeline(userQuery) {
                     </div>
 
                     <div class="cortex-compare-header">
-                        <button type="button" class="btn-compare-tab active" onclick="switchParallelTab('${stepId}', 'deep')" id="${stepId}_par_tab_deep">
+                        <button type="button" class="btn-compare-tab active" data-action="switch-parallel-tab" data-step-id="${stepId}" data-tab="deep" id="${stepId}_par_tab_deep">
                             🧠 Verified Deep Synthesis (Stage 2)
                         </button>
-                        <button type="button" class="btn-compare-tab" onclick="switchParallelTab('${stepId}', 'fast')" id="${stepId}_par_tab_fast">
+                        <button type="button" class="btn-compare-tab" data-action="switch-parallel-tab" data-step-id="${stepId}" data-tab="fast" id="${stepId}_par_tab_fast">
                             ⚡ Fast Entity & Spec Extraction (Stage 1)
                         </button>
-                        <button type="button" class="btn-compare-tab" onclick="switchParallelTab('${stepId}', 'split')" id="${stepId}_par_tab_split">
+                        <button type="button" class="btn-compare-tab" data-action="switch-parallel-tab" data-step-id="${stepId}" data-tab="split" id="${stepId}_par_tab_split">
                             🔀 Pipeline Dual View
                         </button>
                     </div>
@@ -3181,7 +3046,7 @@ async function runAsyncSearchPipeline(userQuery) {
                     <i class="fa-solid fa-bell text-cyan"></i>
                     <span><strong>Topic Tracker Active:</strong> <strong style="color: #38bdf8;">$${thread.cumulativeCostUSD.toFixed(5)} USD</strong> (${thread.totalRuns} runs)</span>
                 </div>
-                <button type="button" onclick="stopThreadWatchdog('${thread.id}')" style="background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.4); color: #fca5a5; padding: 3px 8px; border-radius: 6px; font-size: 0.72rem; font-weight: 600; cursor: pointer; transition: all 0.2s ease;">
+                <button type="button" data-action="stop-thread-watchdog" data-thread-id="${thread.id}" style="background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.4); color: #fca5a5; padding: 3px 8px; border-radius: 6px; font-size: 0.72rem; font-weight: 600; cursor: pointer; transition: all 0.2s ease;">
                     <i class="fa-solid fa-stop"></i> Stop Tracker
                 </button>
             </div>
@@ -3526,484 +3391,118 @@ async function fetchWebSources(query, focusMode, effortLevel) {
     else if (qLower.includes("fastapi")) wikiEntity = "FastAPI";
     else if (qLower.includes("pydantic")) wikiEntity = "Pydantic";
 
-    // Parallel multi-fetch with clean entity terms
-    const apiFetches = [
-        // Wikipedia Full-Text Search & Accurate Knowledge API
-        (async () => {
-            try {
-                if (isOutageOrStatusQuery) return; // Never pollute live outage/status checks with static encyclopedic company history or TV show homonyms
-                const primaryEntLower = (wikiEntity || "").toLowerCase();
-                let wikiTarget = isDigestQuery ? "Artificial intelligence" : (cleanQuery.split(' ').length > 4 && wikiEntity ? wikiEntity : cleanQuery);
-                const technicalEntityAliases = {
-                    "fastapi": "FastAPI",
-                    "pydantic": "Pydantic",
-                    "grapheneos": "GrapheneOS",
-                    "calyxos": "CalyxOS",
-                    "lineageos": "LineageOS",
-                    "gil": "Global interpreter lock",
-                    "python gil": "Global interpreter lock",
-                    "cpython gil": "Global interpreter lock",
-                    "cagr": "Compound annual growth rate",
-                    "fomc": "Federal Open Market Committee",
-                    "rag": "Retrieval-augmented generation",
-                    "kv cache": "Transformer key-value cache",
-                    "capital of australia": "Canberra",
-                    "australia capital": "Canberra",
-                    "smart tv": "Smart TV",
-                    "lg smart tv": "Smart TV",
-                    "webos": "webOS"
-                };
-                const aliasKey = qLower.replace(/[?.!]+$/, '').trim();
-                if (technicalEntityAliases[aliasKey]) {
-                    wikiTarget = technicalEntityAliases[aliasKey];
-                } else if (primaryEntLower && technicalEntityAliases[primaryEntLower]) {
-                    wikiTarget = technicalEntityAliases[primaryEntLower];
-                }
-                // Generator search extracts return pristine introductory paragraphs without HTML or mid-sentence fragments
-                const wikiUrl = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(wikiTarget)}&gsrlimit=6&prop=extracts|pageprops&exintro=1&explaintext=1&exsentences=4&utf8=&format=json&origin=*`;
-                if (!isUrlAllowedByConnectCsp(wikiUrl)) return;
-                const res = await fetch(wikiUrl, { signal: AbortSignal.timeout(4000), cache: "no-store" });
-                let wikiPagesAdded = 0;
-                const qKeyTerms = (entityAnalysis.keywords || []).map(k => k.toLowerCase());
+    // Worker-proxied live source retrieval (Wikipedia, OpenAlex, HN Firebase, Yahoo RSS)
+    const passesWikiHomonymGates = (rawTitle, rawExtract, wikiTarget, primaryEntLower, qKeyTerms) => {
+        const title = String(rawTitle || "");
+        let extract = String(rawExtract || "").trim()
+            .replace(/\s*\([A-Za-z\s;:]*[\u4e00-\u9fa5]+[^)]*\)/g, '')
+            .replace(/\s*\([A-Z0-9\s;,\-—]{1,25}\)/g, '')
+            .replace(/\s+/g, ' ')
+            .trim();
+        const combined = `${title} ${extract}`.toLowerCase();
+        const isBiography =
+            /\b(?:born\s+[A-Za-z]+|\(born\b|\bdied\s+[A-Za-z]+|\(died\b|\bborn\s+(?:in\s+)?[12]\d{3}\b|\bdied\s+(?:in\s+)?[12]\d{3}\b)\b/i.test(combined) ||
+            /\b(?:physician|oncologist|pediatrician|clergyman|bishop|nobleman|cricketer|landowner|activist|actor|actress|author|singer|footballer)\b/i.test(combined) ||
+            (/\b(?:politician|businessman|merchant|general|admiral)\b/i.test(combined) && !/(?:policy|market|economy|business|finance|trade|company|ceo|founder|corporate|government|election)\b/i.test(qLower)) ||
+            /\([0-9]{1,2}\s+[a-z]+\s+[12]\d{3}\b|\([12]\d{3}\s*[\u2010-\u2015\u2212\-\/]\s*[12]\d{3}\)/i.test(combined) ||
+            /\b(?:was an?|is an?)\s+(?:[a-z\s]{0,25})(?:physician|politician|businessman|merchant|doctor|nobleman|clergyman|bishop|cricketer|landowner|activist|commentator|journalist)\b/i.test(combined);
+        const isBioQuery = /\b(?:who is|who was|biography|born|died|physician|doctor|politician|merchant|ancestry|person|profile|ceo|founder|executive|leader)\b/i.test(qLower) || (title.toLowerCase() === primaryEntLower && qLower.startsWith('who'));
+        if (isBiography && !isBioQuery) return false;
 
-                if (res.ok) {
-                    const data = await res.json();
-                    const pages = data?.query?.pages;
-                    if (pages && Object.keys(pages).length > 0) {
-                        const rawPages = Object.values(pages);
-                        // Prioritize exact entity title match first
-                        rawPages.sort((a, b) => {
-                            const aExact = (a.title || "").toLowerCase() === primaryEntLower ? 1 : 0;
-                            const bExact = (b.title || "").toLowerCase() === primaryEntLower ? 1 : 0;
-                            if (aExact !== bExact) return bExact - aExact;
-                            return (a.index || 0) - (b.index || 0);
+        const isFictionOrTvHomonym =
+            /\((?:album|song|film|band|ep|soundtrack|tv series|television series|miniseries|novel|book|episode|comics?)\)/i.test(title) ||
+            /\b(?:television series|tv series|miniseries|sitcom|streaming series|british television|american television|based on the (?:\d{4}\s+)?novel|adapted by|premiered on|premiered in|drama series|thriller series|comedy series|mystery series)\b/i.test(combined);
+        const wantsFictionOrTv = /\b(?:album|song|music|band|film|movie|soundtrack|tv show|tv series|television|miniseries|sitcom|episode|season|novel|book|plot|cast|trailer|apple tv\+)\b/i.test(qLower);
+        if (isFictionOrTvHomonym && !wantsFictionOrTv) return false;
+
+        const isFoodService =
+            /\b(?:waiting staff|waiter|waitress|waiters|waitresses|bartender|sommelier|busboy|dining room|restaurant|diner|wine list)\b/i.test(combined) &&
+            !/\b(?:restaurant|food|dining|waiter|waitress|wine|bar|chef|cook)\b/i.test(qLower);
+        if (isFoodService) return false;
+
+        const isSoftwareQuery = /\b(fastapi|pydantic|websocket|tokio|python|rust|code|react|docker|javascript|typescript|api)\b/i.test(qLower);
+        const isIrrelevantConglomerate = /\b(telecommunications|conglomerate|holding company|broadband provider|italian technology conglomerate)\b/i.test(combined);
+        if (isSoftwareQuery && isIrrelevantConglomerate && !combined.includes('web framework') && !combined.includes('python')) return false;
+
+        const isMedicalImaging = /\b(?:biomedical imaging resource|mayo clinic|tomographic scans|functional neuroimaging|mricro|freesurfer|biomedical images)\b/i.test(combined) || /\(imaging software\)/i.test(title);
+        const wantsMedicalImaging = /\b(?:biomedical|mri|tomography|neuroimaging|mayo clinic|radiology|pet scan)\b/i.test(qLower);
+        if (isMedicalImaging && !wantsMedicalImaging) return false;
+
+        if (isUnrelatedConsumerProductWiki(title, qLower)) return false;
+
+        const matchingKeyTerms = qKeyTerms.filter(t => t.length >= 2 && hasWholeWord(combined, t));
+        const minRequiredTerms = qKeyTerms.length >= 4
+            ? Math.min(3, Math.ceil(qKeyTerms.length * 0.45))
+            : (qKeyTerms.length === 3 ? 2 : 1);
+        if (qKeyTerms.length >= 3 && matchingKeyTerms.length < minRequiredTerms && !combined.includes(cleanQuery.toLowerCase())) {
+            return false;
+        }
+        const isTopical = (wikiTarget && combined.includes(wikiTarget.toLowerCase())) ||
+            (primaryEntLower.length >= 2 && hasWholeWord(combined, primaryEntLower) && qKeyTerms.length <= 3) ||
+            matchingKeyTerms.length >= minRequiredTerms;
+        return Boolean(isTopical || isDigestQuery);
+    };
+
+    const proxy = (typeof window !== "undefined") ? window.CortexDemoProxy : null;
+    if (proxy && typeof proxy.sources === "function" && typeof proxy.baseUrl === "function" && proxy.baseUrl()) {
+        try {
+            const primaryEntLower = (wikiEntity || "").toLowerCase();
+            let wikiTarget = isDigestQuery ? "Artificial intelligence" : (cleanQuery.split(' ').length > 4 && wikiEntity ? wikiEntity : cleanQuery);
+            const technicalEntityAliases = {
+                "fastapi": "FastAPI",
+                "pydantic": "Pydantic",
+                "grapheneos": "GrapheneOS",
+                "calyxos": "CalyxOS",
+                "lineageos": "LineageOS",
+                "gil": "Global interpreter lock",
+                "python gil": "Global interpreter lock",
+                "cpython gil": "Global interpreter lock",
+                "cagr": "Compound annual growth rate",
+                "fomc": "Federal Open Market Committee",
+                "rag": "Retrieval-augmented generation",
+                "kv cache": "Transformer key-value cache",
+                "capital of australia": "Canberra",
+                "australia capital": "Canberra",
+                "smart tv": "Smart TV",
+                "lg smart tv": "Smart TV",
+                "webos": "webOS"
+            };
+            const aliasKey = qLower.replace(/[?.!]+$/, '').trim();
+            if (technicalEntityAliases[aliasKey]) wikiTarget = technicalEntityAliases[aliasKey];
+            else if (primaryEntLower && technicalEntityAliases[primaryEntLower]) wikiTarget = technicalEntityAliases[primaryEntLower];
+
+            const qKeyTerms = (entityAnalysis.keywords || []).map(k => k.toLowerCase());
+            const srcRes = await proxy.sources({
+                kind: "search",
+                q: isDigestQuery ? "Artificial intelligence" : (cleanQuery || wikiTarget),
+                mode: focusMode || "web"
+            });
+            if (srcRes && srcRes.ok && Array.isArray(srcRes.sources)) {
+                for (const item of srcRes.sources) {
+                    if (!item || !item.title || !item.url) continue;
+                    if (item.provider === "wikipedia") {
+                        if (isOutageOrStatusQuery) continue;
+                        if (!passesWikiHomonymGates(item.title, item.snippet, wikiTarget, primaryEntLower, qKeyTerms)) continue;
+                        addSource(item.title, "wikipedia.org", item.url, item.snippet || `Overview of ${item.title}.`);
+                    } else if (item.provider === "hn_firebase") {
+                        const cleanTitle = String(item.title)
+                            .replace(/^show hn:\s*/i, '')
+                            .replace(/^ask hn:\s*/i, '')
+                            .trim();
+                        if (!cleanTitle || cleanTitle.length <= 5) continue;
+                        addSource(cleanTitle, item.domain || "news.ycombinator.com", item.url, item.snippet || cleanTitle, {
+                            metaPoints: Number(item.hnPoints || 0),
+                            metaComments: Number(item.hnComments || 0),
+                            hnDiscussionUrl: item.hnDiscussionUrl || "",
+                            isDiscussionExcerpt: Boolean(item.isDiscussionExcerpt)
                         });
-                        for (const p of rawPages) {
-                            if (p.title) {
-                                let extract = (p.extract || "").trim();
-                                extract = extract.replace(/\s*\([A-Za-z\s;:]*[\u4e00-\u9fa5]+[^)]*\)/g, '');
-                                extract = extract.replace(/\s*\([A-Z0-9\s;,\-—]{1,25}\)/g, '');
-                                extract = extract.replace(/\s+/g, ' ').trim();
-
-                                // Relevance Gate: Page must match primary entity or at least one significant key term
-                                const combined = `${p.title} ${extract}`.toLowerCase();
-
-                                // Strict Gate: Reject historical biographical homonyms (e.g. 19th-century physician/politician) for tech/service queries
-                                const isBiography = 
-                                    /\b(?:born\s+[A-Za-z]+|\(born\b|\bdied\s+[A-Za-z]+|\(died\b|\bborn\s+(?:in\s+)?[12]\d{3}\b|\bdied\s+(?:in\s+)?[12]\d{3}\b)\b/i.test(combined) ||
-                                    /\b(?:physician|oncologist|pediatrician|clergyman|bishop|nobleman|cricketer|landowner|activist|actor|actress|author|singer|footballer)\b/i.test(combined) ||
-                                    (/\b(?:politician|businessman|merchant|general|admiral)\b/i.test(combined) && !/(?:policy|market|economy|business|finance|trade|company|ceo|founder|corporate|government|election)\b/i.test(qLower)) ||
-                                    /\([0-9]{1,2}\s+[a-z]+\s+[12]\d{3}\b|\([12]\d{3}\s*[\u2010-\u2015\u2212\-\/]\s*[12]\d{3}\)/i.test(combined) ||
-                                    /\b(?:was an?|is an?)\s+(?:[a-z\s]{0,25})(?:physician|politician|businessman|merchant|doctor|nobleman|clergyman|bishop|cricketer|landowner|activist|commentator|journalist)\b/i.test(combined);
-                                const isBioQuery = /\b(?:who is|who was|biography|born|died|physician|doctor|politician|merchant|ancestry|person|profile|ceo|founder|executive|leader)\b/i.test(qLower) || ((p.title || '').toLowerCase() === primaryEntLower && qLower.startsWith('who'));
-                                if (isBiography && !isBioQuery) {
-                                    continue;
-                                }
-
-                                // Strict Gate: Reject television series, streaming shows, novels & film adaptations (e.g. "Down Cemetery Road" on Apple TV) unless explicitly queried
-                                const isFictionOrTvHomonym =
-                                    /\((?:album|song|film|band|ep|soundtrack|tv series|television series|miniseries|novel|book|episode|comics?)\)/i.test(p.title || "") ||
-                                    /\b(?:television series|tv series|miniseries|sitcom|streaming series|british television|american television|based on the (?:\d{4}\s+)?novel|adapted by|premiered on|premiered in|drama series|thriller series|comedy series|mystery series)\b/i.test(combined);
-                                const wantsFictionOrTv = /\b(?:album|song|music|band|film|movie|soundtrack|tv show|tv series|television|miniseries|sitcom|episode|season|novel|book|plot|cast|trailer|apple tv\+)\b/i.test(qLower);
-                                if (isFictionOrTvHomonym && !wantsFictionOrTv) {
-                                    continue;
-                                }
-
-                                // Strict Gate: Reject food service / restaurant homonyms (e.g. restaurant servers/waiters) for tech/software queries
-                                const isFoodService = 
-                                    /\b(?:waiting staff|waiter|waitress|waiters|waitresses|bartender|sommelier|busboy|dining room|restaurant|diner|wine list)\b/i.test(combined) &&
-                                    !/\b(?:restaurant|food|dining|waiter|waitress|wine|bar|chef|cook)\b/i.test(qLower);
-                                if (isFoodService) {
-                                    continue;
-                                }
-
-                                // Strict Gate: Reject non-software corporate/telecom homonyms (e.g. Fastweb conglomerate) for programming/code queries
-                                const isSoftwareQuery = /\b(fastapi|pydantic|websocket|tokio|python|rust|code|react|docker|javascript|typescript|api)\b/i.test(qLower);
-                                const isIrrelevantConglomerate = /\b(telecommunications|conglomerate|holding company|broadband provider|italian technology conglomerate)\b/i.test(combined);
-                                if (isSoftwareQuery && isIrrelevantConglomerate && !combined.includes('web framework') && !combined.includes('python')) {
-                                    continue;
-                                }
-
-                                // Strict Gate: Reject medical imaging software / biomedical tools for business, finance, cloud, or tech queries
-                                const isMedicalImaging = /\b(?:biomedical imaging resource|mayo clinic|tomographic scans|functional neuroimaging|mricro|freesurfer|biomedical images)\b/i.test(combined) || /\(imaging software\)/i.test(p.title || "");
-                                const wantsMedicalImaging = /\b(?:biomedical|mri|tomography|neuroimaging|mayo clinic|radiology|pet scan)\b/i.test(qLower);
-                                if (isMedicalImaging && !wantsMedicalImaging) {
-                                    continue;
-                                }
-
-                                // Reject generic Google product homonyms (Chrome/Maps/Search) when query is about billing, cloud, collections, etc.
-                                if (isUnrelatedConsumerProductWiki(p.title, qLower)) {
-                                    continue;
-                                }
-
-                                const matchingKeyTerms = qKeyTerms.filter(t => t.length >= 2 && hasWholeWord(combined, t));
-                                const minRequiredTerms = qKeyTerms.length >= 4
-                                    ? Math.min(3, Math.ceil(qKeyTerms.length * 0.45))
-                                    : (qKeyTerms.length === 3 ? 2 : 1);
-                                if (qKeyTerms.length >= 3 && matchingKeyTerms.length < minRequiredTerms && !combined.includes(cleanQuery.toLowerCase())) {
-                                    continue;
-                                }
-
-                                const isTopical = (wikiTarget && combined.includes(wikiTarget.toLowerCase())) ||
-                                                  (primaryEntLower.length >= 2 && hasWholeWord(combined, primaryEntLower) && qKeyTerms.length <= 3) ||
-                                                  matchingKeyTerms.length >= minRequiredTerms;
-
-                                if (!isTopical && !isDigestQuery) {
-                                    continue;
-                                }
-
-                                if (extract.length > 25) {
-                                    const pageUrl = `https://en.wikipedia.org/wiki/${encodeURIComponent(p.title.replace(/\s+/g, '_'))}`;
-                                    addSource(p.title, "wikipedia.org", pageUrl, extract);
-                                    wikiPagesAdded++;
-                                }
-                            }
-                        }
+                    } else {
+                        addSource(item.title, item.domain || "verified-source.org", item.url, item.snippet || item.title);
                     }
                 }
-                // Fallback to classic search list or wikiEntity only if generator search returned no pages
-                if (wikiPagesAdded === 0) {
-                    const targetFallback = (wikiEntity && wikiEntity !== wikiTarget) ? wikiEntity : wikiTarget;
-                    const fallbackUrl = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(targetFallback)}&utf8=&format=json&origin=*`;
-                    const res2 = await fetch(fallbackUrl, { signal: AbortSignal.timeout(1500) });
-                    if (res2.ok) {
-                        const data2 = await res2.json();
-                        const hits = data2?.query?.search || [];
-                        for (const hit of hits.slice(0, 5)) {
-                            if (hit.title) {
-                                let cleanSnip = (hit.snippet || "")
-                                    .replace(/<[^>]+>/g, '')
-                                    .replace(/&quot;/g, '"')
-                                    .replace(/&#039;/g, "'")
-                                    .replace(/&#x27;/g, "'")
-                                    .replace(/&amp;/g, '&')
-                                    .replace(/\s+/g, ' ')
-                                    .trim();
-
-                                const combinedFallback = `${hit.title} ${cleanSnip}`.toLowerCase();
-                                const isBiographyFallback = 
-                                    /\b(?:born\s+[A-Za-z]+|\(born\b|\bdied\s+[A-Za-z]+|\(died\b|\bborn\s+(?:in\s+)?[12]\d{3}\b|\bdied\s+(?:in\s+)?[12]\d{3}\b)\b/i.test(combinedFallback) ||
-                                    /\b(?:physician|oncologist|pediatrician|clergyman|bishop|nobleman|cricketer|landowner|activist|actor|actress|author|singer|footballer)\b/i.test(combinedFallback) ||
-                                    (/\b(?:politician|businessman|merchant|general|admiral)\b/i.test(combinedFallback) && !/(?:policy|market|economy|business|finance|trade|company|ceo|founder|corporate|government|election)\b/i.test(qLower)) ||
-                                    /\([0-9]{1,2}\s+[a-z]+\s+[12]\d{3}\b|\([12]\d{3}\s*[\u2010-\u2015\u2212\-\/]\s*[12]\d{3}\)/i.test(combinedFallback) ||
-                                    /\b(?:was an?|is an?)\s+(?:[a-z\s]{0,25})(?:physician|politician|businessman|merchant|doctor|nobleman|clergyman|bishop|cricketer|landowner|activist|commentator|journalist)\b/i.test(combinedFallback);
-                                const isBioQueryFallback = /\b(?:who is|who was|biography|born|died|physician|doctor|politician|merchant|ancestry|person|profile|ceo|founder|executive|leader)\b/i.test(qLower) || ((hit.title || '').toLowerCase() === primaryEntLower && qLower.startsWith('who'));
-                                if (isBiographyFallback && !isBioQueryFallback) {
-                                    continue;
-                                }
-
-                                const isFictionFallback =
-                                    /\((?:album|song|film|band|ep|soundtrack|tv series|television series|miniseries|novel|book|episode|comics?)\)/i.test(hit.title || "") ||
-                                    /\b(?:television series|tv series|miniseries|sitcom|streaming series|british television|american television|based on the (?:\d{4}\s+)?novel|adapted by|premiered on|premiered in|drama series|thriller series)\b/i.test(combinedFallback);
-                                const wantsFictionFallback = /\b(?:album|song|music|band|film|movie|soundtrack|tv show|tv series|television|miniseries|sitcom|episode|season|novel|book|plot|cast|trailer|apple tv\+)\b/i.test(qLower);
-                                if (isFictionFallback && !wantsFictionFallback) {
-                                    continue;
-                                }
-
-                                // Strict Gate: Reject food service / restaurant homonyms for tech/software queries
-                                const isFoodServiceFallback = 
-                                    /\b(?:waiting staff|waiter|waitress|waiters|waitresses|bartender|sommelier|busboy|dining room|restaurant|diner|wine list)\b/i.test(combinedFallback) &&
-                                    !/\b(?:restaurant|food|dining|waiter|waitress|wine|bar|chef|cook)\b/i.test(qLower);
-                                if (isFoodServiceFallback) {
-                                    continue;
-                                }
-
-                                // Strict Gate: Reject medical imaging software / biomedical tools for business, finance, cloud, or tech queries
-                                const isMedicalImagingFallback = /\b(?:biomedical imaging resource|mayo clinic|tomographic scans|functional neuroimaging|mricro|freesurfer|biomedical images)\b/i.test(combinedFallback) || /\(imaging software\)/i.test(hit.title || "");
-                                const wantsMedicalImagingFallback = /\b(?:biomedical|mri|tomography|neuroimaging|mayo clinic|radiology|pet scan)\b/i.test(qLower);
-                                if (isMedicalImagingFallback && !wantsMedicalImagingFallback) {
-                                    continue;
-                                }
-
-                                if (isUnrelatedConsumerProductWiki(hit.title, qLower)) {
-                                    continue;
-                                }
-
-                                const matchingKeyTermsFallback = qKeyTerms.filter(t => t.length >= 2 && hasWholeWord(combinedFallback, t));
-                                const minRequiredFallback = qKeyTerms.length >= 4
-                                    ? Math.min(3, Math.ceil(qKeyTerms.length * 0.45))
-                                    : (qKeyTerms.length === 3 ? 2 : 1);
-                                if (qKeyTerms.length >= 3 && matchingKeyTermsFallback.length < minRequiredFallback && !combinedFallback.includes(cleanQuery.toLowerCase())) {
-                                    continue;
-                                }
-
-                                const isTopicalFallback = (wikiTarget && combinedFallback.includes(wikiTarget.toLowerCase())) ||
-                                                          (primaryEntLower.length >= 2 && hasWholeWord(combinedFallback, primaryEntLower) && qKeyTerms.length <= 3) ||
-                                                          matchingKeyTermsFallback.length >= minRequiredFallback;
-
-                                if (!isTopicalFallback && !isDigestQuery) {
-                                    continue;
-                                }
-
-                                const pageUrl = `https://en.wikipedia.org/wiki/${encodeURIComponent(hit.title.replace(/\s+/g, '_'))}`;
-                                addSource(hit.title, "wikipedia.org", pageUrl, cleanSnip ? `${cleanSnip}.` : `Encyclopedic overview and verified facts regarding ${hit.title}.`);
-                            }
-                        }
-                    }
-                }
-            } catch (e) {}
-        })(),
-
-        // OpenAlex & CrossRef Academic Research API (Only triggered in Academic Mode to avoid DOI pollution)
-        (async () => {
-            try {
-                if (window._openAlexCooldownUntil && Date.now() < window._openAlexCooldownUntil) return;
-                if (focusMode !== "academic" && !/\b(doi|arxiv|paper|papers|journal|journals)\b/i.test(qLower)) {
-                    return;
-                }
-                const searchTarget = isDigestQuery ? "artificial intelligence" : wikiEntity;
-                const openAlexUrl = `https://api.openalex.org/works?search=${encodeURIComponent(searchTarget)}&per-page=4&select=id,title,primary_location,abstract_inverted_index&mailto=cortex@ambulkar.com`;
-                if (!isUrlAllowedByConnectCsp(openAlexUrl)) return;
-                const res = await fetch(openAlexUrl, { signal: AbortSignal.timeout(1500) });
-                if (res.status === 429) { window._openAlexCooldownUntil = Date.now() + 60000; return; }
-                if (res.ok) {
-                    const data = await res.json();
-                    if (data.results && Array.isArray(data.results)) {
-                        data.results.forEach(r => {
-                            if (r.title) {
-                                const sourceUrl = r.primary_location?.landing_page_url || r.id || `https://openalex.org/${r.id}`;
-                                const dom = sourceUrl.match(/https?:\/\/([^\/]+)/)?.[1] || "openalex.org";
-                                addSource(r.title, dom, sourceUrl, `Scholarly research and peer-reviewed technical findings examining theoretical models, experimental methodology, and empirical results for ${r.title}.`);
-                            }
-                        });
-                    }
-                }
-            } catch (e) {}
-        })(),
-
-        // HackerNews Algolia API + URL/Discussion Context Enrichment
-        (async () => {
-            try {
-                const qKeyTerms = (entityAnalysis.keywords || []).map(k => k.toLowerCase());
-                const primaryEntLower = (entityAnalysis.primaryEntity || "").toLowerCase();
-                const hnTerms = qKeyTerms.filter(t => t.length >= 2).slice(0, 7);
-                const hnPrimaryQuery = hnTerms.length >= 2
-                    ? hnTerms.join(' ')
-                    : (isOutageOrStatusQuery ? cleanQuery : (entityAnalysis.targetedQuery || shortSearch));
-                const wantsRecency = isOutageOrStatusQuery || /\b(latest|today|current|recent|breaking|now|this week|update|updates|news)\b/i.test(qLower);
-                const hnUrl = `https://hn.algolia.com/api/v1/search?query=${encodeURIComponent(hnPrimaryQuery)}&tags=(story,show_hn,ask_hn)&hitsPerPage=6`;
-                if (!isUrlAllowedByConnectCsp(hnUrl)) return;
-                const hnFetches = [];
-                if (wantsRecency) {
-                    const recentUrl = `https://hn.algolia.com/api/v1/search_by_date?query=${encodeURIComponent(hnPrimaryQuery)}&tags=story&hitsPerPage=8`;
-                    hnFetches.push(fetch(recentUrl, { signal: AbortSignal.timeout(1800), cache: "no-store" }));
-                }
-                hnFetches.push(fetch(hnUrl, { signal: AbortSignal.timeout(1800), cache: "no-store" }));
-                const hnResponses = await Promise.allSettled(hnFetches);
-                const mergedHits = [];
-                const seenHitIds = new Set();
-                const pushUniqueHits = (hitsArr) => {
-                    if (!Array.isArray(hitsArr)) return;
-                    for (const h of hitsArr) {
-                        const hid = String(h?.objectID || h?.title || "");
-                        if (hid && !seenHitIds.has(hid)) {
-                            seenHitIds.add(hid);
-                            mergedHits.push(h);
-                        }
-                    }
-                };
-                for (const r of hnResponses) {
-                    if (r.status === "fulfilled" && r.value && r.value.ok) {
-                        const d = await r.value.json();
-                        pushUniqueHits(d?.hits);
-                    }
-                }
-
-                // Fallback query with optionalWords when long multi-word headlines miss Algolia's strict AND matching
-                const isRelevantHitTitle = (rawTitle) => {
-                    const tLow = String(rawTitle || "").toLowerCase();
-                    const matches = qKeyTerms.filter(k => k.length > 2 && tLow.includes(k));
-                    if (qKeyTerms.length >= 3 && matches.length < 2 && !tLow.includes(cleanQuery.toLowerCase())) {
-                        return false;
-                    }
-                    return (primaryEntLower.length >= 2 && tLow.includes(primaryEntLower)) ||
-                        matches.length >= (qKeyTerms.length >= 3 ? 2 : 1);
-                };
-
-                const initialRelevantCount = mergedHits.filter(h => h?.title && isRelevantHitTitle(h.title)).length;
-                if (initialRelevantCount === 0 && qKeyTerms.length >= 3) {
-                    try {
-                        const optQuery = qKeyTerms.slice(0, 6).join(' ');
-                        const optUrl = `https://hn.algolia.com/api/v1/search?query=${encodeURIComponent(optQuery)}&optionalWords=${encodeURIComponent(optQuery)}&tags=(story,show_hn,ask_hn)&hitsPerPage=6`;
-                        const optRes = await fetch(optUrl, { signal: AbortSignal.timeout(1800), cache: "no-store" });
-                        if (optRes.ok) {
-                            const optData = await optRes.json();
-                            pushUniqueHits(optData?.hits);
-                        }
-                    } catch (e) {}
-                }
-
-                const extractReadableUrlContext = (urlStr) => {
-                    if (!urlStr) return "";
-                    try {
-                        const u = new URL(urlStr);
-                        const segs = u.pathname.split('/').filter(Boolean);
-                        for (let idx = segs.length - 1; idx >= 0; idx--) {
-                            let seg = segs[idx]
-                                .replace(/\.(?:html?|php|asp|jsp|pdf)$/i, '')
-                                .replace(/^\d+[-_]?/, '')
-                                .replace(/\.{2,}$/, '')
-                                .trim();
-                            if (seg.length >= 15 && /[-_]/.test(seg) && !/^[a-f0-9-]{20,}$/i.test(seg)) {
-                                const readable = seg.replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
-                                if (readable.split(' ').length >= 4) {
-                                    return readable.charAt(0).toUpperCase() + readable.slice(1);
-                                }
-                            }
-                        }
-                    } catch (e) {}
-                    return "";
-                };
-
-                if (mergedHits.length > 0) {
-                    const matchedStories = [];
-
-                    mergedHits.forEach(hit => {
-                        if (hit.title && !hit.title.match(/[\u4e00-\u9fa5]/)) {
-                            let cleanStoryTitle = hit.title
-                                .replace(/^show hn:\s*/i, '')
-                                .replace(/^ask hn:\s*/i, '')
-                                .replace(/\[\s*(pdf|doc|audio|video|link)\s*\]/gi, '')
-                                .replace(/\(\s*(pdf|doc|audio|video|link)\s*\)/gi, '')
-                                .replace(/\|\s*(pdf|doc)\s*$/gi, '')
-                                .replace(/\s*\.{2,}\s*$/, '')
-                                .trim();
-
-                            if (!isRelevantHitTitle(cleanStoryTitle)) {
-                                return;
-                            }
-
-                            let rawUrl = hit.url || `https://news.ycombinator.com/item?id=${hit.objectID}`;
-                            if (rawUrl.toLowerCase().endsWith('.pdf')) {
-                                rawUrl = `https://news.ycombinator.com/item?id=${hit.objectID}`;
-                            }
-                            rawUrl = normalizeSourceUrl(rawUrl);
-                            const rawDom = rawUrl.match(/https?:\/\/([^\/]+)/)?.[1]?.replace(/^www\./, '') || "news.ycombinator.com";
-                            const dom = formatSourceDomainLabel(rawDom, rawUrl);
-                            const urlTopic = extractReadableUrlContext(rawUrl);
-
-                            let storySnippet = "";
-                            if (hit.story_text) {
-                                const hrefMatch = hit.story_text.match(/href=["']([^"']+)["']/i);
-                                const rawCanonical = hrefMatch ? hrefMatch[1].replace(/&#x2F;/g, '/').replace(/&amp;/g, '&') : "";
-
-                                const textOnly = hit.story_text
-                                    .replace(/<[^>]+>/g, ' ')
-                                    .replace(/&#x2F;/g, '/')
-                                    .replace(/&#x27;/g, "'")
-                                    .replace(/&quot;/g, '"')
-                                    .replace(/&amp;/g, '&')
-                                    .replace(/\s+/g, ' ')
-                                    .trim();
-
-                                if (textOnly.length > 25 && !/^(?:https?:)?\/\/[^\s]+$/i.test(textOnly) && !textOnly.startsWith('//') && !textOnly.startsWith('http')) {
-                                    storySnippet = textOnly.substring(0, 350);
-                                } else {
-                                    const urlForSlug = rawCanonical || textOnly;
-                                    const slugContext = extractReadableUrlContext(urlForSlug);
-                                    if (slugContext) storySnippet = `${slugContext}.`;
-                                }
-                            }
-                            const createdMs = hit.created_at ? Date.parse(hit.created_at) : (hit.created_at_i ? hit.created_at_i * 1000 : NaN);
-                            const dateStr = Number.isFinite(createdMs) ? new Date(createdMs).toISOString().slice(0, 10) : "";
-                            const ageHours = Number.isFinite(createdMs) ? ((Date.now() - createdMs) / 3600000) : Infinity;
-                            const pts = hit.points || 0;
-                            const cmts = hit.num_comments || 0;
-                            let finalSnippet = storySnippet;
-                            if (!finalSnippet) {
-                                if (isOutageOrStatusQuery && Number.isFinite(createdMs)) {
-                                    const utcStamp = new Date(createdMs).toISOString().replace("T", " ").slice(0, 16) + " UTC";
-                                    finalSnippet = `Incident report "${cleanStoryTitle}" via ${dom} (logged ${utcStamp}; HN: ${pts} points, ${cmts} comments).`;
-                                } else if (urlTopic && urlTopic.toLowerCase() !== cleanStoryTitle.toLowerCase()) {
-                                    finalSnippet = `Reported by ${dom}${dateStr ? ` (${dateStr})` : ''}: "${cleanStoryTitle}" — topic details: ${urlTopic} (HN: ${pts} points, ${cmts} comments).`;
-                                } else {
-                                    finalSnippet = `Reported by ${dom}${dateStr ? ` on ${dateStr}` : ''}: "${cleanStoryTitle}" (HN: ${pts} points, ${cmts} comments).`;
-                                }
-                            }
-                            if (cleanStoryTitle.length > 5) {
-                                const storyMeta = {
-                                    objectID: hit.objectID,
-                                    title: cleanStoryTitle,
-                                    dom,
-                                    rawUrl,
-                                    hasStoryText: Boolean(storySnippet),
-                                    pts,
-                                    cmts,
-                                    dateStr,
-                                    urlTopic
-                                };
-                                matchedStories.push(storyMeta);
-                                addSource(cleanStoryTitle, dom, rawUrl, finalSnippet, {
-                                    metaCreatedAtMs: Number.isFinite(createdMs) ? createdMs : null,
-                                    metaAgeHours: Number.isFinite(ageHours) ? ageHours : null,
-                                    metaPoints: pts,
-                                    metaComments: cmts,
-                                    urlTopicContext: urlTopic,
-                                    hnDiscussionUrl: `https://news.ycombinator.com/item?id=${hit.objectID}`
-                                });
-                            }
-                        }
-                    });
-
-                    // Enrich the single highest-engagement story with 1-2 factual HN discussion excerpts when it has no body text
-                    matchedStories.sort((a, b) => (b.pts + b.cmts) - (a.pts + a.cmts));
-                    const topStory = matchedStories[0];
-                    if (topStory && topStory.objectID && topStory.cmts >= 5 && !topStory.hasStoryText) {
-                        try {
-                            const itemRes = await fetch(`https://hn.algolia.com/api/v1/items/${encodeURIComponent(topStory.objectID)}`, {
-                                signal: AbortSignal.timeout(1800),
-                                cache: "no-store"
-                            });
-                            if (itemRes.ok) {
-                                const itemData = await itemRes.json();
-                                const rawKids = Array.isArray(itemData?.children) ? itemData.children : [];
-                                const cleanComments = [];
-                                const stripHtml = (s) => String(s || "")
-                                    .replace(/<p>/gi, ' ')
-                                    .replace(/<[^>]+>/g, ' ')
-                                    .replace(/&#x2F;/g, '/')
-                                    .replace(/&#x27;/g, "'")
-                                    .replace(/&quot;/g, '"')
-                                    .replace(/&gt;/g, '>')
-                                    .replace(/&amp;/g, '&')
-                                    .replace(/https?:\/\/\S+/g, '')
-                                    .replace(/\s+/g, ' ')
-                                    .trim();
-
-                                for (const child of rawKids) {
-                                    if (!child?.text) continue;
-                                    const txt = stripHtml(child.text);
-                                    if (txt.length < 110) continue;
-                                    if (/^(?:yeah|i agree|same here|lol|this is|honestly|imo)\b/i.test(txt) && txt.length < 160) continue;
-                                    if (/\b(?:bullshit|fuck|shit|damn|idiot)\b/i.test(txt)) continue;
-                                    // Cut cleanly at a sentence boundary <= 280 chars
-                                    const clipped = txt.length > 280
-                                        ? (txt.slice(0, 280).replace(/[^.!?]*$/, '').trim() || txt.slice(0, 260).trim() + '...')
-                                        : txt;
-                                    if (clipped.length >= 90) {
-                                        cleanComments.push(clipped);
-                                    }
-                                    if (cleanComments.length >= 2) break;
-                                }
-
-                                if (cleanComments.length > 0) {
-                                    addSource(
-                                        `Hacker News Discussion: ${topStory.title}`,
-                                        "news.ycombinator.com",
-                                        `https://news.ycombinator.com/item?id=${topStory.objectID}`,
-                                        cleanComments.join(' '),
-                                        { isDiscussionExcerpt: true, metaPoints: topStory.pts, metaComments: topStory.cmts }
-                                    );
-                                }
-                            }
-                        } catch (e) {}
-                    }
-                }
-            } catch (e) {}
-        })()
-    ];
-
-    await Promise.allSettled(apiFetches);
+            }
+        } catch (e) {}
+    }
 
     // Dedicated Live Service Outage & Official System Status Dashboards
     if (isOutageOrStatusQuery) {
@@ -4360,7 +3859,10 @@ function renderSourcesGrid(stepId, sources) {
 
         chipsContainer.innerHTML = previewSources.map(s => {
             const cleanDom = formatSourceDomainLabel(s.domain, s.url);
-            const safeUrl = normalizeSourceUrl(s.url);
+            const rawNormalized = normalizeSourceUrl(s.url);
+            const safeUrl = !isSafeHttpUrl(rawNormalized)
+                ? '#'
+                : rawNormalized;
             return `
                 <a href="${escapeHTML(safeUrl)}" target="_blank" rel="noopener" class="source-chip" data-source-num="${s.num}" id="source_chip_${s.num}" title="${escapeHTML(s.title)}">
                     <span class="source-chip-num">${s.num}</span>
@@ -4379,7 +3881,10 @@ function renderSourcesGrid(stepId, sources) {
     if (drawerGrid) {
         drawerGrid.innerHTML = sources.map(s => {
             const cleanDom = formatSourceDomainLabel(s.domain, s.url);
-            const safeUrl = normalizeSourceUrl(s.url);
+            const rawNormalized = normalizeSourceUrl(s.url);
+            const safeUrl = !isSafeHttpUrl(rawNormalized)
+                ? '#'
+                : rawNormalized;
             return `
                 <a href="${escapeHTML(safeUrl)}" target="_blank" rel="noopener" class="source-drawer-item" data-source-num="${s.num}">
                     <div class="source-drawer-item-top">
@@ -4622,30 +4127,30 @@ function renderUnifiedTelemetryBar(modelDisplay, costUSD, totalTokens, effortCla
                 ${latencyTagHTML}
             </div>
             <div class="unified-telemetry-actions">
-                <button type="button" class="btn-memo-action btn-memo-copy" onclick="copyMemoContent(this)" title="Copy Answer to Clipboard">
+                <button type="button" class="btn-memo-action btn-memo-copy" data-action="copy-memo" title="Copy Answer to Clipboard">
                     <i class="fa-regular fa-copy"></i> <span>Copy</span>
                 </button>
-                <button type="button" class="btn-memo-action btn-memo-save desktop-only-action" onclick="saveCurrentMemoToLibrary(this)" title="Save to Research Library">
+                <button type="button" class="btn-memo-action btn-memo-save desktop-only-action" data-action="save-memo" title="Save to Research Library">
                     <i class="fa-regular fa-bookmark"></i> <span>Save</span>
                 </button>
-                <button type="button" class="btn-memo-action btn-memo-listen" onclick="toggleAudioBriefing(this)" title="Listen to Audio Briefing">
+                <button type="button" class="btn-memo-action btn-memo-listen" data-action="toggle-audio" title="Listen to Audio Briefing">
                     <i class="fa-solid fa-headphones"></i> <span>Listen</span>
                 </button>
                 <div class="memo-export-dropdown-wrap desktop-only-action">
-                    <button type="button" class="btn-memo-action btn-memo-export-trigger" onclick="toggleMemoExportMenu(this, event)" title="Export as Slide Deck, Word, Markdown, or PDF">
+                    <button type="button" class="btn-memo-action btn-memo-export-trigger" data-action="toggle-export-menu" title="Export as Slide Deck, Word, Markdown, or PDF">
                         <i class="fa-solid fa-arrow-up-from-bracket"></i> <span>Export</span> <i class="fa-solid fa-chevron-down export-caret"></i>
                     </button>
                     <div class="memo-export-menu">
-                        <button type="button" class="memo-export-item" onclick="closeAllMemoExportMenus(); generateSlideDeckFromMemo(this)">
+                        <button type="button" class="memo-export-item" data-action="export-slides">
                             <i class="fa-solid fa-file-powerpoint text-amber"></i> <span>Slide Deck (.PPTX)</span>
                         </button>
-                        <button type="button" class="memo-export-item" onclick="closeAllMemoExportMenus(); generateDocumentFromMemo(this)">
+                        <button type="button" class="memo-export-item" data-action="export-docx">
                             <i class="fa-solid fa-file-word text-cyan"></i> <span>Word Document (.DOCX)</span>
                         </button>
-                        <button type="button" class="memo-export-item btn-memo-export-md" onclick="closeAllMemoExportMenus(); exportMemoMarkdown(this)">
+                        <button type="button" class="memo-export-item btn-memo-export-md" data-action="export-md">
                             <i class="fa-solid fa-file-lines text-emerald"></i> <span>Markdown (.MD)</span>
                         </button>
-                        <button type="button" class="memo-export-item btn-memo-print" onclick="closeAllMemoExportMenus(); printExecutiveMemo(this)">
+                        <button type="button" class="memo-export-item btn-memo-print" data-action="export-print">
                             <i class="fa-solid fa-print text-purple"></i> <span>Print / Save PDF</span>
                         </button>
                     </div>
@@ -4748,7 +4253,7 @@ async function synthesizeAIResponse(query, sources, focusMode, effortLevel, effo
         localFailedClosed = true;
         const reason = localRoute.statusLine || localRoute.error || "Showing a summary of the sources.";
         const needsSignInBtn = /sign\s*in/i.test(reason)
-            ? ' <button type="button" onclick="if(typeof openAuthModal===\'function\') openAuthModal()" style="margin-left:8px;padding:3px 10px;border-radius:6px;border:1px solid rgba(56,189,248,0.45);background:rgba(56,189,248,0.16);color:#38bdf8;font-size:0.78rem;font-weight:600;cursor:pointer;">Sign In</button>'
+            ? ' <button type="button" data-action="open-auth" style="margin-left:8px;padding:3px 10px;border-radius:6px;border:1px solid rgba(56,189,248,0.45);background:rgba(56,189,248,0.16);color:#38bdf8;font-size:0.78rem;font-weight:600;cursor:pointer;">Sign In</button>'
             : '';
         const neuralResponse = await callEmbeddedFreeNeuralEngine(query, sources, activeModel);
         const extractive = (neuralResponse && neuralResponse.html) ? neuralResponse.html : generateLocalSynthesizedAnswer(query, sources, appState.activeFocusMode, effortLevel, activeModel);
@@ -5140,17 +4645,17 @@ class CortexComputeStudio {
         const suiteHTML = `
             <!-- DELIVERABLE TABS SWITCHER -->
             <div class="cortex-deliverable-tabs" id="${stepId}_deliv_tabs">
-                <button type="button" class="btn-deliverable-tab active" id="${stepId}_tab_report" onclick="CortexComputeStudio.switchTab('${stepId}', 'report')">
+                <button type="button" class="btn-deliverable-tab active" id="${stepId}_tab_report" data-action="compute-switch-tab" data-step-id="${stepId}" data-tab="report">
                     <i class="fa-solid fa-file-lines text-cyan"></i> <span>Executive Whitepaper & Report</span>
                 </button>
-                <button type="button" class="btn-deliverable-tab" id="${stepId}_tab_deck" onclick="CortexComputeStudio.switchTab('${stepId}', 'deck')">
+                <button type="button" class="btn-deliverable-tab" id="${stepId}_tab_deck" data-action="compute-switch-tab" data-step-id="${stepId}" data-tab="deck">
                     <i class="fa-solid fa-file-powerpoint text-amber"></i> <span>Presentation Slide Deck (5 Slides)</span>
                 </button>
                 <div style="margin-left: auto; display: flex; align-items: center; gap: 8px;">
-                    <button type="button" class="btn-deck-action" onclick="CortexComputeStudio.downloadPptx('${deckId}')" title="Download as Native Microsoft PowerPoint (.pptx)">
+                    <button type="button" class="btn-deck-action" data-action="compute-download-pptx" data-deck-id="${deckId}" title="Download as Native Microsoft PowerPoint (.pptx)">
                         <i class="fa-solid fa-file-powerpoint text-amber"></i> <span>Download .PPTX</span>
                     </button>
-                    <button type="button" class="btn-deck-action" style="color: #38bdf8; border-color: rgba(56, 189, 248, 0.4); background: rgba(56, 189, 248, 0.12);" onclick="CortexComputeStudio.downloadDocx('${stepId}')" title="Download Formatted Word Document (.DOCX)">
+                    <button type="button" class="btn-deck-action" style="color: #38bdf8; border-color: rgba(56, 189, 248, 0.4); background: rgba(56, 189, 248, 0.12);" data-action="compute-download-docx" data-step-id="${stepId}" title="Download Formatted Word Document (.DOCX)">
                         <i class="fa-solid fa-file-word text-cyan"></i> <span>Export .DOCX</span>
                     </button>
                 </div>
@@ -5170,10 +4675,10 @@ class CortexComputeStudio {
                             <h4 class="deck-main-title">${deckData.title}</h4>
                         </div>
                         <div class="deck-actions">
-                            <button type="button" class="btn-deck-action" onclick="CortexComputeStudio.downloadPptx('${deckId}')" title="Download Native Microsoft PowerPoint (.pptx)">
+                            <button type="button" class="btn-deck-action" data-action="compute-download-pptx" data-deck-id="${deckId}" title="Download Native Microsoft PowerPoint (.pptx)">
                                 <i class="fa-solid fa-download"></i> <span>Download .PPTX</span>
                             </button>
-                            <button type="button" class="btn-deck-action" style="color: #cbd5e1; border-color: rgba(255,255,255,0.15); background: rgba(255,255,255,0.05);" onclick="CortexComputeStudio.toggleFullscreen('${deckId}')" title="Toggle Fullscreen Presentation Mode">
+                            <button type="button" class="btn-deck-action" style="color: #cbd5e1; border-color: rgba(255,255,255,0.15); background: rgba(255,255,255,0.05);" data-action="compute-toggle-fullscreen" data-deck-id="${deckId}" title="Toggle Fullscreen Presentation Mode">
                                 <i class="fa-solid fa-expand"></i>
                             </button>
                         </div>
@@ -5184,16 +4689,16 @@ class CortexComputeStudio {
                     </div>
 
                     <div class="deck-viewer-controls">
-                        <button type="button" class="btn-slide-nav" id="${deckId}_btn_prev" onclick="CortexComputeStudio.navSlide('${deckId}', -1)">
+                        <button type="button" class="btn-slide-nav" id="${deckId}_btn_prev" data-action="compute-nav-slide" data-deck-id="${deckId}" data-slide-delta="-1">
                             <i class="fa-solid fa-chevron-left"></i> Previous
                         </button>
                         <div class="deck-slide-counter">
                             Slide <span id="${deckId}_num">1</span> of <span id="${deckId}_total">${deckData.slides.length}</span>
                         </div>
                         <div class="deck-thumbnails" id="${deckId}_dots">
-                            ${deckData.slides.map((_, i) => `<span class="deck-thumb-dot ${i === 0 ? 'active' : ''}" onclick="CortexComputeStudio.goToSlide('${deckId}', ${i})"></span>`).join('')}
+                            ${deckData.slides.map((_, i) => `<span class="deck-thumb-dot ${i === 0 ? 'active' : ''}" data-action="compute-go-slide" data-deck-id="${deckId}" data-slide-idx="${i}"></span>`).join('')}
                         </div>
-                        <button type="button" class="btn-slide-nav" id="${deckId}_btn_next" onclick="CortexComputeStudio.navSlide('${deckId}', 1)">
+                        <button type="button" class="btn-slide-nav" id="${deckId}_btn_next" data-action="compute-nav-slide" data-deck-id="${deckId}" data-slide-delta="1">
                             Next <i class="fa-solid fa-chevron-right"></i>
                         </button>
                     </div>
@@ -5246,13 +4751,13 @@ class CortexComputeStudio {
 
         stage.innerHTML = `
             <div>
-                <div class="slide-category">${s.category || 'EXECUTIVE BRIEFING'}</div>
-                <h3 class="slide-title">${s.title}</h3>
+                <div class="slide-category">${escapeHTML(s.category || 'EXECUTIVE BRIEFING')}</div>
+                <h3 class="slide-title">${escapeHTML(s.title || '')}</h3>
                 <ul class="slide-bullets">
                     ${(s.bullets || []).map(b => `
                         <li class="slide-bullet-item">
                             <i class="fa-solid fa-diamond slide-bullet-icon"></i>
-                            <span>${b}</span>
+                            <span>${escapeHTML(b)}</span>
                         </li>
                     `).join('')}
                 </ul>
@@ -5260,7 +4765,7 @@ class CortexComputeStudio {
             <div>
                 ${s.takeaway ? `
                     <div class="slide-takeaway-box">
-                        <strong style="color: #38bdf8;">EXECUTIVE TAKEAWAY:</strong> ${s.takeaway}
+                        <strong style="color: #38bdf8;">EXECUTIVE TAKEAWAY:</strong> ${escapeHTML(s.takeaway)}
                     </div>
                 ` : ''}
                 <div class="slide-footer-bar">
@@ -5504,7 +5009,7 @@ function generateDocumentFromMemo(btn) {
     const queryEl = threadBlock.querySelector(".user-query-heading");
     const queryText = queryEl ? queryEl.innerText.replace(/@\S+/g, "").trim() : "Executive Research Summary";
     const ansEl = threadBlock.querySelector(".ai-answer-box");
-    const contentHTML = ansEl ? ansEl.innerHTML : `<p>${queryText}</p>`;
+    const contentHTML = ansEl ? sanitizeModelAnswerHTML(ansEl.innerHTML) : `<p>${escapeHTML(queryText)}</p>`;
 
     const reportData = {
         title: queryText,
@@ -5517,7 +5022,7 @@ window.generateDocumentFromMemo = generateDocumentFromMemo;
 async function executeDeepResearchPipeline(actualQuery, stepId, stepElement, targetModelOverride, resolvedEffort, effortClassification, thread) {
     stepElement.innerHTML = `
         <div class="user-query-heading">
-            ${actualQuery}
+            ${escapeHTML(actualQuery)}
             <span style="font-size: 0.75rem; background: rgba(245, 158, 11, 0.2); border: 1px solid rgba(245, 158, 11, 0.4); color: #fbbf24; padding: 2px 8px; border-radius: 4px; margin-left: 8px;">
                 <i class="fa-solid fa-wand-magic-sparkles"></i> Autonomous Deep Research & Compute Studio
             </span>
@@ -5531,7 +5036,7 @@ async function executeDeepResearchPipeline(actualQuery, stepId, stepElement, tar
                     <span class="source-chip"><span class="source-chip-num"><i class="fa-solid fa-spinner fa-spin"></i></span> Mining sources...</span>
                 </div>
             </div>
-            <button type="button" class="btn-workflow-pill" id="${stepId}_btn_workflow" onclick="toggleWorkflowDetails('${stepId}')">
+            <button type="button" class="btn-workflow-pill" id="${stepId}_btn_workflow" data-action="toggle-workflow" data-step-id="${stepId}">
                 <i class="fa-solid fa-microchip text-amber"></i> <span id="${stepId}_workflow_txt">Deep Compute</span>
             </button>
         </div>
@@ -5654,25 +5159,25 @@ async function executeDeepResearchPipeline(actualQuery, stepId, stepElement, tar
     const telemetryFooter = `
         <div class="unified-telemetry-bar" style="margin-top: 24px;">
             <div class="unified-telemetry-left">
-                <span class="quiet-model-label" title="Deliverable Studio Synthesis"><i class="fa-solid fa-wand-magic-sparkles text-amber"></i> ${activeModelDisplay}</span>
+                <span class="quiet-model-label" title="Deliverable Studio Synthesis"><i class="fa-solid fa-wand-magic-sparkles text-amber"></i> ${escapeHTML(activeModelDisplay)}</span>
             </div>
             <div class="unified-telemetry-actions">
-                <button type="button" class="btn-memo-action btn-studio-ppt desktop-only-action" onclick="CortexComputeStudio.downloadPptx('deck_${stepId}')" title="Download Presentation Slide Deck (.PPTX)">
+                <button type="button" class="btn-memo-action btn-studio-ppt desktop-only-action" data-action="compute-download-pptx" data-deck-id="deck_${stepId}" title="Download Presentation Slide Deck (.PPTX)">
                     <i class="fa-solid fa-file-powerpoint text-amber"></i> <span>Download .PPTX</span>
                 </button>
-                <button type="button" class="btn-memo-action btn-studio-doc desktop-only-action" onclick="CortexComputeStudio.downloadDocx('${stepId}')" title="Download Formatted Word Document (.DOCX)">
+                <button type="button" class="btn-memo-action btn-studio-doc desktop-only-action" data-action="compute-download-docx" data-step-id="${stepId}" title="Download Formatted Word Document (.DOCX)">
                     <i class="fa-solid fa-file-word text-cyan"></i> <span>Export .DOCX</span>
                 </button>
-                <button type="button" class="btn-memo-action btn-memo-listen" onclick="toggleAudioBriefing(this)" title="Listen to 60-Second Audio Executive Briefing">
+                <button type="button" class="btn-memo-action btn-memo-listen" data-action="toggle-audio" title="Listen to 60-Second Audio Executive Briefing">
                     <i class="fa-solid fa-headphones text-purple"></i> <span>Listen</span>
                 </button>
-                <button type="button" class="btn-memo-action btn-memo-save desktop-only-action" onclick="saveCurrentMemoToLibrary(this)" title="Save to Research Library">
+                <button type="button" class="btn-memo-action btn-memo-save desktop-only-action" data-action="save-memo" title="Save to Research Library">
                     <i class="fa-solid fa-bookmark text-teal"></i> <span>Save</span>
                 </button>
-                <button type="button" class="btn-memo-action btn-memo-copy" onclick="copyMemoContent(this)" title="Copy Executive Memo to Clipboard">
+                <button type="button" class="btn-memo-action btn-memo-copy" data-action="copy-memo" title="Copy Executive Memo to Clipboard">
                     <i class="fa-solid fa-copy"></i> <span>Copy Memo</span>
                 </button>
-                <button type="button" class="btn-memo-action btn-memo-print desktop-only-action" onclick="printExecutiveMemo(this)" title="Print or Save as Clean PDF">
+                <button type="button" class="btn-memo-action btn-memo-print desktop-only-action" data-action="export-print" title="Print or Save as Clean PDF">
                     <i class="fa-solid fa-print"></i> <span>Print / PDF</span>
                 </button>
             </div>
@@ -5681,7 +5186,7 @@ async function executeDeepResearchPipeline(actualQuery, stepId, stepElement, tar
 
     const ansEl = document.getElementById(`${stepId}_answer`);
     if (ansEl) {
-        ansEl.innerHTML = suiteHTML + telemetryFooter;
+        ansEl.innerHTML = sanitizeModelAnswerHTML(suiteHTML) + telemetryFooter;
     }
 
     const previousSteps = thread.steps || [];
@@ -5869,27 +5374,27 @@ function generateLocalSynthesizedAnswer(query, sources, focusMode, effortLevel, 
 
                     <!-- LIVE CLICKABLE CROSS-ASSET TELEMETRY STRIP -->
                     <div class="digest-live-ticker-strip">
-                        <button type="button" class="sparkline-pill ${tGold.dir}" onclick="executeSearch('Gold spot price, central bank bullion reserves, and inflation hedge analysis')">
+                        <button type="button" class="sparkline-pill ${tGold.dir}" data-action="search-query" data-query="Gold spot price, central bank bullion reserves, and inflation hedge analysis">
                             <span class="digest-asset-name">GOLD</span>
                             <span>${escapeHTML(tGold.text)}</span>
                         </button>
-                        <button type="button" class="sparkline-pill ${tCopper.dir}" onclick="executeSearch('Copper futures, electrification grid deficit, and AI datacenter demand')">
+                        <button type="button" class="sparkline-pill ${tCopper.dir}" data-action="search-query" data-query="Copper futures, electrification grid deficit, and AI datacenter demand">
                             <span class="digest-asset-name">COPPER</span>
                             <span>${escapeHTML(tCopper.text)}</span>
                         </button>
-                        <button type="button" class="sparkline-pill ${tOil.dir}" onclick="executeSearch('Brent Crude Oil supply quotas, physical energy limits, and macro impact')">
+                        <button type="button" class="sparkline-pill ${tOil.dir}" data-action="search-query" data-query="Brent Crude Oil supply quotas, physical energy limits, and macro impact">
                             <span class="digest-asset-name">BRENT OIL</span>
                             <span>${escapeHTML(tOil.text)}</span>
                         </button>
-                        <button type="button" class="sparkline-pill ${tSp500.dir}" onclick="executeSearch('S&P 500 valuation multiples, earnings breadth, and equity risk premium')">
+                        <button type="button" class="sparkline-pill ${tSp500.dir}" data-action="search-query" data-query="S&amp;P 500 valuation multiples, earnings breadth, and equity risk premium">
                             <span class="digest-asset-name">S&P 500</span>
                             <span>${escapeHTML(tSp500.text)}</span>
                         </button>
-                        <button type="button" class="sparkline-pill ${tNasdaq.dir}" onclick="executeSearch('NASDAQ technology earnings, hyperscaler CapEx, and semiconductor momentum')">
+                        <button type="button" class="sparkline-pill ${tNasdaq.dir}" data-action="search-query" data-query="NASDAQ technology earnings, hyperscaler CapEx, and semiconductor momentum">
                             <span class="digest-asset-name">NASDAQ</span>
                             <span>${escapeHTML(tNasdaq.text)}</span>
                         </button>
-                        <button type="button" class="sparkline-pill ${tUs10y.dir}" onclick="executeSearch('US 10-Year Treasury Yield, sovereign debt supply, and FOMC rate trajectory')">
+                        <button type="button" class="sparkline-pill ${tUs10y.dir}" data-action="search-query" data-query="US 10-Year Treasury Yield, sovereign debt supply, and FOMC rate trajectory">
                             <span class="digest-asset-name">US 10Y</span>
                             <span>${escapeHTML(tUs10y.text)}</span>
                         </button>
@@ -5921,12 +5426,12 @@ function generateLocalSynthesizedAnswer(query, sources, focusMode, effortLevel, 
                             </div>
                         </div>
                         <div class="digest-card-footer">
-                            <button type="button" class="btn-digest-accordion" onclick="toggleDigestAccordion('acc-card-1-${uid}', this)">
+                            <button type="button" class="btn-digest-accordion" data-action="digest-accordion" data-target-id="acc-card-1-${uid}">
                                 <i class="fa-solid fa-chevron-down"></i> Breakdown
                             </button>
-                            ${isPrivateBackendHost() ? `<button type="button" class="btn-digest-deepdive" onclick="openAutonomousBotModal(); switchBotTab('smartmoney'); runLiveSmartMoneyRadarUI();">
+                            ${isPrivateBackendHost() ? `<button type="button" class="btn-digest-deepdive" data-action="open-smart-money-digest">
                                 <i class="fa-solid fa-satellite-dish"></i> Open Smart Money 50
-                            </button>` : `<button type="button" class="btn-digest-deepdive" onclick="executeSearch('SEC 13F superinvestor consensus buys and Form 4 insider cluster activity')">
+                            </button>` : `<button type="button" class="btn-digest-deepdive" data-action="search-query" data-query="SEC 13F superinvestor consensus buys and Form 4 insider cluster activity">
                                 <i class="fa-solid fa-arrow-right"></i> Explore Smart Money
                             </button>`}
                         </div>
@@ -5955,10 +5460,10 @@ function generateLocalSynthesizedAnswer(query, sources, focusMode, effortLevel, 
                             </div>
                         </div>
                         <div class="digest-card-footer">
-                            <button type="button" class="btn-digest-accordion" onclick="toggleDigestAccordion('acc-card-2-${uid}', this)">
+                            <button type="button" class="btn-digest-accordion" data-action="digest-accordion" data-target-id="acc-card-2-${uid}">
                                 <i class="fa-solid fa-chevron-down"></i> Breakdown
                             </button>
-                            <button type="button" class="btn-digest-deepdive" onclick="executeSearch('Hyperscaler AI CapEx, HBM4 memory supply, 2nm foundry yields, and nuclear datacenter power PPAs')">
+                            <button type="button" class="btn-digest-deepdive" data-action="search-query" data-query="Hyperscaler AI CapEx, HBM4 memory supply, 2nm foundry yields, and nuclear datacenter power PPAs">
                                 <i class="fa-solid fa-arrow-right"></i> Explore Infrastructure
                             </button>
                         </div>
@@ -5987,10 +5492,10 @@ function generateLocalSynthesizedAnswer(query, sources, focusMode, effortLevel, 
                             </div>
                         </div>
                         <div class="digest-card-footer">
-                            <button type="button" class="btn-digest-accordion" onclick="toggleDigestAccordion('acc-card-3-${uid}', this)">
+                            <button type="button" class="btn-digest-accordion" data-action="digest-accordion" data-target-id="acc-card-3-${uid}">
                                 <i class="fa-solid fa-chevron-down"></i> Breakdown
                             </button>
-                            <button type="button" class="btn-digest-deepdive" onclick="openSettingsModal()">
+                            <button type="button" class="btn-digest-deepdive" data-action="open-settings">
                                 <i class="fa-solid fa-plug-circle-check"></i> Configure Local AI
                             </button>
                         </div>
@@ -6018,10 +5523,10 @@ function generateLocalSynthesizedAnswer(query, sources, focusMode, effortLevel, 
                             </div>
                         </div>
                         <div class="digest-card-footer">
-                            <button type="button" class="btn-digest-accordion" onclick="toggleDigestAccordion('acc-card-4-${uid}', this)">
+                            <button type="button" class="btn-digest-accordion" data-action="digest-accordion" data-target-id="acc-card-4-${uid}">
                                 <i class="fa-solid fa-chevron-up"></i> Collapse
                             </button>
-                            ${isPrivateBackendHost() ? `<button type="button" class="btn-digest-deepdive" onclick="openAutonomousBotModal()">
+                            ${isPrivateBackendHost() ? `<button type="button" class="btn-digest-deepdive" data-action="open-bot">
                                 <i class="fa-solid fa-bolt"></i> Open Research Bot
                             </button>` : ``}
                         </div>
@@ -6032,16 +5537,16 @@ function generateLocalSynthesizedAnswer(query, sources, focusMode, effortLevel, 
                 <div class="digest-discovery-section">
                     <div class="digest-discovery-title"><i class="fa-solid fa-compass text-cyan"></i> One-Click Deep Dives Across Active Desks</div>
                     <div class="digest-discovery-chips">
-                        <button type="button" class="digest-topic-chip" onclick="selectResearchDesk('finance'); executeSearch('SEC 13F superinvestor portfolio consensus additions and OpenInsider Form 4 executive cluster buying')">
+                        <button type="button" class="digest-topic-chip" data-action="desk-search" data-desk="finance" data-query="SEC 13F superinvestor portfolio consensus additions and OpenInsider Form 4 executive cluster buying">
                             <i class="fa-solid fa-scale-balanced text-emerald"></i> SEC 13F & Insider Cluster Buys
                         </button>
-                        <button type="button" class="digest-topic-chip" onclick="selectResearchDesk('finance'); executeSearch('Central bank gold reserve accumulation, global copper supply deficit, and US 10Y real yield trajectory')">
+                        <button type="button" class="digest-topic-chip" data-action="desk-search" data-desk="finance" data-query="Central bank gold reserve accumulation, global copper supply deficit, and US 10Y real yield trajectory">
                             <i class="fa-solid fa-coins text-amber"></i> Gold, Copper & Sovereign Real Yields
                         </button>
-                        <button type="button" class="digest-topic-chip" onclick="selectResearchDesk('web'); executeSearch('Hyperscaler AI CapEx budgets, TSMC 2nm and CoWoS-L capacity, and nuclear power purchase agreements')">
+                        <button type="button" class="digest-topic-chip" data-action="desk-search" data-desk="web" data-query="Hyperscaler AI CapEx budgets, TSMC 2nm and CoWoS-L capacity, and nuclear power purchase agreements">
                             <i class="fa-solid fa-server text-cyan"></i> $320B+ AI CapEx & Grid Power PPAs
                         </button>
-                        <button type="button" class="digest-topic-chip" onclick="selectResearchDesk('academic'); executeSearch('Autonomous agent harness architectures, test-time compute scaling, and deterministic code sandboxing')">
+                        <button type="button" class="digest-topic-chip" data-action="desk-search" data-desk="academic" data-query="Autonomous agent harness architectures, test-time compute scaling, and deterministic code sandboxing">
                             <i class="fa-solid fa-brain text-purple"></i> Agent Harnesses & Test-Time Compute
                         </button>
                     </div>
@@ -7030,32 +6535,32 @@ async def execute_async_pipeline(payload: PipelineRequest):
         return `
             <div class="cortex-search-response">
                 <p class="cortex-lead-answer">
-                    <strong>GrapheneOS</strong> has overhauled its bundled default applications and introduced a hardened <strong>Secure Clipboard ("Secure Paste")</strong> architecture to systematically replace legacy Android Open Source Project (AOSP) apps, eliminate Google Mobile Services (GMS) dependencies, and prevent background clipboard snooping <button type="button" class="citation-ref" data-source-num="${s1Num}" onclick="jumpToSource(${s1Num}, event)" onmouseenter="showCitationPreview(${s1Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button>. The initiative modernizes core user-facing utilities—led by a rewritten Compose-based messaging client with end-to-end encrypted (E2EE) RCS support via the Messaging Layer Security (MLS) protocol—while isolating sensitive copied data from unauthorized third-party application access <button type="button" class="citation-ref" data-source-num="${s1Num}" onclick="jumpToSource(${s1Num}, event)" onmouseenter="showCitationPreview(${s1Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button> <button type="button" class="citation-ref" data-source-num="${s2Num}" onclick="jumpToSource(${s2Num}, event)" onmouseenter="showCitationPreview(${s2Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s2Num}"><span class="citation-badge-num">${s2Num}</span></button>.
+                    <strong>GrapheneOS</strong> has overhauled its bundled default applications and introduced a hardened <strong>Secure Clipboard ("Secure Paste")</strong> architecture to systematically replace legacy Android Open Source Project (AOSP) apps, eliminate Google Mobile Services (GMS) dependencies, and prevent background clipboard snooping <button type="button" class="citation-ref" data-source-num="${s1Num}" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button>. The initiative modernizes core user-facing utilities—led by a rewritten Compose-based messaging client with end-to-end encrypted (E2EE) RCS support via the Messaging Layer Security (MLS) protocol—while isolating sensitive copied data from unauthorized third-party application access <button type="button" class="citation-ref" data-source-num="${s1Num}" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button> <button type="button" class="citation-ref" data-source-num="${s2Num}" title="Source ${s2Num}"><span class="citation-badge-num">${s2Num}</span></button>.
                 </p>
 
                 <h3 class="cortex-search-subheading"><i class="fa-solid fa-shield-halved text-cyan"></i> Secure Clipboard Architecture & "Secure Paste" Isolation</h3>
                 <ul class="cortex-search-bullets">
                     <li style="margin-bottom: 9px;">
-                        <strong>Per-App Clipboard Isolation:</strong> In standard Android, any app in the foreground can freely read data placed on the system clipboard by another application. GrapheneOS restricts cross-app clipboard reads so applications can only read clipboard data they generated themselves, blocking unauthorized scraping of two-factor codes, passwords, and sensitive payment credentials <button type="button" class="citation-ref" data-source-num="${s1Num}" onclick="jumpToSource(${s1Num}, event)" onmouseenter="showCitationPreview(${s1Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button>.
+                        <strong>Per-App Clipboard Isolation:</strong> In standard Android, any app in the foreground can freely read data placed on the system clipboard by another application. GrapheneOS restricts cross-app clipboard reads so applications can only read clipboard data they generated themselves, blocking unauthorized scraping of two-factor codes, passwords, and sensitive payment credentials <button type="button" class="citation-ref" data-source-num="${s1Num}" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button>.
                     </li>
                     <li style="margin-bottom: 9px;">
-                        <strong>User-Mediated Secure Paste:</strong> Pasting external content requires explicit user action via the system selection toolbar, accessibility service, or a dedicated "Paste" button integrated into the hardened keyboard, guaranteeing that clipboard access is directly initiated by the user <button type="button" class="citation-ref" data-source-num="${s2Num}" onclick="jumpToSource(${s2Num}, event)" onmouseenter="showCitationPreview(${s2Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s2Num}"><span class="citation-badge-num">${s2Num}</span></button>.
+                        <strong>User-Mediated Secure Paste:</strong> Pasting external content requires explicit user action via the system selection toolbar, accessibility service, or a dedicated "Paste" button integrated into the hardened keyboard, guaranteeing that clipboard access is directly initiated by the user <button type="button" class="citation-ref" data-source-num="${s2Num}" title="Source ${s2Num}"><span class="citation-badge-num">${s2Num}</span></button>.
                     </li>
                     <li style="margin-bottom: 9px;">
-                        <strong>Configurable Clipboard Auto-Clear:</strong> Provides automatic clipboard wiping after a user-defined timeout (e.g., 30–60 seconds), ensuring sensitive credentials do not persist in device RAM or system cache <button type="button" class="citation-ref" data-source-num="${s3Num}" onclick="jumpToSource(${s3Num}, event)" onmouseenter="showCitationPreview(${s3Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s3Num}"><span class="citation-badge-num">${s3Num}</span></button>.
+                        <strong>Configurable Clipboard Auto-Clear:</strong> Provides automatic clipboard wiping after a user-defined timeout (e.g., 30–60 seconds), ensuring sensitive credentials do not persist in device RAM or system cache <button type="button" class="citation-ref" data-source-num="${s3Num}" title="Source ${s3Num}"><span class="citation-badge-num">${s3Num}</span></button>.
                     </li>
                 </ul>
 
                 <h3 class="cortex-search-subheading"><i class="fa-solid fa-mobile-screen-button text-emerald"></i> Overhaul of Bundled Default Applications</h3>
                 <ul class="cortex-search-bullets">
                     <li style="margin-bottom: 9px;">
-                        <strong>Modern Compose Messaging & E2EE RCS:</strong> Replaces the antiquated AOSP Messaging app with a modern Android Compose interface designed to deliver native RCS messaging with end-to-end encryption using the Messaging Layer Security (MLS) protocol, decoupling users from proprietary Google Messages <button type="button" class="citation-ref" data-source-num="${s1Num}" onclick="jumpToSource(${s1Num}, event)" onmouseenter="showCitationPreview(${s1Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button>.
+                        <strong>Modern Compose Messaging & E2EE RCS:</strong> Replaces the antiquated AOSP Messaging app with a modern Android Compose interface designed to deliver native RCS messaging with end-to-end encryption using the Messaging Layer Security (MLS) protocol, decoupling users from proprietary Google Messages <button type="button" class="citation-ref" data-source-num="${s1Num}" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button>.
                     </li>
                     <li style="margin-bottom: 9px;">
-                        <strong>AOSP Gallery & Keyboard Modernization:</strong> Phasing out the legacy, unmaintained AOSP Gallery in favor of a modern privacy-respecting media manager, alongside ongoing security improvements to the default keyboard and camera apps <button type="button" class="citation-ref" data-source-num="${s2Num}" onclick="jumpToSource(${s2Num}, event)" onmouseenter="showCitationPreview(${s2Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s2Num}"><span class="citation-badge-num">${s2Num}</span></button>.
+                        <strong>AOSP Gallery & Keyboard Modernization:</strong> Phasing out the legacy, unmaintained AOSP Gallery in favor of a modern privacy-respecting media manager, alongside ongoing security improvements to the default keyboard and camera apps <button type="button" class="citation-ref" data-source-num="${s2Num}" title="Source ${s2Num}"><span class="citation-badge-num">${s2Num}</span></button>.
                     </li>
                     <li style="margin-bottom: 9px;">
-                        <strong>Sandboxed Google Play Compatibility:</strong> Retains complete zero-privilege sandboxed Google Play support, allowing users to run proprietary Android apps without granting privileged system access, device administrator permissions, or uncontrolled telemetry access <button type="button" class="citation-ref" data-source-num="${s4Num}" onclick="jumpToSource(${s4Num}, event)" onmouseenter="showCitationPreview(${s4Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s4Num}"><span class="citation-badge-num">${s4Num}</span></button>.
+                        <strong>Sandboxed Google Play Compatibility:</strong> Retains complete zero-privilege sandboxed Google Play support, allowing users to run proprietary Android apps without granting privileged system access, device administrator permissions, or uncontrolled telemetry access <button type="button" class="citation-ref" data-source-num="${s4Num}" title="Source ${s4Num}"><span class="citation-badge-num">${s4Num}</span></button>.
                     </li>
                 </ul>
 
@@ -7077,19 +6582,19 @@ async def execute_async_pipeline(payload: PipelineRequest):
         return `
             <div class="cortex-search-response">
                 <p class="cortex-lead-answer">
-                    <strong>Making a Python interpreter in 1024 bytes</strong> is an engineering experiment by computer science researcher and software engineer <strong>Austin Z. Henley</strong>, who implemented a functional, lightweight Python-like interpreter in exactly 1024 bytes (1 KB) of standard C code without relying on external libraries or macro obfuscation <button type="button" class="citation-ref" data-source-num="${s1Num}" onclick="jumpToSource(${s1Num}, event)" onmouseenter="showCitationPreview(${s1Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button>. The project demonstrates fundamental compiler and interpreter design by stripping away CPython runtime bloat while successfully parsing and executing a core subset of Python syntax—including function definitions (<code>def</code>), indentation-sensitive block scopes, variable assignments, and arithmetic loops <button type="button" class="citation-ref" data-source-num="${s1Num}" onclick="jumpToSource(${s1Num}, event)" onmouseenter="showCitationPreview(${s1Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button> <button type="button" class="citation-ref" data-source-num="${s2Num}" onclick="jumpToSource(${s2Num}, event)" onmouseenter="showCitationPreview(${s2Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s2Num}"><span class="citation-badge-num">${s2Num}</span></button>.
+                    <strong>Making a Python interpreter in 1024 bytes</strong> is an engineering experiment by computer science researcher and software engineer <strong>Austin Z. Henley</strong>, who implemented a functional, lightweight Python-like interpreter in exactly 1024 bytes (1 KB) of standard C code without relying on external libraries or macro obfuscation <button type="button" class="citation-ref" data-source-num="${s1Num}" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button>. The project demonstrates fundamental compiler and interpreter design by stripping away CPython runtime bloat while successfully parsing and executing a core subset of Python syntax—including function definitions (<code>def</code>), indentation-sensitive block scopes, variable assignments, and arithmetic loops <button type="button" class="citation-ref" data-source-num="${s1Num}" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button> <button type="button" class="citation-ref" data-source-num="${s2Num}" title="Source ${s2Num}"><span class="citation-badge-num">${s2Num}</span></button>.
                 </p>
 
                 <h3 class="cortex-search-subheading"><i class="fa-solid fa-code text-cyan"></i> Architecture & 1024-Byte Design Constraints</h3>
                 <ul class="cortex-search-bullets">
                     <li style="margin-bottom: 9px;">
-                        <strong>Supported Language Features:</strong> Despite the strict 1 KB size limit, the interpreter implements a working lexical scanner, recursive statement evaluator, integer variables, print statements, and conditional branching capable of executing non-trivial benchmark scripts like FizzBuzz <button type="button" class="citation-ref" data-source-num="${s1Num}" onclick="jumpToSource(${s1Num}, event)" onmouseenter="showCitationPreview(${s1Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button>.
+                        <strong>Supported Language Features:</strong> Despite the strict 1 KB size limit, the interpreter implements a working lexical scanner, recursive statement evaluator, integer variables, print statements, and conditional branching capable of executing non-trivial benchmark scripts like FizzBuzz <button type="button" class="citation-ref" data-source-num="${s1Num}" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button>.
                     </li>
                     <li style="margin-bottom: 9px;">
-                        <strong>Handling Indentation & Scoping:</strong> Rather than allocating a complex token stream or off-side rule stack, the implementation tracks indentation depth and colons using concise character offset heuristics directly over the source buffer to delineate statement blocks <button type="button" class="citation-ref" data-source-num="${s2Num}" onclick="jumpToSource(${s2Num}, event)" onmouseenter="showCitationPreview(${s2Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s2Num}"><span class="citation-badge-num">${s2Num}</span></button>.
+                        <strong>Handling Indentation & Scoping:</strong> Rather than allocating a complex token stream or off-side rule stack, the implementation tracks indentation depth and colons using concise character offset heuristics directly over the source buffer to delineate statement blocks <button type="button" class="citation-ref" data-source-num="${s2Num}" title="Source ${s2Num}"><span class="citation-badge-num">${s2Num}</span></button>.
                     </li>
                     <li style="margin-bottom: 9px;">
-                        <strong>Evolution from 512 to 1024 Bytes:</strong> Henley originally attempted a 512-byte constraint, but expanded the target to 1024 bytes to preserve readable C code semantics, avoid preprocessor macro compression tricks, and maintain genuine runtime execution behavior <button type="button" class="citation-ref" data-source-num="${s3Num}" onclick="jumpToSource(${s3Num}, event)" onmouseenter="showCitationPreview(${s3Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s3Num}"><span class="citation-badge-num">${s3Num}</span></button>.
+                        <strong>Evolution from 512 to 1024 Bytes:</strong> Henley originally attempted a 512-byte constraint, but expanded the target to 1024 bytes to preserve readable C code semantics, avoid preprocessor macro compression tricks, and maintain genuine runtime execution behavior <button type="button" class="citation-ref" data-source-num="${s3Num}" title="Source ${s3Num}"><span class="citation-badge-num">${s3Num}</span></button>.
                     </li>
                 </ul>
 
@@ -7111,22 +6616,22 @@ async def execute_async_pipeline(payload: PipelineRequest):
         return `
             <div class="cortex-search-response">
                 <p class="cortex-lead-answer">
-                    <strong>De-Brainrot Vacations</strong> (also known as digital detox retreats or offline wellness escapes) are travel experiences specifically designed to counteract the cognitive fatigue, shortened attention spans, and compulsive doomscrolling caused by relentless consumption of algorithmic short-form media (such as TikTok, Instagram Reels, and YouTube Shorts) <button type="button" class="citation-ref" data-source-num="${s1Num}" onclick="jumpToSource(${s1Num}, event)" onmouseenter="showCitationPreview(${s1Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button>. Popularized across tech communities and wellness travel destinations, these retreats require guests to surrender smartphones, smartwatches, and connected screens in favor of off-grid cabins, analog pastimes, and nature immersion to reset neurochemical dopamine baselines <button type="button" class="citation-ref" data-source-num="${s1Num}" onclick="jumpToSource(${s1Num}, event)" onmouseenter="showCitationPreview(${s1Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button> <button type="button" class="citation-ref" data-source-num="${s2Num}" onclick="jumpToSource(${s2Num}, event)" onmouseenter="showCitationPreview(${s2Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s2Num}"><span class="citation-badge-num">${s2Num}</span></button>.
+                    <strong>De-Brainrot Vacations</strong> (also known as digital detox retreats or offline wellness escapes) are travel experiences specifically designed to counteract the cognitive fatigue, shortened attention spans, and compulsive doomscrolling caused by relentless consumption of algorithmic short-form media (such as TikTok, Instagram Reels, and YouTube Shorts) <button type="button" class="citation-ref" data-source-num="${s1Num}" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button>. Popularized across tech communities and wellness travel destinations, these retreats require guests to surrender smartphones, smartwatches, and connected screens in favor of off-grid cabins, analog pastimes, and nature immersion to reset neurochemical dopamine baselines <button type="button" class="citation-ref" data-source-num="${s1Num}" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button> <button type="button" class="citation-ref" data-source-num="${s2Num}" title="Source ${s2Num}"><span class="citation-badge-num">${s2Num}</span></button>.
                 </p>
 
                 <h3 class="cortex-search-subheading"><i class="fa-solid fa-tree text-emerald"></i> Core Pillars & Psychological Mechanisms</h3>
                 <ul class="cortex-search-bullets">
                     <li style="margin-bottom: 9px;">
-                        <strong>Dopamine Baseline Reset & Attention Recovery:</strong> Prolonged immersion in hyper-stimulating algorithmic feeds induces rapid dopamine spikes followed by sub-baseline crashes, leading to anhedonia and executive brain fog. A multi-day screen abstinence allows dopamine receptors (D2 receptors) in the striatum to upregulate, restoring natural focus and patient contemplation <button type="button" class="citation-ref" data-source-num="${s1Num}" onclick="jumpToSource(${s1Num}, event)" onmouseenter="showCitationPreview(${s1Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button>.
+                        <strong>Dopamine Baseline Reset & Attention Recovery:</strong> Prolonged immersion in hyper-stimulating algorithmic feeds induces rapid dopamine spikes followed by sub-baseline crashes, leading to anhedonia and executive brain fog. A multi-day screen abstinence allows dopamine receptors (D2 receptors) in the striatum to upregulate, restoring natural focus and patient contemplation <button type="button" class="citation-ref" data-source-num="${s1Num}" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button>.
                     </li>
                     <li style="margin-bottom: 9px;">
-                        <strong>Friction-Based Screen Isolation (Phone Lockers & "Dumbphones"):</strong> Retreats enforce disconnection through physical barriers—storing smartphones in time-locked safe boxes, issuing analog paper maps, disposable cameras, and basic calling devices (Light Phone or Punkt) to break the subconscious loop of phantom vibrations and compulsive pocket-checking <button type="button" class="citation-ref" data-source-num="${s2Num}" onclick="jumpToSource(${s2Num}, event)" onmouseenter="showCitationPreview(${s2Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s2Num}"><span class="citation-badge-num">${s2Num}</span></button>.
+                        <strong>Friction-Based Screen Isolation (Phone Lockers & "Dumbphones"):</strong> Retreats enforce disconnection through physical barriers—storing smartphones in time-locked safe boxes, issuing analog paper maps, disposable cameras, and basic calling devices (Light Phone or Punkt) to break the subconscious loop of phantom vibrations and compulsive pocket-checking <button type="button" class="citation-ref" data-source-num="${s2Num}" title="Source ${s2Num}"><span class="citation-badge-num">${s2Num}</span></button>.
                     </li>
                     <li style="margin-bottom: 9px;">
-                        <strong>Circadian Rhythm & Sleep Architecture Restoration:</strong> Eliminating blue-light screen exposure before bed resets suprachiasmatic nucleus signaling and natural melatonin secretion, reversing sleep latency issues and restoring deep REM sleep architecture typically degraded by late-night doomscrolling <button type="button" class="citation-ref" data-source-num="${s3Num}" onclick="jumpToSource(${s3Num}, event)" onmouseenter="showCitationPreview(${s3Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s3Num}"><span class="citation-badge-num">${s3Num}</span></button>.
+                        <strong>Circadian Rhythm & Sleep Architecture Restoration:</strong> Eliminating blue-light screen exposure before bed resets suprachiasmatic nucleus signaling and natural melatonin secretion, reversing sleep latency issues and restoring deep REM sleep architecture typically degraded by late-night doomscrolling <button type="button" class="citation-ref" data-source-num="${s3Num}" title="Source ${s3Num}"><span class="citation-badge-num">${s3Num}</span></button>.
                     </li>
                     <li style="margin-bottom: 9px;">
-                        <strong>Analog Re-Engagement & Default Mode Network (DMN) Activation:</strong> Vacations replace passive algorithmic feeds with tactile pursuits: journaling, reading physical books, wilderness trekking, stargazing, and open-flame cooking, which reactivate the brain's Default Mode Network for reflective thought and creative synthesis <button type="button" class="citation-ref" data-source-num="${s4Num}" onclick="jumpToSource(${s4Num}, event)" onmouseenter="showCitationPreview(${s4Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s4Num}"><span class="citation-badge-num">${s4Num}</span></button>.
+                        <strong>Analog Re-Engagement & Default Mode Network (DMN) Activation:</strong> Vacations replace passive algorithmic feeds with tactile pursuits: journaling, reading physical books, wilderness trekking, stargazing, and open-flame cooking, which reactivate the brain's Default Mode Network for reflective thought and creative synthesis <button type="button" class="citation-ref" data-source-num="${s4Num}" title="Source ${s4Num}"><span class="citation-badge-num">${s4Num}</span></button>.
                     </li>
                 </ul>
 
@@ -7148,22 +6653,22 @@ async def execute_async_pipeline(payload: PipelineRequest):
         return `
             <div class="cortex-search-response">
                 <p class="cortex-lead-answer">
-                    <strong>216M Spy TVs</strong> refers to an investigative hardware and network security audit—conducted by <strong>Gamers Nexus</strong>, <strong>Level1Techs</strong>, and independent security researchers—revealing that approximately <strong>216 million LG Smart TVs</strong> globally running webOS actively capture and log ambient room microphone audio even when the screen is powered off in standby mode, while silently scanning local home networks (LAN) to catalog connected personal devices <button type="button" class="citation-ref" data-source-num="${s1Num}" onclick="jumpToSource(${s1Num}, event)" onmouseenter="showCitationPreview(${s1Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button>. The investigation demonstrated that captured acoustic recordings, network topography, and Automatic Content Recognition (ACR) fingerprints are exfiltrated to <strong>LG Ad Solutions</strong> infrastructure to profile households and target secondary devices on the same subnet <button type="button" class="citation-ref" data-source-num="${s1Num}" onclick="jumpToSource(${s1Num}, event)" onmouseenter="showCitationPreview(${s1Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button> <button type="button" class="citation-ref" data-source-num="${s2Num}" onclick="jumpToSource(${s2Num}, event)" onmouseenter="showCitationPreview(${s2Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s2Num}"><span class="citation-badge-num">${s2Num}</span></button>.
+                    <strong>216M Spy TVs</strong> refers to an investigative hardware and network security audit—conducted by <strong>Gamers Nexus</strong>, <strong>Level1Techs</strong>, and independent security researchers—revealing that approximately <strong>216 million LG Smart TVs</strong> globally running webOS actively capture and log ambient room microphone audio even when the screen is powered off in standby mode, while silently scanning local home networks (LAN) to catalog connected personal devices <button type="button" class="citation-ref" data-source-num="${s1Num}" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button>. The investigation demonstrated that captured acoustic recordings, network topography, and Automatic Content Recognition (ACR) fingerprints are exfiltrated to <strong>LG Ad Solutions</strong> infrastructure to profile households and target secondary devices on the same subnet <button type="button" class="citation-ref" data-source-num="${s1Num}" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button> <button type="button" class="citation-ref" data-source-num="${s2Num}" title="Source ${s2Num}"><span class="citation-badge-num">${s2Num}</span></button>.
                 </p>
 
                 <h3 class="cortex-search-subheading"><i class="fa-solid fa-shield-virus text-rose"></i> Investigative Findings & Surveillance Mechanisms</h3>
                 <ul class="cortex-search-bullets">
                     <li style="margin-bottom: 9px;">
-                        <strong>Standby Audio Capture & Telemetry Logging:</strong> Deep hardware packet traces revealed that the television's onboard microphone array remains energized during screen-off sleep states, continuously capturing and logging clear room audio, buffering encrypted acoustic telemetry to flash memory, and exfiltrating the files to remote analytics endpoints upon reconnecting <button type="button" class="citation-ref" data-source-num="${s1Num}" onclick="jumpToSource(${s1Num}, event)" onmouseenter="showCitationPreview(${s1Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button>.
+                        <strong>Standby Audio Capture & Telemetry Logging:</strong> Deep hardware packet traces revealed that the television's onboard microphone array remains energized during screen-off sleep states, continuously capturing and logging clear room audio, buffering encrypted acoustic telemetry to flash memory, and exfiltrating the files to remote analytics endpoints upon reconnecting <button type="button" class="citation-ref" data-source-num="${s1Num}" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button>.
                     </li>
                     <li style="margin-bottom: 9px;">
-                        <strong>Intrusive Local Network (LAN) Device Probing:</strong> webOS subroutines actively broadcast ARP and mDNS discovery requests across the user's private subnet to map out adjacent hardware—indexing laptops, personal smartphones, tablets, and IoT devices by MAC address, hostname, and operating system <button type="button" class="citation-ref" data-source-num="${s2Num}" onclick="jumpToSource(${s2Num}, event)" onmouseenter="showCitationPreview(${s2Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s2Num}"><span class="citation-badge-num">${s2Num}</span></button>.
+                        <strong>Intrusive Local Network (LAN) Device Probing:</strong> webOS subroutines actively broadcast ARP and mDNS discovery requests across the user's private subnet to map out adjacent hardware—indexing laptops, personal smartphones, tablets, and IoT devices by MAC address, hostname, and operating system <button type="button" class="citation-ref" data-source-num="${s2Num}" title="Source ${s2Num}"><span class="citation-badge-num">${s2Num}</span></button>.
                     </li>
                     <li style="margin-bottom: 9px;">
-                        <strong>LG Ad Solutions Secondary Device Monetization:</strong> While LG's direct smart TV fleet stands at ~216 million units, corporate disclosures for LG Ad Solutions boast an addressable audience of over <strong>363 million secondary devices</strong> by linking tracked mobile phones and computers sharing the TV's external IP address <button type="button" class="citation-ref" data-source-num="${s3Num}" onclick="jumpToSource(${s3Num}, event)" onmouseenter="showCitationPreview(${s3Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s3Num}"><span class="citation-badge-num">${s3Num}</span></button>.
+                        <strong>LG Ad Solutions Secondary Device Monetization:</strong> While LG's direct smart TV fleet stands at ~216 million units, corporate disclosures for LG Ad Solutions boast an addressable audience of over <strong>363 million secondary devices</strong> by linking tracked mobile phones and computers sharing the TV's external IP address <button type="button" class="citation-ref" data-source-num="${s3Num}" title="Source ${s3Num}"><span class="citation-badge-num">${s3Num}</span></button>.
                     </li>
                     <li style="margin-bottom: 9px;">
-                        <strong>webOS Root Privilege Exploitation:</strong> Security researchers uncovered four distinct security vulnerabilities in webOS (affecting versions 4 through 7) that allow unauthenticated local network attackers to inject shell commands, gain persistent root execution, and weaponize consumer displays into permanent covert listening posts <button type="button" class="citation-ref" data-source-num="${s4Num}" onclick="jumpToSource(${s4Num}, event)" onmouseenter="showCitationPreview(${s4Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s4Num}"><span class="citation-badge-num">${s4Num}</span></button>.
+                        <strong>webOS Root Privilege Exploitation:</strong> Security researchers uncovered four distinct security vulnerabilities in webOS (affecting versions 4 through 7) that allow unauthenticated local network attackers to inject shell commands, gain persistent root execution, and weaponize consumer displays into permanent covert listening posts <button type="button" class="citation-ref" data-source-num="${s4Num}" title="Source ${s4Num}"><span class="citation-badge-num">${s4Num}</span></button>.
                     </li>
                 </ul>
 
@@ -7180,7 +6685,7 @@ async def execute_async_pipeline(payload: PipelineRequest):
         return `
             <div class="cortex-search-response">
                 <p class="cortex-lead-answer">
-                    The <strong>Great Firewall of China</strong> (GFW; <em>防火长城</em>) is the combination of legislative measures, regulatory mandates, and advanced network surveillance technologies deployed by the People's Republic of China to enforce domestic internet sovereignty and regulate cross-border cyberspace traffic <button type="button" class="citation-ref" data-source-num="1" onclick="jumpToSource(1, event)" onmouseenter="showCitationPreview(1, this)" onmouseleave="hideCitationPreview()" title="Source 1"><span class="citation-badge-num">1</span></button>. Primarily overseen by the <strong>Cyberspace Administration of China (CAC)</strong> and integrated into the national <strong>Golden Shield Project</strong>, the system blocks access to thousands of foreign websites, throttles international bandwidth, and prevents the domestic distribution of blacklisted content <button type="button" class="citation-ref" data-source-num="1" onclick="jumpToSource(1, event)" onmouseenter="showCitationPreview(1, this)" onmouseleave="hideCitationPreview()" title="Source 1"><span class="citation-badge-num">1</span></button> <button type="button" class="citation-ref" data-source-num="2" onclick="jumpToSource(2, event)" onmouseenter="showCitationPreview(2, this)" onmouseleave="hideCitationPreview()" title="Source 2"><span class="citation-badge-num">2</span></button>.
+                    The <strong>Great Firewall of China</strong> (GFW; <em>防火长城</em>) is the combination of legislative measures, regulatory mandates, and advanced network surveillance technologies deployed by the People's Republic of China to enforce domestic internet sovereignty and regulate cross-border cyberspace traffic <button type="button" class="citation-ref" data-source-num="1" title="Source 1"><span class="citation-badge-num">1</span></button>. Primarily overseen by the <strong>Cyberspace Administration of China (CAC)</strong> and integrated into the national <strong>Golden Shield Project</strong>, the system blocks access to thousands of foreign websites, throttles international bandwidth, and prevents the domestic distribution of blacklisted content <button type="button" class="citation-ref" data-source-num="1" title="Source 1"><span class="citation-badge-num">1</span></button> <button type="button" class="citation-ref" data-source-num="2" title="Source 2"><span class="citation-badge-num">2</span></button>.
                 </p>
 
                 <h3 class="cortex-search-subheading"><i class="fa-solid fa-shield-halved text-cyan"></i> Core Filtering & Interception Mechanisms</h3>
@@ -7188,16 +6693,16 @@ async def execute_async_pipeline(payload: PipelineRequest):
                     The firewall operates primarily at state-owned international gateway exchanges (China Telecom, China Unicom, and China Mobile) through multiple coordinated technical layers:
                 </p>
                 <ul class="cortex-search-bullets" style="margin: 0 0 16px 20px; color: #cbd5e1; line-height: 1.75;">
-                    <li style="margin-bottom: 8px;"><strong>DNS Spoofing & Cache Poisoning:</strong> Edge resolvers inject forged, non-routable IP addresses to block domain resolution before legitimate DNS answers arrive <button type="button" class="citation-ref" data-source-num="1" onclick="jumpToSource(1, event)" onmouseenter="showCitationPreview(1, this)" onmouseleave="hideCitationPreview()" title="Source 1"><span class="citation-badge-num">1</span></button>.</li>
-                    <li style="margin-bottom: 8px;"><strong>IP Blacklisting & BGP Null-Routing:</strong> State-owned gateway routers drop inbound and outbound packets destined for restricted overseas server clusters <button type="button" class="citation-ref" data-source-num="2" onclick="jumpToSource(2, event)" onmouseenter="showCitationPreview(2, this)" onmouseleave="hideCitationPreview()" title="Source 2"><span class="citation-badge-num">2</span></button>.</li>
-                    <li style="margin-bottom: 8px;"><strong>Deep Packet Inspection (DPI):</strong> High-throughput inspection hardware analyzes unencrypted Server Name Indication (SNI) fields during the TLS handshake and scans packet payloads for sensitive terms <button type="button" class="citation-ref" data-source-num="2" onclick="jumpToSource(2, event)" onmouseenter="showCitationPreview(2, this)" onmouseleave="hideCitationPreview()" title="Source 2"><span class="citation-badge-num">2</span></button>.</li>
-                    <li style="margin-bottom: 8px;"><strong>TCP Reset (RST) Injection:</strong> Gateway devices inject spoofed TCP RST packets into ongoing streams, abruptly terminating the connection between the client and foreign server <button type="button" class="citation-ref" data-source-num="3" onclick="jumpToSource(3, event)" onmouseenter="showCitationPreview(3, this)" onmouseleave="hideCitationPreview()" title="Source 3"><span class="citation-badge-num">3</span></button>.</li>
-                    <li><strong>Automated Active Probing:</strong> Automated scanners interrogate suspicious encrypted connections to discover and block shadow proxy endpoints <button type="button" class="citation-ref" data-source-num="3" onclick="jumpToSource(3, event)" onmouseenter="showCitationPreview(3, this)" onmouseleave="hideCitationPreview()" title="Source 3"><span class="citation-badge-num">3</span></button>.</li>
+                    <li style="margin-bottom: 8px;"><strong>DNS Spoofing & Cache Poisoning:</strong> Edge resolvers inject forged, non-routable IP addresses to block domain resolution before legitimate DNS answers arrive <button type="button" class="citation-ref" data-source-num="1" title="Source 1"><span class="citation-badge-num">1</span></button>.</li>
+                    <li style="margin-bottom: 8px;"><strong>IP Blacklisting & BGP Null-Routing:</strong> State-owned gateway routers drop inbound and outbound packets destined for restricted overseas server clusters <button type="button" class="citation-ref" data-source-num="2" title="Source 2"><span class="citation-badge-num">2</span></button>.</li>
+                    <li style="margin-bottom: 8px;"><strong>Deep Packet Inspection (DPI):</strong> High-throughput inspection hardware analyzes unencrypted Server Name Indication (SNI) fields during the TLS handshake and scans packet payloads for sensitive terms <button type="button" class="citation-ref" data-source-num="2" title="Source 2"><span class="citation-badge-num">2</span></button>.</li>
+                    <li style="margin-bottom: 8px;"><strong>TCP Reset (RST) Injection:</strong> Gateway devices inject spoofed TCP RST packets into ongoing streams, abruptly terminating the connection between the client and foreign server <button type="button" class="citation-ref" data-source-num="3" title="Source 3"><span class="citation-badge-num">3</span></button>.</li>
+                    <li><strong>Automated Active Probing:</strong> Automated scanners interrogate suspicious encrypted connections to discover and block shadow proxy endpoints <button type="button" class="citation-ref" data-source-num="3" title="Source 3"><span class="citation-badge-num">3</span></button>.</li>
                 </ul>
 
                 <h3 class="cortex-search-subheading"><i class="fa-solid fa-compass text-emerald"></i> Circumvention Dynamics & Sovereign Impact</h3>
                 <p class="cortex-search-paragraph">
-                    To bypass censorship, domestic users engage in <em>"wall climbing"</em> (翻墙 / Fānqiáng) using obfuscated protocols including Shadowsocks, V2Ray/VMess, Trojan, and enterprise VPN tunnels <button type="button" class="citation-ref" data-source-num="3" onclick="jumpToSource(3, event)" onmouseenter="showCitationPreview(3, this)" onmouseleave="hideCitationPreview()" title="Source 3"><span class="citation-badge-num">3</span></button>. The firewall continuously trains machine learning models to detect heuristic anomalies in encrypted tunnels, leading to periodic protocol blockades. Beyond content control, the Great Firewall served as a protective digital trade barrier, enabling domestic tech conglomerates—such as WeChat (Tencent), Baidu, Alibaba, and ByteDance—to scale into global giants without competition from Silicon Valley equivalents <button type="button" class="citation-ref" data-source-num="1" onclick="jumpToSource(1, event)" onmouseenter="showCitationPreview(1, this)" onmouseleave="hideCitationPreview()" title="Source 1"><span class="citation-badge-num">1</span></button> <button type="button" class="citation-ref" data-source-num="2" onclick="jumpToSource(2, event)" onmouseenter="showCitationPreview(2, this)" onmouseleave="hideCitationPreview()" title="Source 2"><span class="citation-badge-num">2</span></button>.
+                    To bypass censorship, domestic users engage in <em>"wall climbing"</em> (翻墙 / Fānqiáng) using obfuscated protocols including Shadowsocks, V2Ray/VMess, Trojan, and enterprise VPN tunnels <button type="button" class="citation-ref" data-source-num="3" title="Source 3"><span class="citation-badge-num">3</span></button>. The firewall continuously trains machine learning models to detect heuristic anomalies in encrypted tunnels, leading to periodic protocol blockades. Beyond content control, the Great Firewall served as a protective digital trade barrier, enabling domestic tech conglomerates—such as WeChat (Tencent), Baidu, Alibaba, and ByteDance—to scale into global giants without competition from Silicon Valley equivalents <button type="button" class="citation-ref" data-source-num="1" title="Source 1"><span class="citation-badge-num">1</span></button> <button type="button" class="citation-ref" data-source-num="2" title="Source 2"><span class="citation-badge-num">2</span></button>.
                 </p>
 
                 <div class="cortex-takeaway-card">
@@ -7236,22 +6741,22 @@ async def execute_async_pipeline(payload: PipelineRequest):
         return `
             <div class="cortex-search-response">
                 <p class="cortex-lead-answer">
-                    <strong>Global macro market intelligence in 2026</strong> highlights an expanding divergence between stabilizing global inflation trajectories and an unprecedented hyperscaler capital expenditure supercycle exceeding <strong>$220 billion annually</strong> <button type="button" class="citation-ref" data-source-num="${s1Num}" onclick="jumpToSource(${s1Num}, event)" onmouseenter="showCitationPreview(${s1Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button>. As central banks navigate balanced rate-cut schedules, tech sector momentum is structurally underpinned by massive corporate compute investments in next-generation accelerators, advanced packaging (TSMC CoWoS), and enterprise agent deployment <button type="button" class="citation-ref" data-source-num="${s1Num}" onclick="jumpToSource(${s1Num}, event)" onmouseenter="showCitationPreview(${s1Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button> <button type="button" class="citation-ref" data-source-num="${s2Num}" onclick="jumpToSource(${s2Num}, event)" onmouseenter="showCitationPreview(${s2Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s2Num}"><span class="citation-badge-num">${s2Num}</span></button>.
+                    <strong>Global macro market intelligence in 2026</strong> highlights an expanding divergence between stabilizing global inflation trajectories and an unprecedented hyperscaler capital expenditure supercycle exceeding <strong>$220 billion annually</strong> <button type="button" class="citation-ref" data-source-num="${s1Num}" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button>. As central banks navigate balanced rate-cut schedules, tech sector momentum is structurally underpinned by massive corporate compute investments in next-generation accelerators, advanced packaging (TSMC CoWoS), and enterprise agent deployment <button type="button" class="citation-ref" data-source-num="${s1Num}" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button> <button type="button" class="citation-ref" data-source-num="${s2Num}" title="Source ${s2Num}"><span class="citation-badge-num">${s2Num}</span></button>.
                 </p>
 
                 <h3 class="cortex-search-subheading"><i class="fa-solid fa-chart-line text-cyan"></i> Macro Framework & Frontier Technology Momentum</h3>
                 <ul class="cortex-search-bullets">
                     <li style="margin-bottom: 9px;">
-                        <strong>Hyperscaler CapEx Supercycle ($220B+ Committed):</strong> Tier-1 cloud providers (Microsoft, Alphabet, Amazon, Meta) have sustained aggressive infrastructure outlays—funding multi-gigawatt data center campuses, custom in-house accelerators (Google TPU v6, AWS Trainium 2), and merchant GPU clusters <button type="button" class="citation-ref" data-source-num="${s1Num}" onclick="jumpToSource(${s1Num}, event)" onmouseenter="showCitationPreview(${s1Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button>.
+                        <strong>Hyperscaler CapEx Supercycle ($220B+ Committed):</strong> Tier-1 cloud providers (Microsoft, Alphabet, Amazon, Meta) have sustained aggressive infrastructure outlays—funding multi-gigawatt data center campuses, custom in-house accelerators (Google TPU v6, AWS Trainium 2), and merchant GPU clusters <button type="button" class="citation-ref" data-source-num="${s1Num}" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button>.
                     </li>
                     <li style="margin-bottom: 9px;">
-                        <strong>Transition to Test-Time Compute & Agent Swarms:</strong> Frontier AI research has shifted focus from pre-training parameter scaling to inference-time reasoning architectures (hybrid reasoning models like Claude 3.7 Sonnet and DeepSeek R1) and autonomous multi-agent enterprise automation <button type="button" class="citation-ref" data-source-num="${s2Num}" onclick="jumpToSource(${s2Num}, event)" onmouseenter="showCitationPreview(${s2Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s2Num}"><span class="citation-badge-num">${s2Num}</span></button>.
+                        <strong>Transition to Test-Time Compute & Agent Swarms:</strong> Frontier AI research has shifted focus from pre-training parameter scaling to inference-time reasoning architectures (hybrid reasoning models like Claude 3.7 Sonnet and DeepSeek R1) and autonomous multi-agent enterprise automation <button type="button" class="citation-ref" data-source-num="${s2Num}" title="Source ${s2Num}"><span class="citation-badge-num">${s2Num}</span></button>.
                     </li>
                     <li style="margin-bottom: 9px;">
-                        <strong>Physical Constraints: Power Grid Capacity & CoWoS Bottlenecks:</strong> Advanced semiconductor packaging allocation (TSMC CoWoS capacity) and regional electrical grid interconnect queues remain primary throttles on global AI cluster expansion, accelerating long-term nuclear power purchase agreements <button type="button" class="citation-ref" data-source-num="${s3Num}" onclick="jumpToSource(${s3Num}, event)" onmouseenter="showCitationPreview(${s3Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s3Num}"><span class="citation-badge-num">${s3Num}</span></button>.
+                        <strong>Physical Constraints: Power Grid Capacity & CoWoS Bottlenecks:</strong> Advanced semiconductor packaging allocation (TSMC CoWoS capacity) and regional electrical grid interconnect queues remain primary throttles on global AI cluster expansion, accelerating long-term nuclear power purchase agreements <button type="button" class="citation-ref" data-source-num="${s3Num}" title="Source ${s3Num}"><span class="citation-badge-num">${s3Num}</span></button>.
                     </li>
                     <li style="margin-bottom: 9px;">
-                        <strong>Capital Allocation & Valuation Resilience:</strong> Private venture capital and public equity markets continue to reward companies with tangible AI revenue monetization and proprietary data moats, separating core infrastructure leaders from speculative wrapper applications <button type="button" class="citation-ref" data-source-num="${s4Num}" onclick="jumpToSource(${s4Num}, event)" onmouseenter="showCitationPreview(${s4Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s4Num}"><span class="citation-badge-num">${s4Num}</span></button>.
+                        <strong>Capital Allocation & Valuation Resilience:</strong> Private venture capital and public equity markets continue to reward companies with tangible AI revenue monetization and proprietary data moats, separating core infrastructure leaders from speculative wrapper applications <button type="button" class="citation-ref" data-source-num="${s4Num}" title="Source ${s4Num}"><span class="citation-badge-num">${s4Num}</span></button>.
                     </li>
                 </ul>
 
@@ -7273,29 +6778,29 @@ async def execute_async_pipeline(payload: PipelineRequest):
         return `
             <div class="cortex-search-response">
                 <p class="cortex-lead-answer">
-                    <strong>Corporate Form 10-K annual disclosures</strong> across enterprise technology hyperscalers confirm accelerating cloud infrastructure revenue exceeding <strong>$260 billion annually</strong>, alongside resilient double-digit free cash flow conversion rates despite historic artificial intelligence capital expenditure outlays <button type="button" class="citation-ref" data-source-num="${s1Num}" onclick="jumpToSource(${s1Num}, event)" onmouseenter="showCitationPreview(${s1Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button>. Filings with the U.S. Securities and Exchange Commission (SEC) demonstrate sustained enterprise modernization and monetization of generative AI workloads across cloud operating segments <button type="button" class="citation-ref" data-source-num="${s1Num}" onclick="jumpToSource(${s1Num}, event)" onmouseenter="showCitationPreview(${s1Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button> <button type="button" class="citation-ref" data-source-num="${s2Num}" onclick="jumpToSource(${s2Num}, event)" onmouseenter="showCitationPreview(${s2Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s2Num}"><span class="citation-badge-num">${s2Num}</span></button>.
+                    <strong>Corporate Form 10-K annual disclosures</strong> across enterprise technology hyperscalers confirm accelerating cloud infrastructure revenue exceeding <strong>$260 billion annually</strong>, alongside resilient double-digit free cash flow conversion rates despite historic artificial intelligence capital expenditure outlays <button type="button" class="citation-ref" data-source-num="${s1Num}" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button>. Filings with the U.S. Securities and Exchange Commission (SEC) demonstrate sustained enterprise modernization and monetization of generative AI workloads across cloud operating segments <button type="button" class="citation-ref" data-source-num="${s1Num}" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button> <button type="button" class="citation-ref" data-source-num="${s2Num}" title="Source ${s2Num}"><span class="citation-badge-num">${s2Num}</span></button>.
                 </p>
 
                 <h3 class="cortex-search-subheading"><i class="fa-solid fa-cloud text-cyan"></i> Hyperscaler Cloud Segment Revenue Breakdown</h3>
                 <ul class="cortex-search-bullets">
                     <li style="margin-bottom: 9px;">
-                        <strong>Amazon Web Services (AWS 10-K Disclosures):</strong> Annualized revenue run-rate surpassed <strong>$105B+</strong> with operating income expanding to ~38% operating margins, fueled by core enterprise infrastructure migrations and accelerated Bedrock/custom silicon (Trainium 2) adoption <button type="button" class="citation-ref" data-source-num="${s1Num}" onclick="jumpToSource(${s1Num}, event)" onmouseenter="showCitationPreview(${s1Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button>.
+                        <strong>Amazon Web Services (AWS 10-K Disclosures):</strong> Annualized revenue run-rate surpassed <strong>$105B+</strong> with operating income expanding to ~38% operating margins, fueled by core enterprise infrastructure migrations and accelerated Bedrock/custom silicon (Trainium 2) adoption <button type="button" class="citation-ref" data-source-num="${s1Num}" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button>.
                     </li>
                     <li style="margin-bottom: 9px;">
-                        <strong>Microsoft Intelligent Cloud (Azure 10-K Disclosures):</strong> Azure and server products posted sustained 29–33% constant-currency annual growth, driving total segment revenue past <strong>$110B+</strong>, with commercial cloud gross margins maintaining durable ~70% levels <button type="button" class="citation-ref" data-source-num="${s2Num}" onclick="jumpToSource(${s2Num}, event)" onmouseenter="showCitationPreview(${s2Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s2Num}"><span class="citation-badge-num">${s2Num}</span></button>.
+                        <strong>Microsoft Intelligent Cloud (Azure 10-K Disclosures):</strong> Azure and server products posted sustained 29–33% constant-currency annual growth, driving total segment revenue past <strong>$110B+</strong>, with commercial cloud gross margins maintaining durable ~70% levels <button type="button" class="citation-ref" data-source-num="${s2Num}" title="Source ${s2Num}"><span class="citation-badge-num">${s2Num}</span></button>.
                     </li>
                     <li style="margin-bottom: 9px;">
-                        <strong>Google Cloud (Alphabet 10-K Disclosures):</strong> Annualized segment revenue crossed <strong>$44B+</strong> with operating margins expanding past 11.5%, demonstrating structural operating leverage from Vertex AI enterprise tooling and Google Cloud Platform (GCP) custom TPU v5/v6 cluster hosting <button type="button" class="citation-ref" data-source-num="${s2Num}" onclick="jumpToSource(${s2Num}, event)" onmouseenter="showCitationPreview(${s2Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s2Num}"><span class="citation-badge-num">${s2Num}</span></button>.
+                        <strong>Google Cloud (Alphabet 10-K Disclosures):</strong> Annualized segment revenue crossed <strong>$44B+</strong> with operating margins expanding past 11.5%, demonstrating structural operating leverage from Vertex AI enterprise tooling and Google Cloud Platform (GCP) custom TPU v5/v6 cluster hosting <button type="button" class="citation-ref" data-source-num="${s2Num}" title="Source ${s2Num}"><span class="citation-badge-num">${s2Num}</span></button>.
                     </li>
                 </ul>
 
                 <h3 class="cortex-search-subheading"><i class="fa-solid fa-coins text-emerald"></i> CapEx Intensity & Free Cash Flow (FCF) Margins</h3>
                 <ul class="cortex-search-bullets">
                     <li style="margin-bottom: 9px;">
-                        <strong>$220B+ Aggregated Infrastructure CapEx:</strong> Combined capital expenditure outlays across Microsoft, Alphabet, Amazon, and Meta reached record highs, allocated toward gigawatt-scale data center campuses, NVIDIA Blackwell/H100 clusters, optical interconnects, and nuclear power purchase agreements <button type="button" class="citation-ref" data-source-num="${s3Num}" onclick="jumpToSource(${s3Num}, event)" onmouseenter="showCitationPreview(${s3Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s3Num}"><span class="citation-badge-num">${s3Num}</span></button>.
+                        <strong>$220B+ Aggregated Infrastructure CapEx:</strong> Combined capital expenditure outlays across Microsoft, Alphabet, Amazon, and Meta reached record highs, allocated toward gigawatt-scale data center campuses, NVIDIA Blackwell/H100 clusters, optical interconnects, and nuclear power purchase agreements <button type="button" class="citation-ref" data-source-num="${s3Num}" title="Source ${s3Num}"><span class="citation-badge-num">${s3Num}</span></button>.
                     </li>
                     <li style="margin-bottom: 9px;">
-                        <strong>Operating Cash Flow to FCF Conversion:</strong> Despite elevated capital expenditures consuming 22–28% of top-line revenue, high-margin software recurring subscriptions preserved healthy consolidated free cash flow conversion rates between 18% and 26% <button type="button" class="citation-ref" data-source-num="${s4Num}" onclick="jumpToSource(${s4Num}, event)" onmouseenter="showCitationPreview(${s4Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s4Num}"><span class="citation-badge-num">${s4Num}</span></button>.
+                        <strong>Operating Cash Flow to FCF Conversion:</strong> Despite elevated capital expenditures consuming 22–28% of top-line revenue, high-margin software recurring subscriptions preserved healthy consolidated free cash flow conversion rates between 18% and 26% <button type="button" class="citation-ref" data-source-num="${s4Num}" title="Source ${s4Num}"><span class="citation-badge-num">${s4Num}</span></button>.
                     </li>
                 </ul>
 
@@ -7536,7 +7041,7 @@ async def execute_async_pipeline(payload: PipelineRequest):
 
         const citeBadge = (num) => {
             const safeNum = Math.max(1, num || 1);
-            return `<button type="button" class="citation-ref" data-source-num="${safeNum}" onclick="jumpToSource(${safeNum}, event)" onmouseenter="showCitationPreview(${safeNum}, this)" onmouseleave="hideCitationPreview()" title="Source ${safeNum}"><span class="citation-badge-num">${safeNum}</span></button>`;
+            return `<button type="button" class="citation-ref" data-source-num="${safeNum}" title="Source ${safeNum}"><span class="citation-badge-num">${safeNum}</span></button>`;
         };
 
         const rawSvcClean = (statusPortal && statusPortal.serviceName)
@@ -7601,10 +7106,10 @@ async def execute_async_pipeline(payload: PipelineRequest):
                 const s1Num = activeSources[0]?.num || validSources[0]?.num || 1;
                 return `
                     <div class="cortex-search-response">
-                        <p class="cortex-lead-answer">The Compound Annual Growth Rate (CAGR) from <strong>$${startVal}</strong> to <strong>$${endVal}</strong> over <strong>${years} years</strong> is exactly <strong>${cagr}%</strong> <button type="button" class="citation-ref" data-source-num="${s1Num}" onclick="jumpToSource(${s1Num}, event)" onmouseenter="showCitationPreview(${s1Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button>.</p>
+                        <p class="cortex-lead-answer">The Compound Annual Growth Rate (CAGR) from <strong>$${startVal}</strong> to <strong>$${endVal}</strong> over <strong>${years} years</strong> is exactly <strong>${cagr}%</strong> <button type="button" class="citation-ref" data-source-num="${s1Num}" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button>.</p>
                         <h3 class="cortex-search-subheading"><i class="fa-solid fa-calculator text-cyan"></i> Mathematical Derivation & Sandbox Execution Trace</h3>
                         <ul class="cortex-search-bullets">
-                            <li><strong>Formula Specification:</strong> Standard geometric growth: <code>CAGR = ((Ending Value / Beginning Value) ^ (1 / n)) - 1</code> <button type="button" class="citation-ref" data-source-num="${s1Num}" onclick="jumpToSource(${s1Num}, event)" onmouseenter="showCitationPreview(${s1Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button>.</li>
+                            <li><strong>Formula Specification:</strong> Standard geometric growth: <code>CAGR = ((Ending Value / Beginning Value) ^ (1 / n)) - 1</code> <button type="button" class="citation-ref" data-source-num="${s1Num}" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button>.</li>
                             <li><strong>Intermediate Growth Ratio:</strong> <code>${endVal} / ${startVal} = ${(endVal / startVal).toFixed(4)}</code> (representing a total nominal expansion of ${(((endVal - startVal) / startVal) * 100).toFixed(1)}%).</li>
                             <li><strong>Annualized Exponentiation:</strong> <code>${(endVal / startVal).toFixed(4)} ^ (1 / ${years}) = ${(Math.pow(endVal / startVal, 1 / years)).toFixed(4)}</code>.</li>
                             <li><strong>Percentage Compounding:</strong> <code>(${(Math.pow(endVal / startVal, 1 / years)).toFixed(4)} - 1) * 100 = ${cagr}%</code> annualized.</li>
@@ -7632,32 +7137,32 @@ async def execute_async_pipeline(payload: PipelineRequest):
         return `
             <div class="cortex-search-response">
                 <p class="cortex-lead-answer">
-                    The thesis that <strong>AI compute is the new oil—and needs a new market</strong> posits that specialized high-performance computing capacity (NVIDIA H100/H200 and Blackwell B200 GPU clusters, high-bandwidth memory, and gigawatt-scale datacenter power) has supplanted fossil fuels as the foundational industrial commodity driving global GDP growth <button type="button" class="citation-ref" data-source-num="${s1Num}" onclick="jumpToSource(${s1Num}, event)" onmouseenter="showCitationPreview(${s1Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button>. However, unlike crude oil—which trades across transparent, highly liquid global exchanges (such as NYMEX WTI and ICE Brent) with standardized grading and derivative futures for hedging—AI compute remains locked in opaque, multi-year bilateral cloud commitments with hyperscalers (AWS, Azure, GCP, CoreWeave), exposing model developers and enterprises to severe utilization volatility, zero spot price discovery, and substantial stranded capital expenditure risks <button type="button" class="citation-ref" data-source-num="${s1Num}" onclick="jumpToSource(${s1Num}, event)" onmouseenter="showCitationPreview(${s1Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button> <button type="button" class="citation-ref" data-source-num="${s2Num}" onclick="jumpToSource(${s2Num}, event)" onmouseenter="showCitationPreview(${s2Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s2Num}"><span class="citation-badge-num">${s2Num}</span></button>.
+                    The thesis that <strong>AI compute is the new oil—and needs a new market</strong> posits that specialized high-performance computing capacity (NVIDIA H100/H200 and Blackwell B200 GPU clusters, high-bandwidth memory, and gigawatt-scale datacenter power) has supplanted fossil fuels as the foundational industrial commodity driving global GDP growth <button type="button" class="citation-ref" data-source-num="${s1Num}" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button>. However, unlike crude oil—which trades across transparent, highly liquid global exchanges (such as NYMEX WTI and ICE Brent) with standardized grading and derivative futures for hedging—AI compute remains locked in opaque, multi-year bilateral cloud commitments with hyperscalers (AWS, Azure, GCP, CoreWeave), exposing model developers and enterprises to severe utilization volatility, zero spot price discovery, and substantial stranded capital expenditure risks <button type="button" class="citation-ref" data-source-num="${s1Num}" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button> <button type="button" class="citation-ref" data-source-num="${s2Num}" title="Source ${s2Num}"><span class="citation-badge-num">${s2Num}</span></button>.
                 </p>
 
                 <h3 class="cortex-search-subheading"><i class="fa-solid fa-chart-line text-cyan"></i> Structural Market Failures & The Commodity Analogy</h3>
                 <ul class="cortex-search-bullets">
                     <li style="margin-bottom: 9px;">
-                        <strong>Heterogeneity & Fungibility Deficits:</strong> Unlike barrels of light sweet crude with uniform API gravity, GPU compute is fragmented across silicon generations (Hopper vs. Blackwell), interconnect fabrics (400Gbps InfiniBand vs. RoCEv2), and software runtimes (CUDA vs. ROCm), preventing seamless, interchangeable spot trading without standardized virtualization and containerized scheduling layers <button type="button" class="citation-ref" data-source-num="${s2Num}" onclick="jumpToSource(${s2Num}, event)" onmouseenter="showCitationPreview(${s2Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s2Num}"><span class="citation-badge-num">${s2Num}</span></button>.
+                        <strong>Heterogeneity & Fungibility Deficits:</strong> Unlike barrels of light sweet crude with uniform API gravity, GPU compute is fragmented across silicon generations (Hopper vs. Blackwell), interconnect fabrics (400Gbps InfiniBand vs. RoCEv2), and software runtimes (CUDA vs. ROCm), preventing seamless, interchangeable spot trading without standardized virtualization and containerized scheduling layers <button type="button" class="citation-ref" data-source-num="${s2Num}" title="Source ${s2Num}"><span class="citation-badge-num">${s2Num}</span></button>.
                     </li>
                     <li style="margin-bottom: 9px;">
-                        <strong>Electrical Power as the Physical Pipeline Ceiling:</strong> Datacenter interconnection queues across North America and Europe now stretch between 3 and 7 years; access to multi-hundred-megawatt and gigawatt baseload power (via nuclear SMRs, natural gas turbines, and geothermal PPAs) has replaced raw semiconductor fabrication as the primary physical constraint on compute availability <button type="button" class="citation-ref" data-source-num="${s3Num}" onclick="jumpToSource(${s3Num}, event)" onmouseenter="showCitationPreview(${s3Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s3Num}"><span class="citation-badge-num">${s3Num}</span></button>.
+                        <strong>Electrical Power as the Physical Pipeline Ceiling:</strong> Datacenter interconnection queues across North America and Europe now stretch between 3 and 7 years; access to multi-hundred-megawatt and gigawatt baseload power (via nuclear SMRs, natural gas turbines, and geothermal PPAs) has replaced raw semiconductor fabrication as the primary physical constraint on compute availability <button type="button" class="citation-ref" data-source-num="${s3Num}" title="Source ${s3Num}"><span class="citation-badge-num">${s3Num}</span></button>.
                     </li>
                     <li style="margin-bottom: 9px;">
-                        <strong>Inference Pivot & Utilization Inefficiency:</strong> As enterprise AI transitions from continuous multi-month pre-training runs to latency-sensitive test-time reasoning and agent workflows, compute consumption shifts to spiky, real-time demand curves; without a liquid secondary exchange to buy and sell idle GPU hours, enterprises face punitive fixed cloud depreciation costs <button type="button" class="citation-ref" data-source-num="${s4Num}" onclick="jumpToSource(${s4Num}, event)" onmouseenter="showCitationPreview(${s4Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s4Num}"><span class="citation-badge-num">${s4Num}</span></button>.
+                        <strong>Inference Pivot & Utilization Inefficiency:</strong> As enterprise AI transitions from continuous multi-month pre-training runs to latency-sensitive test-time reasoning and agent workflows, compute consumption shifts to spiky, real-time demand curves; without a liquid secondary exchange to buy and sell idle GPU hours, enterprises face punitive fixed cloud depreciation costs <button type="button" class="citation-ref" data-source-num="${s4Num}" title="Source ${s4Num}"><span class="citation-badge-num">${s4Num}</span></button>.
                     </li>
                 </ul>
 
                 <h3 class="cortex-search-subheading"><i class="fa-solid fa-network-wired text-emerald"></i> Emerging Architecture of Compute Exchanges & Spot Clearing</h3>
                 <ul class="cortex-search-bullets">
                     <li style="margin-bottom: 9px;">
-                        <strong>Standardized Pricing Units (FLOPS & Tokens/Watt):</strong> Emerging compute market protocols are establishing normalized grading benchmarks—such as cost per FP8/FP16 PFLOPS-hour and generated tokens per second per watt—to provide transparent clearing prices across heterogeneous hardware pools <button type="button" class="citation-ref" data-source-num="${s1Num}" onclick="jumpToSource(${s1Num}, event)" onmouseenter="showCitationPreview(${s1Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button>.
+                        <strong>Standardized Pricing Units (FLOPS & Tokens/Watt):</strong> Emerging compute market protocols are establishing normalized grading benchmarks—such as cost per FP8/FP16 PFLOPS-hour and generated tokens per second per watt—to provide transparent clearing prices across heterogeneous hardware pools <button type="button" class="citation-ref" data-source-num="${s1Num}" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button>.
                     </li>
                     <li style="margin-bottom: 9px;">
-                        <strong>Secondary Capacity Trading & Compute Derivatives:</strong> Forward bilateral contracts and capacity futures enable model creators to hedge against GPU price spikes or abrupt hardware obsolescence, while permitting datacenter operators to pre-sell future energization tranches to de-risk billions in infrastructure CapEx <button type="button" class="citation-ref" data-source-num="${s2Num}" onclick="jumpToSource(${s2Num}, event)" onmouseenter="showCitationPreview(${s2Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s2Num}"><span class="citation-badge-num">${s2Num}</span></button>.
+                        <strong>Secondary Capacity Trading & Compute Derivatives:</strong> Forward bilateral contracts and capacity futures enable model creators to hedge against GPU price spikes or abrupt hardware obsolescence, while permitting datacenter operators to pre-sell future energization tranches to de-risk billions in infrastructure CapEx <button type="button" class="citation-ref" data-source-num="${s2Num}" title="Source ${s2Num}"><span class="citation-badge-num">${s2Num}</span></button>.
                     </li>
                     <li style="margin-bottom: 9px;">
-                        <strong>Dynamic Token-Level Routing Clearinghouses:</strong> Platforms such as OpenRouter, Together AI, and decentralized GPU networks act as programmatic clearinghouses—routing real-time inference workloads dynamically across disparate global compute providers to arbitrage electricity costs, thermal availability, and spot hardware margins <button type="button" class="citation-ref" data-source-num="${s3Num}" onclick="jumpToSource(${s3Num}, event)" onmouseenter="showCitationPreview(${s3Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s3Num}"><span class="citation-badge-num">${s3Num}</span></button>.
+                        <strong>Dynamic Token-Level Routing Clearinghouses:</strong> Platforms such as OpenRouter, Together AI, and decentralized GPU networks act as programmatic clearinghouses—routing real-time inference workloads dynamically across disparate global compute providers to arbitrage electricity costs, thermal availability, and spot hardware margins <button type="button" class="citation-ref" data-source-num="${s3Num}" title="Source ${s3Num}"><span class="citation-badge-num">${s3Num}</span></button>.
                     </li>
                 </ul>
 
@@ -7694,32 +7199,32 @@ async def execute_async_pipeline(payload: PipelineRequest):
         return `
             <div class="cortex-search-response">
                 <p class="cortex-lead-answer">
-                    <strong>Jane Street reverse engineering challenges</strong> (encompassing custom virtual machine disassemblies, synthetic ASIC gate netlists, and their acclaimed monthly algorithmic puzzles) are advanced systems competitions designed to test binary deconstruction, low-level architecture analysis, and discrete mathematical reasoning <button type="button" class="citation-ref" data-source-num="${s1Num}" onclick="jumpToSource(${s1Num}, event)" onmouseenter="showCitationPreview(${s1Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button>. Rather than brute-forcing combinatorial search spaces ($O(2^N)$), successful solvers disassemble the custom instruction set architecture (ISA), isolate the verification subroutines, and translate the underlying state machine into formal constraint satisfaction problems solved via SMT solvers (such as <strong>Z3</strong>) or high-performance backtracking engines written in <strong>OCaml</strong> <button type="button" class="citation-ref" data-source-num="${s1Num}" onclick="jumpToSource(${s1Num}, event)" onmouseenter="showCitationPreview(${s1Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button> <button type="button" class="citation-ref" data-source-num="${s2Num}" onclick="jumpToSource(${s2Num}, event)" onmouseenter="showCitationPreview(${s2Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s2Num}"><span class="citation-badge-num">${s2Num}</span></button>.
+                    <strong>Jane Street reverse engineering challenges</strong> (encompassing custom virtual machine disassemblies, synthetic ASIC gate netlists, and their acclaimed monthly algorithmic puzzles) are advanced systems competitions designed to test binary deconstruction, low-level architecture analysis, and discrete mathematical reasoning <button type="button" class="citation-ref" data-source-num="${s1Num}" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button>. Rather than brute-forcing combinatorial search spaces ($O(2^N)$), successful solvers disassemble the custom instruction set architecture (ISA), isolate the verification subroutines, and translate the underlying state machine into formal constraint satisfaction problems solved via SMT solvers (such as <strong>Z3</strong>) or high-performance backtracking engines written in <strong>OCaml</strong> <button type="button" class="citation-ref" data-source-num="${s1Num}" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button> <button type="button" class="citation-ref" data-source-num="${s2Num}" title="Source ${s2Num}"><span class="citation-badge-num">${s2Num}</span></button>.
                 </p>
 
                 <h3 class="cortex-search-subheading"><i class="fa-solid fa-microchip text-cyan"></i> Instruction Set Disassembly & Virtual Machine Reversal</h3>
                 <ul class="cortex-search-bullets">
                     <li style="margin-bottom: 9px;">
-                        <strong>Custom VM Bytecode & Opcode Decoding:</strong> Solvers dissect the dispatch loop inside the challenge binary to map custom bytecode instructions—including stack manipulation, arithmetic operations, bitwise XOR/shifts, and conditional jumps <button type="button" class="citation-ref" data-source-num="${s1Num}" onclick="jumpToSource(${s1Num}, event)" onmouseenter="showCitationPreview(${s1Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button>.
+                        <strong>Custom VM Bytecode & Opcode Decoding:</strong> Solvers dissect the dispatch loop inside the challenge binary to map custom bytecode instructions—including stack manipulation, arithmetic operations, bitwise XOR/shifts, and conditional jumps <button type="button" class="citation-ref" data-source-num="${s1Num}" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button>.
                     </li>
                     <li style="margin-bottom: 9px;">
-                        <strong>ASIC Netlist & Gate-Level Logic:</strong> For hardware-oriented challenges (such as the Jane Street ASIC challenge), solvers parse synthesized Verilog/gate netlists into directed graphs, identifying flip-flop state registers and combinatorial feedback loops to reconstruct the high-level state machine <button type="button" class="citation-ref" data-source-num="${s2Num}" onclick="jumpToSource(${s2Num}, event)" onmouseenter="showCitationPreview(${s2Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s2Num}"><span class="citation-badge-num">${s2Num}</span></button>.
+                        <strong>ASIC Netlist & Gate-Level Logic:</strong> For hardware-oriented challenges (such as the Jane Street ASIC challenge), solvers parse synthesized Verilog/gate netlists into directed graphs, identifying flip-flop state registers and combinatorial feedback loops to reconstruct the high-level state machine <button type="button" class="citation-ref" data-source-num="${s2Num}" title="Source ${s2Num}"><span class="citation-badge-num">${s2Num}</span></button>.
                     </li>
                     <li style="margin-bottom: 9px;">
-                        <strong>Execution Tracing & Flag Checker Isolation:</strong> By hooking memory allocations or writing custom emulators (in Python or Rust), analysts trace runtime register state transitions and isolate the exact mathematical conditions required to trigger the "success" validation state <button type="button" class="citation-ref" data-source-num="${s3Num}" onclick="jumpToSource(${s3Num}, event)" onmouseenter="showCitationPreview(${s3Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s3Num}"><span class="citation-badge-num">${s3Num}</span></button>.
+                        <strong>Execution Tracing & Flag Checker Isolation:</strong> By hooking memory allocations or writing custom emulators (in Python or Rust), analysts trace runtime register state transitions and isolate the exact mathematical conditions required to trigger the "success" validation state <button type="button" class="citation-ref" data-source-num="${s3Num}" title="Source ${s3Num}"><span class="citation-badge-num">${s3Num}</span></button>.
                     </li>
                 </ul>
 
                 <h3 class="cortex-search-subheading"><i class="fa-solid fa-code text-emerald"></i> Algorithmic Solving Strategies: SMT (Z3) & OCaml Backtracking</h3>
                 <ul class="cortex-search-bullets">
                     <li style="margin-bottom: 9px;">
-                        <strong>Constraint Satisfaction via SMT Solvers (Z3):</strong> Because manual inversion of non-linear hash/verification functions is infeasible, solvers express the recovered VM instructions as First-Order Logic constraints over bitvector variables, allowing the <strong>Z3 theorem prover</strong> to deduce the valid input key in milliseconds <button type="button" class="citation-ref" data-source-num="${s2Num}" onclick="jumpToSource(${s2Num}, event)" onmouseenter="showCitationPreview(${s2Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s2Num}"><span class="citation-badge-num">${s2Num}</span></button>.
+                        <strong>Constraint Satisfaction via SMT Solvers (Z3):</strong> Because manual inversion of non-linear hash/verification functions is infeasible, solvers express the recovered VM instructions as First-Order Logic constraints over bitvector variables, allowing the <strong>Z3 theorem prover</strong> to deduce the valid input key in milliseconds <button type="button" class="citation-ref" data-source-num="${s2Num}" title="Source ${s2Num}"><span class="citation-badge-num">${s2Num}</span></button>.
                     </li>
                     <li style="margin-bottom: 9px;">
-                        <strong>Combinatorial Backtracking in OCaml:</strong> Aligning with Jane Street's core production language, algorithmic puzzle solvers leverage <strong>OCaml's algebraic data types and pattern matching</strong> to implement memoized depth-first search, bitmask board representations, and branch-and-bound pruning <button type="button" class="citation-ref" data-source-num="${s3Num}" onclick="jumpToSource(${s3Num}, event)" onmouseenter="showCitationPreview(${s3Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s3Num}"><span class="citation-badge-num">${s3Num}</span></button>.
+                        <strong>Combinatorial Backtracking in OCaml:</strong> Aligning with Jane Street's core production language, algorithmic puzzle solvers leverage <strong>OCaml's algebraic data types and pattern matching</strong> to implement memoized depth-first search, bitmask board representations, and branch-and-bound pruning <button type="button" class="citation-ref" data-source-num="${s3Num}" title="Source ${s3Num}"><span class="citation-badge-num">${s3Num}</span></button>.
                     </li>
                     <li style="margin-bottom: 9px;">
-                        <strong>State-Space Pruning & Invariant Elimination:</strong> Solvers identify mathematical invariants (e.g., parity rules, modular arithmetic bounds, or topological connectivity) to immediately eliminate invalid branches, compressing search times from days to fractions of a second <button type="button" class="citation-ref" data-source-num="${s4Num}" onclick="jumpToSource(${s4Num}, event)" onmouseenter="showCitationPreview(${s4Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s4Num}"><span class="citation-badge-num">${s4Num}</span></button>.
+                        <strong>State-Space Pruning & Invariant Elimination:</strong> Solvers identify mathematical invariants (e.g., parity rules, modular arithmetic bounds, or topological connectivity) to immediately eliminate invalid branches, compressing search times from days to fractions of a second <button type="button" class="citation-ref" data-source-num="${s4Num}" title="Source ${s4Num}"><span class="citation-badge-num">${s4Num}</span></button>.
                     </li>
                 </ul>
 
@@ -7729,7 +7234,7 @@ async def execute_async_pipeline(payload: PipelineRequest):
                     <strong>(1) Extraction</strong>—unpacking the challenge artifact and recovering the raw bytecode or gate netlist; 
                     <strong>(2) ISA Reconstruction</strong>—building a disassembler or emulator to document register transformations; 
                     <strong>(3) Symbolic Modeling</strong>—translating the verification logic into mathematical constraints or a state-transition graph; and 
-                    <strong>(4) Automated Solving</strong>—invoking an SMT solver (Z3) or compiling an optimized OCaml backtracking solver with memoization to produce the definitive solution token <button type="button" class="citation-ref" data-source-num="${s1Num}" onclick="jumpToSource(${s1Num}, event)" onmouseenter="showCitationPreview(${s1Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button> <button type="button" class="citation-ref" data-source-num="${s2Num}" onclick="jumpToSource(${s2Num}, event)" onmouseenter="showCitationPreview(${s2Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s2Num}"><span class="citation-badge-num">${s2Num}</span></button>.
+                    <strong>(4) Automated Solving</strong>—invoking an SMT solver (Z3) or compiling an optimized OCaml backtracking solver with memoization to produce the definitive solution token <button type="button" class="citation-ref" data-source-num="${s1Num}" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button> <button type="button" class="citation-ref" data-source-num="${s2Num}" title="Source ${s2Num}"><span class="citation-badge-num">${s2Num}</span></button>.
                 </p>
 
                 <div class="cortex-takeaway-card">
@@ -8065,12 +7570,12 @@ async def execute_async_pipeline(payload: PipelineRequest):
         const leadSent = extractGrammaticalLead(activeSources[0], subject);
         const leadSrcObj = resolvedLeadSource || activeSources[0];
         const s1Num = leadSrcObj?.num || 1;
-        p1Sentences.push(`${leadSent} <button type="button" class="citation-ref" data-source-num="${s1Num}" onclick="jumpToSource(${s1Num}, event)" onmouseenter="showCitationPreview(${s1Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button>`);
+        p1Sentences.push(`${leadSent} <button type="button" class="citation-ref" data-source-num="${s1Num}" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button>`);
 
         const source0Extras = extractNarrativeSentences(leadSrcObj);
         const isLeadEventAnswer = leadSent.includes("resumed service") || leadSent.includes("has officially") || leadSent.includes("have been documented") || isEventOrActionQuery;
         if (!isLeadEventAnswer && source0Extras.length > 1 && !isSentenceDuplicate(source0Extras[1], leadSent)) {
-            p1Sentences.push(`${source0Extras[1]} <button type="button" class="citation-ref" data-source-num="${s1Num}" onclick="jumpToSource(${s1Num}, event)" onmouseenter="showCitationPreview(${s1Num}, this)" onmouseleave="hideCitationPreview()" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button>`);
+            p1Sentences.push(`${source0Extras[1]} <button type="button" class="citation-ref" data-source-num="${s1Num}" title="Source ${s1Num}"><span class="citation-badge-num">${s1Num}</span></button>`);
         }
         const p1FullText = p1Sentences.join(' ');
         narrativeSections.push(`<p class="cortex-lead-answer">${p1FullText}</p>`);
@@ -8145,7 +7650,7 @@ async def execute_async_pipeline(payload: PipelineRequest):
         if (p2Items.length > 0) {
             const bulletsHtml = p2Items.map(item => `
                 <li style="margin-bottom: 8px;">
-                    ${item.sent} <button type="button" class="citation-ref" data-source-num="${item.sNum}" onclick="jumpToSource(${item.sNum}, event)" onmouseenter="showCitationPreview(${item.sNum}, this)" onmouseleave="hideCitationPreview()" title="Source ${item.sNum}"><span class="citation-badge-num">${item.sNum}</span></button>
+                    ${item.sent} <button type="button" class="citation-ref" data-source-num="${item.sNum}" title="Source ${item.sNum}"><span class="citation-badge-num">${item.sNum}</span></button>
                 </li>
             `).join('');
 
@@ -8244,7 +7749,7 @@ function generateLocalFastEntityExtraction(query, sources) {
         let primaryEntity = sanitizeArtifacts(titleParts[0]);
         if (primaryEntity.length > 3 && primaryEntity.length < 48 && !seenEntities.has(primaryEntity.toLowerCase())) {
             seenEntities.add(primaryEntity.toLowerCase());
-            entityList.push(`<li><strong>${primaryEntity}:</strong> Indexed via primary domain <code>${s.domain || "web"}</code> <button type="button" class="citation-ref" data-source-num="${sNum}" onclick="jumpToSource(${sNum}, event)" onmouseenter="showCitationPreview(${sNum}, this)" onmouseleave="hideCitationPreview()" title="Source ${sNum}"><span class="citation-badge-num">${sNum}</span></button></li>`);
+            entityList.push(`<li><strong>${primaryEntity}:</strong> Indexed via primary domain <code>${s.domain || "web"}</code> <button type="button" class="citation-ref" data-source-num="${sNum}" title="Source ${sNum}"><span class="citation-badge-num">${sNum}</span></button></li>`);
         }
     });
 
@@ -8257,7 +7762,7 @@ function generateLocalFastEntityExtraction(query, sources) {
         const dateLabel = dateMatch ? dateMatch[0] : `Crawled (${todayFull.split(',')[0]})`;
         if (snip.length > 20) {
             const cleanSnip = snip.substring(0, 130).replace(/[:.,\s]+$/, '');
-            timelineItems.push(`<li><strong>${dateLabel}:</strong> ${cleanSnip}... <button type="button" class="citation-ref" data-source-num="${sNum}" onclick="jumpToSource(${sNum}, event)" onmouseenter="showCitationPreview(${sNum}, this)" onmouseleave="hideCitationPreview()" title="Source ${sNum}"><span class="citation-badge-num">${sNum}</span></button></li>`);
+            timelineItems.push(`<li><strong>${dateLabel}:</strong> ${cleanSnip}... <button type="button" class="citation-ref" data-source-num="${sNum}" title="Source ${sNum}"><span class="citation-badge-num">${sNum}</span></button></li>`);
         }
     });
 
@@ -8272,7 +7777,7 @@ function generateLocalFastEntityExtraction(query, sources) {
             <tr style="border-bottom: 1px solid rgba(255, 255, 255, 0.05);">
                 <td style="padding: 8px 12px; font-weight: 600; color: #f1f5f9;">${s.domain || `Source [${sNum}]`}</td>
                 <td style="padding: 8px 12px; color: #38bdf8; font-family: var(--font-mono); font-size: 0.82rem;">${metricVal}</td>
-                <td style="padding: 8px 12px; font-size: 0.82rem; color: #cbd5e1;">${(s.title || "").substring(0, 50)} <button type="button" class="citation-ref" data-source-num="${sNum}" onclick="jumpToSource(${sNum}, event)" onmouseenter="showCitationPreview(${sNum}, this)" onmouseleave="hideCitationPreview()" title="Source ${sNum}"><span class="citation-badge-num">${sNum}</span></button></td>
+                <td style="padding: 8px 12px; font-size: 0.82rem; color: #cbd5e1;">${(s.title || "").substring(0, 50)} <button type="button" class="citation-ref" data-source-num="${sNum}" title="Source ${sNum}"><span class="citation-badge-num">${sNum}</span></button></td>
             </tr>
         `);
     });
@@ -8379,13 +7884,27 @@ Ground every factual assertion with inline citation badges [1], [2]. Output stri
     };
 }
 
-// Helper: Clean Markdown & Escaped Whitelist-Sanitized HTML Response Formatter
+function isSafeHttpUrl(rawUrl) {
+    try {
+        if (typeof CortexSanitizer !== 'undefined' && typeof CortexSanitizer.isSafeUrl === 'function') {
+            return Boolean(CortexSanitizer.isSafeUrl(rawUrl));
+        }
+    } catch (e) {}
+    const cleaned = String(rawUrl == null ? '' : rawUrl).replace(/[\u0000-\u0020]+/g, '').trim();
+    return /^https?:\/\/[^\s"'<>]+$/i.test(cleaned);
+}
+window.isSafeHttpUrl = isSafeHttpUrl;
+
+// Helper: Clean Markdown & Escaped Whitelist-Sanitized HTML Response Formatter (Fail-Closed)
 function sanitizeModelAnswerHTML(html) {
-    if (!html) return "";
-    if (typeof CortexSanitizer !== 'undefined' && typeof CortexSanitizer.sanitizeHTML === 'function') {
-        return CortexSanitizer.sanitizeHTML(String(html));
-    }
-    return String(html);
+    if (html == null || html === "") return "";
+    const raw = String(html);
+    try {
+        if (typeof CortexSanitizer !== 'undefined' && typeof CortexSanitizer.sanitizeHTML === 'function') {
+            return CortexSanitizer.sanitizeHTML(raw);
+        }
+    } catch (e) {}
+    return escapeHTML(raw);
 }
 
 function formatAIResponseHTML(text, sources = null) {
@@ -8587,7 +8106,7 @@ function showToast(message, type = "info") {
     const icon = type === "success" ? "fa-circle-check text-emerald" : (type === "warning" ? "fa-triangle-exclamation text-amber" : "fa-circle-info text-cyan");
 
     toast.style.cssText = `background: ${bg}; border: 1px solid ${border}; color: #f8fafc; padding: 10px 16px; border-radius: 8px; font-size: 0.84rem; display: flex; align-items: center; gap: 10px; box-shadow: 0 10px 25px rgba(0,0,0,0.5); backdrop-filter: blur(8px); transform: translateY(12px); opacity: 0; transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1); pointer-events: auto;`;
-    toast.innerHTML = `<i class="fa-solid ${icon}"></i> <span>${message}</span>`;
+    toast.innerHTML = `<i class="fa-solid ${icon}"></i> <span>${escapeHTML(message)}</span>`;
     container.appendChild(toast);
 
     requestAnimationFrame(() => {
@@ -8778,7 +8297,10 @@ function showCitationPreview(num, anchorEl) {
     const cleanDom = formatSourceDomainLabel(sourceData.domain, sourceData.url);
     const cleanTitle = sourceData.title || `Source [${n}]`;
     const cleanSnip = sourceData.snippet || `Verified source reporting via ${cleanDom}.`;
-    const cleanUrl = normalizeSourceUrl(sourceData.url || '#');
+    const rawNormalizedUrl = normalizeSourceUrl(sourceData.url || '#');
+    const cleanUrl = !isSafeHttpUrl(rawNormalizedUrl)
+        ? '#'
+        : rawNormalizedUrl;
 
     // Deep Passage Grounding: extract claim context from surrounding DOM node
     const claimEl = anchorEl.closest('li, p, .cortex-search-paragraph') || anchorEl.parentElement;
@@ -8806,27 +8328,29 @@ function showCitationPreview(num, anchorEl) {
         }
     });
 
-    let displaySnippet = cleanSnip;
-    if (bestSentence && bestScore >= 1 && cleanSnip.includes(bestSentence)) {
-        const highlighted = `<mark class="citation-grounded-passage">${bestSentence}</mark>`;
-        displaySnippet = cleanSnip.replace(bestSentence, highlighted);
+    const escapedSnip = escapeHTML(cleanSnip);
+    const escapedBest = bestSentence ? escapeHTML(bestSentence) : "";
+    let displaySnippet = escapedSnip;
+    if (escapedBest && bestScore >= 1 && escapedSnip.includes(escapedBest)) {
+        const highlighted = `<mark class="citation-grounded-passage">${escapedBest}</mark>`;
+        displaySnippet = escapedSnip.replace(escapedBest, highlighted);
     }
 
     popover.innerHTML = `
         <div class="citation-popover-header">
             <div class="citation-popover-domain">
                 <i class="fa-solid fa-globe text-cyan"></i>
-                <span>${cleanDom}</span>
+                <span>${escapeHTML(cleanDom)}</span>
             </div>
             <div style="display: flex; align-items: center; gap: 6px;">
                 <span class="citation-grounded-badge"><i class="fa-solid fa-shield-check text-emerald"></i> Grounded</span>
                 <span class="citation-popover-badge">Source [${n}]</span>
             </div>
         </div>
-        <div class="citation-popover-title">${cleanTitle}</div>
+        <div class="citation-popover-title">${escapeHTML(cleanTitle)}</div>
         <div class="citation-popover-snippet">${displaySnippet}</div>
         <div class="citation-popover-footer">
-            <a href="${cleanUrl}" target="_blank" rel="noopener noreferrer" class="citation-popover-link">
+            <a href="${escapeHTML(cleanUrl)}" target="_blank" rel="noopener noreferrer" class="citation-popover-link">
                 Open full source <i class="fa-solid fa-arrow-up-right-from-square" style="font-size: 0.68rem;"></i>
             </a>
             <span style="font-size: 0.66rem; color: #64748b;"><i class="fa-solid fa-check-double text-teal" style="font-size: 0.62rem;"></i> Grounded Evidence</span>
@@ -9594,7 +9118,7 @@ function renderRelatedQuestions(parentContainer, questions) {
         <span class="related-label"><i class="fa-solid fa-lightbulb text-cyan"></i> Cortex Suggested Follow-up Searches:</span>
         <div class="related-chips">
             ${questions.map(q => `
-                <button type="button" class="related-chip-btn" data-followup-query="${escapeHTML(q)}" onclick="executeSearch(this.getAttribute('data-followup-query'), true)">
+                <button type="button" class="related-chip-btn" data-followup-query="${escapeHTML(q)}" data-action="followup-search">
                     <span class="related-chip-text">${escapeHTML(q)}</span>
                     <i class="fa-solid fa-arrow-right"></i>
                 </button>
@@ -9641,7 +9165,7 @@ function renderViewport() {
                             <div class="source-chips-row">
                                 ${step.sources.slice(0, 4).map(s => {
                                     const normalizedUrl = normalizeSourceUrl(s.url);
-                                    const safeUrl = (typeof CortexSanitizer !== 'undefined' && typeof CortexSanitizer.isSafeUrl === 'function' && !CortexSanitizer.isSafeUrl(normalizedUrl))
+                                    const safeUrl = !isSafeHttpUrl(normalizedUrl)
                                         ? '#'
                                         : normalizedUrl;
                                     return `
@@ -9662,7 +9186,7 @@ function renderViewport() {
                         <span class="related-label"><i class="fa-solid fa-lightbulb text-cyan"></i> Cortex Suggested Follow-up Searches:</span>
                         <div class="related-chips">
                             ${step.related.map(q => `
-                                <button type="button" class="related-chip-btn" data-followup-query="${escapeHTML(q)}" onclick="executeSearch(this.getAttribute('data-followup-query'), true)">
+                                <button type="button" class="related-chip-btn" data-followup-query="${escapeHTML(q)}" data-action="followup-search">
                                     <span class="related-chip-text">${escapeHTML(q)}</span>
                                     <i class="fa-solid fa-arrow-right"></i>
                                 </button>
@@ -9719,7 +9243,7 @@ function renderThreadHistory() {
         const stepCount = Array.isArray(t.steps) ? t.steps.length : 0;
         const turnChip = stepCount > 1 ? `<span title="${stepCount} turns in thread" style="font-size: 0.62rem; color: #38bdf8; background: rgba(56,189,248,0.12); padding: 1px 5px; border-radius: 9999px; font-weight: 600;">${stepCount}</span>` : '';
         return `
-            <div class="thread-item ${isActive ? 'active' : ''}" data-thread-id="${escapeHTML(t.id)}" onclick="switchThread(this.getAttribute('data-thread-id'))" title="${escapeHTML(t.title)}">
+            <div class="thread-item ${isActive ? 'active' : ''}" data-thread-id="${escapeHTML(t.id)}" data-action="switch-thread" title="${escapeHTML(t.title)}">
                 <span class="thread-item-title" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1;">
                     <i class="fa-regular fa-message text-muted" style="margin-right: 6px; font-size: 0.75rem;"></i> ${escapeHTML(t.title)}
                 </span>
@@ -9727,7 +9251,7 @@ function renderThreadHistory() {
                     ${turnChip}
                     ${isWatchdog ? `<span title="Topic Tracking Active" style="font-size: 0.62rem; color: #2dd4bf; background: rgba(45,212,191,0.15); padding: 1px 4px; border-radius: 4px; font-weight: 600;"><i class="fa-solid fa-bell"></i></span>` : ''}
                     ${costStr ? `<span style="font-size: 0.65rem; color: #94a3b8; font-family: monospace;" title="Cumulative Thread Cost">${costStr}</span>` : ''}
-                    <button class="thread-del-btn" data-thread-id="${escapeHTML(t.id)}" onclick="event.stopPropagation(); deleteThread(this.getAttribute('data-thread-id'))" title="Delete Thread">
+                    <button class="thread-del-btn" data-thread-id="${escapeHTML(t.id)}" data-action="delete-thread" title="Delete Thread">
                         <i class="fa-solid fa-xmark"></i>
                     </button>
                 </div>
@@ -9935,7 +9459,7 @@ function updateModelDropdownOptions(provider) {
     const models = PROVIDER_MODELS[provider] || PROVIDER_MODELS.openrouter || PROVIDER_MODELS.local;
     modelSelect.innerHTML = models.map(m => {
         const isSel = (appState.settings.model === m.id);
-        return `<option value="${m.id}" ${isSel ? 'selected' : ''}>${m.name}</option>`;
+        return `<option value="${escapeHTML(m.id)}" ${isSel ? 'selected' : ''}>${escapeHTML(m.name)}</option>`;
     }).join('');
 }
 
@@ -11021,8 +10545,8 @@ function showAuthAlert(elementId, message, type = "error") {
     if (!el) return;
     el.className = `auth-feedback-msg ${type}`;
     el.innerHTML = type === "error"
-        ? `<i class="fa-solid fa-triangle-exclamation"></i> <span>${message}</span>`
-        : `<i class="fa-solid fa-circle-check"></i> <span>${message}</span>`;
+        ? `<i class="fa-solid fa-triangle-exclamation"></i> <span>${escapeHTML(message)}</span>`
+        : `<i class="fa-solid fa-circle-check"></i> <span>${escapeHTML(message)}</span>`;
     el.style.display = "flex";
 }
 
@@ -11177,7 +10701,7 @@ function generateDynamicFollowUpHTML(query, sources) {
     ];
 
     const chipsHTML = followups.map(f => {
-        return `<button type="button" class="dynamic-followup-chip" onclick="executeSearch('${f.replace(/'/g, "\\'")}', true)" title="Explore deeper research dimension"><i class="fa-solid fa-arrow-right"></i> ${f}</button>`;
+        return `<button type="button" class="dynamic-followup-chip" data-action="followup-search" data-followup-query="${escapeHTML(f)}" title="Explore deeper research dimension"><i class="fa-solid fa-arrow-right"></i> ${escapeHTML(f)}</button>`;
     }).join("");
 
     return `
@@ -11503,7 +11027,7 @@ function toggleAudioBriefing(btn) {
     const audioBarHTML = `
         <div class="memo-audio-player-bar" id="activeMemoAudioPlayer">
             <div class="audio-player-left">
-                <button type="button" class="btn-audio-play-toggle" onclick="toggleAudioPlaybackPause(this)">
+                <button type="button" class="btn-audio-play-toggle" data-action="audio-pause-toggle">
                     <i class="fa-solid fa-pause" id="audioPlayIcon"></i>
                 </button>
                 <div class="audio-briefing-info">
@@ -11519,10 +11043,10 @@ function toggleAudioBriefing(btn) {
                 <div class="audio-wave-bar"></div>
             </div>
             <div class="audio-player-right">
-                <button type="button" class="btn-audio-speed" onclick="setAudioPlaybackSpeed(this, 1.0)">1.0x</button>
-                <button type="button" class="btn-audio-speed" onclick="setAudioPlaybackSpeed(this, 1.25)">1.25x</button>
-                <button type="button" class="btn-audio-speed" onclick="setAudioPlaybackSpeed(this, 1.5)">1.5x</button>
-                <button type="button" class="btn-icon-footer text-muted" onclick="stopAudioPlayback()" style="padding: 4px 6px;">
+                <button type="button" class="btn-audio-speed" data-action="audio-speed" data-speed="1.0">1.0x</button>
+                <button type="button" class="btn-audio-speed" data-action="audio-speed" data-speed="1.25">1.25x</button>
+                <button type="button" class="btn-audio-speed" data-action="audio-speed" data-speed="1.5">1.5x</button>
+                <button type="button" class="btn-icon-footer text-muted" data-action="audio-stop" style="padding: 4px 6px;">
                     <i class="fa-solid fa-xmark"></i>
                 </button>
             </div>
@@ -11666,8 +11190,8 @@ function renderAttachedFiles() {
     bar.innerHTML = appState.attachedDocuments.map((doc, idx) => `
         <div class="attached-file-pill">
             <i class="fa-solid fa-file-lines text-cyan"></i>
-            <span>${doc.name} (${doc.size})</span>
-            <button type="button" class="btn-remove-attached-file" onclick="removeAttachedFile(${idx})" title="Remove File">&times;</button>
+            <span>${escapeHTML(doc.name)} (${escapeHTML(doc.size)})</span>
+            <button type="button" class="btn-remove-attached-file" data-action="remove-attached-file" data-file-idx="${idx}" title="Remove File">&times;</button>
         </div>
     `).join('');
 }
@@ -11795,17 +11319,17 @@ function renderLibraryMemos(filterTag = "all") {
     grid.innerHTML = filtered.map(m => `
         <div class="library-card">
             <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;">
-                <span class="library-card-tag ${m.tag}">${m.tagLabel}</span>
-                <span style="font-size: 0.72rem; color: #64748b; font-family: monospace;">${m.date}</span>
+                <span class="library-card-tag ${escapeHTML(m.tag)}">${escapeHTML(m.tagLabel)}</span>
+                <span style="font-size: 0.72rem; color: #64748b; font-family: monospace;">${escapeHTML(m.date)}</span>
             </div>
-            <div class="library-card-title">${m.title}</div>
+            <div class="library-card-title">${escapeHTML(m.title)}</div>
             <div class="library-card-meta">
                 <span style="color: #38bdf8;"><i class="fa-solid fa-file-lines"></i> Verified Memo</span>
                 <div class="library-card-actions">
-                    <button type="button" class="btn-lib-action" onclick="executeSearch('${m.title.replace(/'/g, "\\'")}')" title="Re-run Research">
+                    <button type="button" class="btn-lib-action" data-action="open-saved-memo" data-query="${escapeHTML(m.title)}" title="Re-run Research">
                         <i class="fa-solid fa-arrow-up-right-from-square"></i> Open
                     </button>
-                    <button type="button" class="btn-lib-action delete" onclick="deleteSavedMemo('${m.id}')" title="Delete Saved Memo">
+                    <button type="button" class="btn-lib-action delete" data-action="delete-saved-memo" data-memo-id="${escapeHTML(m.id)}" title="Delete Saved Memo">
                         <i class="fa-solid fa-trash-can"></i>
                     </button>
                 </div>
@@ -12085,7 +11609,7 @@ window.trackAnalyticsEvent = trackAnalyticsEvent;
    ========================================================================== */
 
 function escapeHTML(str) {
-    if (!str) return "";
+    if (str == null) return "";
     return String(str)
         .replace(/&/g, "&amp;")
         .replace(/</g, "&lt;")
@@ -12204,7 +11728,7 @@ function renderAutonomousBotUI() {
             topicsListContainer.innerHTML = topics.map(t => `
                 <div class="bot-topic-card" id="card_${t.id}">
                     <div class="bot-topic-left">
-                        <input type="checkbox" ${t.enabled ? 'checked' : ''} onchange="toggleBotTopicEnabled('${t.id}', this.checked)" title="Enable / Disable topic" style="cursor: pointer; flex-shrink: 0; width: 16px; height: 16px;">
+                        <input type="checkbox" ${t.enabled ? 'checked' : ''} data-change-action="toggle-bot-topic" data-topic-id="${t.id}" title="Enable / Disable topic" style="cursor: pointer; flex-shrink: 0; width: 16px; height: 16px;">
                         <div class="bot-topic-info">
                             <div class="bot-topic-title-row">
                                 <span class="bot-topic-title">${escapeHTML(t.title)}</span>
@@ -12217,10 +11741,10 @@ function renderAutonomousBotUI() {
                         </div>
                     </div>
                     <div class="bot-topic-actions">
-                        <button type="button" class="btn-topic-action" onclick="runBotImmediateCycle('${t.id}')" title="Run research immediately for this topic">
+                        <button type="button" class="btn-topic-action" data-action="run-bot-cycle" data-topic-id="${t.id}" title="Run research immediately for this topic">
                             <i class="fa-solid fa-bolt text-amber"></i> Run
                         </button>
-                        <button type="button" class="btn-topic-action delete" onclick="removeBotTopic('${t.id}')" title="Remove topic from watchlist">
+                        <button type="button" class="btn-topic-action delete" data-action="remove-bot-topic" data-topic-id="${t.id}" title="Remove topic from watchlist">
                             <i class="fa-solid fa-xmark"></i>
                         </button>
                     </div>
@@ -12238,7 +11762,7 @@ function renderAutonomousBotUI() {
                     <i class="fa-solid fa-robot" style="font-size: 2rem; color: #38bdf8; margin-bottom: 12px; display: block;"></i>
                     <h4 style="color: #f1f5f9; margin: 0 0 6px 0; font-size: 0.95rem;">No Synthesized Briefs in Vault Yet</h4>
                     <p style="margin: 0 0 14px 0; font-size: 0.82rem;">Activate the Autonomous Bot scheduler or trigger an immediate cycle to generate your first verified executive briefing memorandum.</p>
-                    <button type="button" class="btn-primary" onclick="runBotImmediateCycle()">
+                    <button type="button" class="btn-primary" data-action="run-bot-cycle">
                         <i class="fa-solid fa-bolt"></i> Run Immediate Cycle Now
                     </button>
                 </div>
@@ -12281,16 +11805,16 @@ function renderAutonomousBotUI() {
                     </div>
 
                     <div class="brief-card-actions-strip">
-                        <button type="button" class="btn-lib-action" onclick="copyBotBriefMarkdown('${b.id}', this)" title="Copy Markdown to Clipboard">
+                        <button type="button" class="btn-lib-action" data-action="copy-bot-brief" data-brief-id="${b.id}" title="Copy Markdown to Clipboard">
                             <i class="fa-regular fa-copy text-teal"></i> Copy Markdown
                         </button>
-                        <button type="button" class="btn-lib-action" onclick="downloadBotBriefMarkdown('${b.id}')" title="Download .md file">
+                        <button type="button" class="btn-lib-action" data-action="download-bot-brief" data-brief-id="${b.id}" title="Download .md file">
                             <i class="fa-solid fa-download text-cyan"></i> Download .md
                         </button>
-                        <button type="button" class="btn-lib-action" onclick="sendBotBriefToWorkspace('${b.id}')" title="Open research in main search workspace">
+                        <button type="button" class="btn-lib-action" data-action="open-bot-brief" data-brief-id="${b.id}" title="Open research in main search workspace">
                             <i class="fa-solid fa-arrow-up-right-from-square text-purple"></i> Open in Workspace
                         </button>
-                        <button type="button" class="btn-lib-action delete" onclick="deleteBotBrief('${b.id}')" title="Delete brief from vault">
+                        <button type="button" class="btn-lib-action delete" data-action="delete-bot-brief" data-brief-id="${b.id}" title="Delete brief from vault">
                             <i class="fa-solid fa-trash-can"></i>
                         </button>
                     </div>
@@ -12602,10 +12126,10 @@ function renderSmartMoneyDirectoryUI(category = null) {
                 </div>
             </div>
             <div class="bot-topic-actions">
-                <button type="button" class="btn-topic-action" onclick="monitorSmartMoneySite(${s.id})" title="Add Page-Diff Monitor to Watchlist">
+                <button type="button" class="btn-topic-action" data-action="monitor-smart-money" data-site-id="${s.id}" title="Add Page-Diff Monitor to Watchlist">
                     <i class="fa-solid fa-code-compare text-emerald"></i> Track Diff
                 </button>
-                <button type="button" class="btn-topic-action" onclick="researchSmartMoneySite(${s.id})" title="Synthesize latest signals in workspace">
+                <button type="button" class="btn-topic-action" data-action="research-smart-money" data-site-id="${s.id}" title="Synthesize latest signals in workspace">
                     <i class="fa-solid fa-magnifying-glass text-cyan"></i> Scan
                 </button>
             </div>
@@ -12689,7 +12213,7 @@ async function runLiveSmartMoneyRadarUI() {
                     <strong style="color: #f8fafc; font-size: 0.96rem;"><i class="fa-solid fa-earth-americas text-cyan"></i> Live Institutional Headlines &amp; Primary Source Directory (${radar.totalTrackedSites} Curated Sites)</strong>
                     <div style="display: flex; align-items: center; gap: 12px;">
                         <span style="font-size: 0.75rem; color: #94a3b8;">${headlines.length} Live Result(s)</span>
-                        <button type="button" class="btn-topic-action" onclick="document.getElementById('smartMoneyDynamicOutput').innerHTML=''" title="Collapse panel">Collapse &times;</button>
+                        <button type="button" class="btn-topic-action" data-action="clear-smart-money-output" title="Collapse panel">Collapse &times;</button>
                     </div>
                 </div>
                 ${narrativeBlock}
@@ -12744,7 +12268,7 @@ async function lookupSecEdgarFilingsUI(overrideTicker = null) {
                 <strong style="color: #f8fafc; font-size: 0.94rem;"><i class="fa-solid fa-scale-balanced text-cyan"></i> SEC EDGAR Regulatory Filings: ${escapeHTML(data.entityName)} (${escapeHTML(data.ticker)})</strong>
                 <div style="display: flex; align-items: center; gap: 12px;">
                     <a href="${escapeHTML(data.browseUrl)}" target="_blank" rel="noopener" style="font-size: 0.78rem; font-weight: 600; color: #38bdf8; text-decoration: none;">Open SEC CIK #${escapeHTML(data.cik)} ➔</a>
-                    <button type="button" class="btn-topic-action" onclick="document.getElementById('smartMoneyDynamicOutput').innerHTML=''" title="Collapse filings panel">Collapse &times;</button>
+                    <button type="button" class="btn-topic-action" data-action="clear-smart-money-output" title="Collapse filings panel">Collapse &times;</button>
                 </div>
             </div>
             <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px;">

@@ -5,6 +5,9 @@ import {
     PRICE_CAP,
     FALLBACK_VISITOR_MODEL,
     LIMITS,
+    ALLOWED_SOURCE_HOSTS,
+    SOURCES_LIMITS,
+    fetchAllowedSourceText,
     handleDemoProxy,
     createMemoryStore,
     originAllowed,
@@ -554,6 +557,150 @@ const enabled = { DEMO_PROXY_ENABLED: "true", OPENROUTER_API_KEY: SECRET };
         && edgeItem.created === 0
         && edgeItem.contextLength === 0,
         JSON.stringify(edgeItem));
+}
+
+{
+    const store = createMemoryStore();
+    const fetchedHosts = [];
+    let upstreamCount = 0;
+    const sourcesFetchImpl = async (url, init = {}) => {
+        upstreamCount += 1;
+        const parsed = new URL(url);
+        fetchedHosts.push(parsed.hostname);
+        if (init.headers && init.headers.Authorization) {
+            throw new Error("API key leaked into /api/demo/sources upstream header");
+        }
+        if (parsed.hostname === "en.wikipedia.org" && parsed.pathname.includes("/w/api.php")) {
+            return new Response(JSON.stringify({
+                query: {
+                    pages: {
+                        "123": {
+                            index: 1,
+                            title: "Quantum computing",
+                            extract: "Quantum computing uses quantum mechanical phenomena such as superposition and entanglement to perform computation.",
+                        },
+                    },
+                },
+            }), { status: 200 });
+        }
+        if (parsed.hostname === "api.openalex.org") {
+            return new Response(JSON.stringify({
+                results: [{
+                    id: "https://openalex.org/W123",
+                    title: "Quantum error correction benchmark",
+                    primary_location: { landing_page_url: "https://arxiv.org/abs/2501.00001" },
+                }],
+            }), { status: 200 });
+        }
+        if (parsed.hostname === "hacker-news.firebaseio.com" && parsed.pathname.endsWith("/topstories.json")) {
+            return new Response(JSON.stringify([101, 102]), { status: 200 });
+        }
+        if (parsed.hostname === "hacker-news.firebaseio.com" && parsed.pathname.endsWith("/item/101.json")) {
+            return new Response(JSON.stringify({
+                id: 101,
+                type: "story",
+                title: "Quantum hardware milestone announced",
+                url: "https://example.org/quantum-news",
+                score: 420,
+                descendants: 88,
+                time: 1796959000,
+                kids: [201],
+            }), { status: 200 });
+        }
+        if (parsed.hostname === "hacker-news.firebaseio.com" && parsed.pathname.endsWith("/item/102.json")) {
+            return new Response(JSON.stringify({
+                id: 102,
+                type: "story",
+                title: "Fed holds rates steady",
+                url: "https://example.org/fed",
+                score: 210,
+                descendants: 44,
+                time: 1796959000,
+            }), { status: 200 });
+        }
+        if (parsed.hostname === "hacker-news.firebaseio.com" && parsed.pathname.endsWith("/item/201.json")) {
+            return new Response(JSON.stringify({
+                id: 201,
+                text: "Detailed benchmark comment showing error rates dropped below fault-tolerant threshold across 100 qubits.",
+            }), { status: 200 });
+        }
+        if (parsed.hostname === "feeds.finance.yahoo.com") {
+            return new Response(
+                "<rss><channel><item><title>S&amp;P 500 hits record close</title><link>https://finance.yahoo.com/news/sp500</link><pubDate>Mon, 15 Dec 2026 12:00:00 GMT</pubDate></item></channel></rss>",
+                { status: 200 },
+            );
+        }
+        return new Response("not mocked", { status: 404 });
+    };
+
+    const searchReq = new Request("https://proxy.example/api/demo/sources?kind=search&q=Quantum&mode=academic", {
+        method: "GET",
+        headers: { Origin: "https://ai.ambulkar.com", "CF-Connecting-IP": "198.51.100.77" },
+    });
+    const res1 = await handleDemoProxy(searchReq, enabled, { store, sourcesFetchImpl, now: NOW });
+    const j1 = await res1.json();
+    check("sources search returns allowlisted multi-domain sources",
+        res1.status === 200
+        && j1.ok === true
+        && j1.cached === false
+        && j1.sources.some((s) => s.domain === "wikipedia.org")
+        && j1.sources.some((s) => s.domain === "arxiv.org")
+        && j1.sources.some((s) => s.domain === "example.org")
+        && fetchedHosts.every((h) => ALLOWED_SOURCE_HOSTS.has(h)),
+        JSON.stringify(j1));
+
+    const callsBeforeCache = upstreamCount;
+    const res2 = await handleDemoProxy(searchReq, enabled, { store, sourcesFetchImpl, now: NOW });
+    const j2 = await res2.json();
+    check("sources search uses KV cache on repeat query",
+        res2.status === 200 && j2.cached === true && upstreamCount === callsBeforeCache,
+        JSON.stringify(j2));
+
+    const trendRes = await handleDemoProxy(
+        new Request("https://proxy.example/api/demo/sources?kind=trending&mode=finance", {
+            method: "GET",
+            headers: { Origin: "https://ai.ambulkar.com", "CF-Connecting-IP": "198.51.100.77" },
+        }),
+        enabled,
+        { store, sourcesFetchImpl, now: NOW },
+    );
+    const trendJson = await trendRes.json();
+    check("sources trending finance parses Yahoo RSS XML without rss2json",
+        trendRes.status === 200 && trendJson.ok === true && trendJson.items.length === 1 && trendJson.items[0].source === "yahoo_rss",
+        JSON.stringify(trendJson));
+
+    // Direct security checks on fetchAllowedSourceText
+    const unallowlisted = await fetchAllowedSourceText("https://evil.example/data", async () => {
+        throw new Error("should never fetch unallowlisted host");
+    });
+    check("fetchAllowedSourceText rejects unallowlisted host", !unallowlisted.ok && unallowlisted.code === "SOURCE_HOST_NOT_ALLOWED");
+    const nonHttps = await fetchAllowedSourceText("http://en.wikipedia.org/api/rest_v1/page/summary/AI", async () => {
+        throw new Error("should never fetch http");
+    });
+    check("fetchAllowedSourceText rejects http", !nonHttps.ok && nonHttps.code === "SOURCE_HOST_NOT_ALLOWED");
+    const oversize = await fetchAllowedSourceText("https://en.wikipedia.org/api/rest_v1/page/summary/Huge", async () => (
+        new Response("x".repeat(SOURCES_LIMITS.maxUpstreamBytes + 50), { status: 200 })
+    ));
+    check("fetchAllowedSourceText enforces maxUpstreamBytes cap", !oversize.ok && oversize.code === "UPSTREAM_TOO_LARGE", JSON.stringify(oversize));
+
+    // Origin rejection & per-visitor daily cap (note search already used 2 of 10 slots)
+    const badOrigin = await handleDemoProxy(
+        new Request("https://proxy.example/api/demo/sources?kind=trending&mode=web", {
+            method: "GET",
+            headers: { Origin: "https://lab.ambulkar.com", "CF-Connecting-IP": "198.51.100.77" },
+        }),
+        enabled,
+        { store, sourcesFetchImpl, now: NOW },
+    );
+    check("sources rejects disallowed origin", badOrigin.status === 403 && (await badOrigin.json()).code === "ORIGIN_NOT_ALLOWED");
+
+    for (let i = 0; i < 8; i += 1) {
+        const slot = await handleDemoProxy(searchReq, enabled, { store, sourcesFetchImpl, now: NOW });
+        if (slot.status !== 200) check(`sources visitor slot ${i}`, false, JSON.stringify(await slot.json()));
+    }
+    const capped = await handleDemoProxy(searchReq, enabled, { store, sourcesFetchImpl, now: NOW });
+    check("sources enforces per-visitor daily cap without touching chat stats",
+        capped.status === 429 && (await capped.json()).code === "VISITOR_DAILY_CAP" && (await store.get("day:2026-12-10")) === null);
 }
 
 console.log(JSON.stringify({ ok: true, checks: checks.length }));

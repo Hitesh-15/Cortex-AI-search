@@ -162,6 +162,21 @@ console.log(JSON.stringify({
         csp = m.group(1)
         self.assertIn("default-src 'self'", csp)
         self.assertNotIn("unsafe-eval", csp.lower())
+        script_m = re.search(r"script-src\s+([^;]+)", csp, re.IGNORECASE)
+        self.assertIsNotNone(script_m, "index.html CSP must define script-src")
+        self.assertNotIn("unsafe-inline", script_m.group(1).lower(), "script-src must not allow 'unsafe-inline'")
+        self.assertNotIn("unsafe-eval", script_m.group(1).lower(), "script-src must not allow 'unsafe-eval'")
+
+        inline_handler_re = re.compile(
+            r"<[^>]*\son(?:click|change|submit|keydown|keyup|mousedown|mouseenter|mouseleave|mouseover|mouseout|dragover|dragleave|drop|input|focus|blur|load)\s*=",
+            re.IGNORECASE,
+        )
+        for p in [REPO_ROOT / "index.html", REPO_ROOT / "app.js"] + sorted((REPO_ROOT / "src").rglob("*.js")):
+            text = p.read_text(encoding="utf-8")
+            self.assertIsNone(
+                inline_handler_re.search(text),
+                f"Inline event handler attribute found in {p.relative_to(REPO_ROOT)}",
+            )
         conn_m = re.search(r"connect-src\s+([^;]+)", csp, re.IGNORECASE)
         self.assertIsNotNone(conn_m)
         connect_tokens = conn_m.group(1).split()
@@ -183,6 +198,119 @@ console.log(JSON.stringify({
         self.assertIn("connect-src 'self'", csp_hdr)
         self.assertIn("frame-ancestors 'none'", csp_hdr)
         self.assertNotIn("unsafe-eval", csp_hdr.lower())
+
+        import cortex_server
+        served_local = cortex_server._apply_local_server_csp(index_html.encode("utf-8")).decode("utf-8")
+        local_csp_m = re.search(
+            r'<meta\s+http-equiv="Content-Security-Policy"\s+content="([^"]+)"',
+            served_local,
+            re.IGNORECASE,
+        )
+        self.assertIsNotNone(local_csp_m)
+        local_csp = local_csp_m.group(1)
+        self.assertIn("https://www.gstatic.com", local_csp)
+        self.assertIn("https://identitytoolkit.googleapis.com", local_csp)
+        self.assertIn("http://localhost:11434", local_csp)
+        local_script_m = re.search(r"script-src\s+([^;]+)", local_csp, re.IGNORECASE)
+        self.assertIsNotNone(local_script_m)
+        self.assertNotIn("unsafe-inline", local_script_m.group(1).lower())
+        self.assertNotIn("unsafe-eval", local_csp.lower())
+
+    def test_sanitize_model_answer_fail_closed_and_trending_cards_escaped(self) -> None:
+        node = _node()
+        self.assertIsNotNone(node, "Node.js is required for JS fail-closed tests")
+        script = r"""
+const fs = require("fs");
+const vm = require("vm");
+const trendingGrid = { innerHTML: "", dataset: {}, querySelectorAll: () => [] };
+const ctx = {
+  console: { log: () => {}, warn: () => {}, error: () => {}, info: () => {} },
+  localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+  sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+  document: {
+    readyState: "complete",
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    getElementById: (id) => (id === "trendingCardsGrid" ? trendingGrid : null),
+    addEventListener: () => {},
+    createElement: () => ({})
+  },
+  navigator: {},
+  location: { origin: "https://ai.ambulkar.com", href: "https://ai.ambulkar.com/", search: "", hash: "" },
+  URL, Date, Math, JSON, AbortController,
+  setTimeout: () => 0, clearTimeout: () => {},
+  setInterval: () => 0, clearInterval: () => {},
+  addEventListener: () => {}, removeEventListener: () => {},
+  fetch: async () => ({ ok: false, status: 404, json: async () => ({}) }),
+  window: null
+};
+ctx.window = ctx;
+vm.createContext(ctx);
+for (const file of [
+  "src/verification/html_sanitizer.js",
+  "src/sandbox/code_sandbox.js",
+  "src/core/local_ai_gateway.js",
+  "app.js"
+]) {
+  vm.runInContext(fs.readFileSync(file, "utf8"), ctx);
+}
+
+// 1) Trending card XSS escaping (real desk rendering into #trendingCardsGrid)
+ctx.appState.activeFocusMode = "web";
+ctx.appState.dynamicSuggestions = {
+  web: [{
+    tagClass: "tech\" onclick=\"alert(1)",
+    icon: "fa-bolt\" onmouseover=\"alert(2)",
+    tagText: "<img src=x onerror=alert(3)>Tag",
+    title: "<script>alert(4)</script>Topic \"quoted\"",
+    meta: "<img src=y onerror=alert(5)>meta",
+    query: "<script>alert(6)</script>Prompt"
+  }]
+};
+ctx.renderSuggestedCards("web");
+const cardsHtml = trendingGrid.innerHTML;
+
+// 2) sanitizeModelAnswerHTML + isSafeHttpUrl + safeSanitizeGatewayHtml fail-closed when sanitizer is missing or throws
+delete ctx.CortexSanitizer;
+const missingSan = ctx.sanitizeModelAnswerHTML('<img src=x onerror=alert(7)><script>alert(8)</script>');
+const missingGatewaySan = ctx.safeSanitizeGatewayHtml('<img src=x onerror=alert(11)><script>alert(12)</script>');
+const failClosedJsUrl = ctx.isSafeHttpUrl("javascript:alert(13)");
+const failClosedHttpsUrl = ctx.isSafeHttpUrl("https://example.com/ok");
+ctx.CortexSanitizer = { sanitizeHTML: () => { throw new Error("boom"); }, isSafeUrl: () => { throw new Error("boom"); } };
+const throwingSan = ctx.sanitizeModelAnswerHTML('<img src=x onerror=alert(9)><script>alert(10)</script>');
+const throwingJsUrl = ctx.isSafeHttpUrl("javascript:alert(14)");
+
+// 3) Public code runner disabled without unsafe-eval
+(async () => {
+  const publicBlockHtml = ctx.CortexCodeSandbox.formatInteractiveBlock("console.log(1 + 1)", "javascript");
+  const publicExecOut = await ctx.CortexCodeSandbox.executeCode("console.log(1 + 1)");
+  console.log(JSON.stringify({ cardsHtml, missingSan, missingGatewaySan, throwingSan, failClosedJsUrl, failClosedHttpsUrl, throwingJsUrl, publicBlockHtml, publicExecOut }));
+})();
+"""
+        res = subprocess.run([node, "-e", script], cwd=REPO_ROOT, capture_output=True, text=True, check=False)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        out = json.loads(res.stdout.strip().splitlines()[-1])
+
+        self.assertTrue(out["cardsHtml"].strip(), "renderSuggestedCards must populate #trendingCardsGrid")
+        self.assertIn("Topic", out["cardsHtml"])
+        cards_low = out["cardsHtml"].lower()
+        self.assertNotIn("<script", cards_low)
+        self.assertNotIn("<img", cards_low)
+        self.assertNotRegex(cards_low, re.compile(r"<[^>]*\son[a-z]+\s*="))
+
+        for label in ("missingSan", "missingGatewaySan", "throwingSan"):
+            esc_val = out[label]
+            self.assertNotIn("<", esc_val, f"{label} leaked raw tag: {esc_val}")
+            self.assertIn("&lt;script&gt;", esc_val.lower())
+            self.assertIn("&lt;img ", esc_val.lower())
+
+        self.assertFalse(out["failClosedJsUrl"])
+        self.assertTrue(out["failClosedHttpsUrl"])
+        self.assertFalse(out["throwingJsUrl"])
+        self.assertIn("Code runner is available only on the owner's laptop.", out["publicBlockHtml"])
+        self.assertIn("disabled", out["publicBlockHtml"])
+        self.assertFalse(out["publicExecOut"]["success"])
+        self.assertIn("Code runner is available only on the owner's laptop.", out["publicExecOut"]["output"])
 
 
 if __name__ == "__main__":

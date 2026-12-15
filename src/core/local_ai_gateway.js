@@ -8,6 +8,21 @@
  * Browser calls are rejected until that process allows this site's origin.
  */
 
+function safeSanitizeGatewayHtml(html) {
+    const raw = String(html == null ? '' : html);
+    try {
+        if (typeof CortexSanitizer !== 'undefined' && typeof CortexSanitizer.sanitizeHTML === 'function') {
+            return CortexSanitizer.sanitizeHTML(raw);
+        }
+    } catch (e) {}
+    return raw
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
 class CortexLocalAIGatewayEngine {
     constructor() {
         this.STORAGE_KEY = 'cortex_local_ai_config';
@@ -539,9 +554,7 @@ class CortexLocalAIGatewayEngine {
             const fallbackSafe = (t) => (typeof CortexSanitizer !== 'undefined' && CortexSanitizer.escapeHTML)
                 ? CortexSanitizer.escapeHTML(t)
                 : String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-            const safeFormatted = (html) => (typeof CortexSanitizer !== 'undefined' && CortexSanitizer.sanitizeHTML)
-                ? CortexSanitizer.sanitizeHTML(html)
-                : html;
+            const safeFormatted = (html) => safeSanitizeGatewayHtml(html);
             const formatted = typeof formatAIResponseHTML === 'function' ? safeFormatted(formatAIResponseHTML(local.text)) : fallbackSafe(local.text);
             const resolvedModel = local.modelUsed || model;
             return {
@@ -728,9 +741,7 @@ class CortexLocalAIGatewayEngine {
         const fallbackSafe = (t) => (typeof CortexSanitizer !== 'undefined' && CortexSanitizer.escapeHTML)
             ? CortexSanitizer.escapeHTML(t)
             : String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-        const safeFormatted = (html) => (typeof CortexSanitizer !== 'undefined' && CortexSanitizer.sanitizeHTML)
-            ? CortexSanitizer.sanitizeHTML(html)
-            : html;
+        const safeFormatted = (html) => safeSanitizeGatewayHtml(html);
         const formatted = typeof formatAIResponseHTML === 'function' ? safeFormatted(formatAIResponseHTML(text, sources)) : fallbackSafe(text);
         const statusLine = 'Answered by your laptop';
         const safeStatus = typeof escapeHTML === 'function' ? escapeHTML(statusLine) : statusLine;
@@ -786,9 +797,7 @@ class CortexLocalAIGatewayEngine {
             const fallbackSafe = (t) => (typeof CortexSanitizer !== 'undefined' && CortexSanitizer.escapeHTML)
                 ? CortexSanitizer.escapeHTML(t)
                 : String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-            const safeFormatted = (html) => (typeof CortexSanitizer !== 'undefined' && CortexSanitizer.sanitizeHTML)
-                ? CortexSanitizer.sanitizeHTML(html)
-                : html;
+            const safeFormatted = (html) => safeSanitizeGatewayHtml(html);
             const formatted = typeof formatAIResponseHTML === 'function' ? safeFormatted(formatAIResponseHTML(text, sources)) : fallbackSafe(text);
             const statusLine = 'Live Intelligence';
             const safeStatus = typeof escapeHTML === 'function' ? escapeHTML(statusLine) : statusLine;
@@ -855,9 +864,7 @@ class CortexLocalAIGatewayEngine {
                     const fallbackSafe = (t) => (typeof CortexSanitizer !== 'undefined' && CortexSanitizer.escapeHTML)
                         ? CortexSanitizer.escapeHTML(t)
                         : String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-                    const safeFormatted = (html) => (typeof CortexSanitizer !== 'undefined' && CortexSanitizer.sanitizeHTML)
-                        ? CortexSanitizer.sanitizeHTML(html)
-                        : html;
+                    const safeFormatted = (html) => safeSanitizeGatewayHtml(html);
                     const formatted = typeof formatAIResponseHTML === 'function' ? safeFormatted(formatAIResponseHTML(backendRes.text)) : fallbackSafe(backendRes.text);
                     return {
                         active: true,
@@ -1023,9 +1030,7 @@ class CortexLocalAIGatewayEngine {
                 const fallbackSafe = (t) => (typeof CortexSanitizer !== 'undefined' && CortexSanitizer.escapeHTML)
                     ? CortexSanitizer.escapeHTML(t)
                     : String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-                const safeFormatted = (html) => (typeof CortexSanitizer !== 'undefined' && CortexSanitizer.sanitizeHTML)
-                    ? CortexSanitizer.sanitizeHTML(html)
-                    : html;
+                const safeFormatted = (html) => safeSanitizeGatewayHtml(html);
                 const formatted = typeof formatAIResponseHTML === 'function' ? safeFormatted(formatAIResponseHTML(orRes.text, sources)) : fallbackSafe(orRes.text);
                 return {
                     active: true,
@@ -1100,9 +1105,7 @@ class CortexLocalAIGatewayEngine {
                 const fallbackSafe = (t) => (typeof CortexSanitizer !== 'undefined' && CortexSanitizer.escapeHTML)
                     ? CortexSanitizer.escapeHTML(t)
                     : String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-                const safeFormatted = (html) => (typeof CortexSanitizer !== 'undefined' && CortexSanitizer.sanitizeHTML)
-                    ? CortexSanitizer.sanitizeHTML(html)
-                    : html;
+                const safeFormatted = (html) => safeSanitizeGatewayHtml(html);
                 const formatted = typeof formatAIResponseHTML === 'function' ? safeFormatted(formatAIResponseHTML(backendRes.text)) : fallbackSafe(backendRes.text);
                 return {
                     active: true,

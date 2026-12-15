@@ -141,6 +141,40 @@ const DEMO_PROXY_BASE_URL = "https://cortex-demo-proxy.ambulkar.workers.dev";
         }
     }
 
+    async function sources(params = {}) {
+        const base = baseUrl();
+        if (!base) {
+            return { ok: false, code: "DEMO_DISABLED", sources: [], items: [] };
+        }
+        const kind = String(params.kind || "search").trim().toLowerCase();
+        const mode = String(params.mode || "web").trim().toLowerCase();
+        const q = String(params.q || "").trim();
+        const qs = new URLSearchParams({ kind, mode });
+        if (q) qs.set("q", q);
+        try {
+            const res = await fetch(base + "/api/demo/sources?" + qs.toString(), { method: "GET", cache: "no-store" });
+            const data = await res.json();
+            if (data && typeof data === "object" && data.ok) {
+                return {
+                    ok: true,
+                    kind: data.kind || kind,
+                    mode: data.mode || mode,
+                    sources: Array.isArray(data.sources) ? data.sources : [],
+                    items: Array.isArray(data.items) ? data.items : [],
+                    cached: Boolean(data.cached),
+                };
+            }
+            return {
+                ok: false,
+                code: (data && data.code) || "SOURCES_UNAVAILABLE",
+                sources: [],
+                items: [],
+            };
+        } catch (e) {
+            return { ok: false, code: "SOURCES_UNAVAILABLE", sources: [], items: [] };
+        }
+    }
+
     function renderStatus(data) {
         const el = typeof document !== "undefined" ? document.getElementById("demoStatusText") : null;
         const panel = typeof document !== "undefined" ? document.getElementById("demoStatusPanel") : null;
@@ -189,6 +223,7 @@ const DEMO_PROXY_BASE_URL = "https://cortex-demo-proxy.ambulkar.workers.dev";
         status,
         tickers,
         models,
+        sources,
         refreshStatusPanel,
         VISITOR_MODELS,
     };

@@ -128,6 +128,22 @@ _FINANCE_ENTITY_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 
 
+def _apply_local_server_csp(html_bytes: bytes) -> bytes:
+    """Relax only script/connect directives for local server runtimes (Firebase Auth + Ollama); never allow unsafe-inline/eval."""
+    text = html_bytes.decode("utf-8")
+    text = text.replace(
+        "script-src 'self' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com;",
+        "script-src 'self' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://www.gstatic.com;",
+        1,
+    )
+    text = text.replace(
+        "connect-src 'self' https://cortex-demo-proxy.ambulkar.workers.dev https://*.ts.net;",
+        "connect-src 'self' https://cortex-demo-proxy.ambulkar.workers.dev https://*.ts.net https://identitytoolkit.googleapis.com https://securetoken.googleapis.com http://localhost:11434 http://127.0.0.1:11434;",
+        1,
+    )
+    return text.encode("utf-8")
+
+
 def _fetch_live_finance_trending_cards() -> list[dict[str, Any]]:
     """Fetch broad live market headlines via Yahoo Finance RSS using the same benchmark basket as the web client (10-min TTL)."""
     now = time.time()
@@ -377,13 +393,13 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
             )
             return None
         expected_token = (getattr(self.ctx.config, "owner_api_token", "") or "").strip()
-        if not expected_token:
+        if not expected_token or len(expected_token) < 32:
             self._send_json(
                 503,
                 format_error(
                     "OWNER_TOKEN_NOT_CONFIGURED",
-                    "Owner device token is not configured on this server.",
-                    "Set CORTEX_OWNER_TOKEN in your local .env and restart cortex_server.py.",
+                    "Owner device token is not configured (minimum 32 characters required).",
+                    "Set CORTEX_OWNER_TOKEN (at least 32 characters) in your local .env and restart cortex_server.py.",
                 ),
             )
             return None
@@ -394,17 +410,17 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
                 format_error(
                     "OWNER_TOKEN_REQUIRED",
                     "Owner device token header (X-Cortex-Owner-Token) is required.",
-                    "Enter your Owner Device Token in Cortex Settings next to your Laptop Tailscale URL.",
+                    "Enter your Owner Device Token (32+ chars) in Cortex Settings next to your Laptop Tailscale URL.",
                 ),
             )
             return None
-        if not hmac.compare_digest(provided_token.encode("utf-8"), expected_token.encode("utf-8")):
+        if len(provided_token) < 32 or not hmac.compare_digest(provided_token.encode("utf-8"), expected_token.encode("utf-8")):
             self._send_json(
                 403,
                 format_error(
                     "OWNER_TOKEN_INVALID",
                     "Invalid owner device token.",
-                    "Ensure the Owner Device Token in Settings matches CORTEX_OWNER_TOKEN in .env.",
+                    "Ensure the Owner Device Token (32+ chars) in Settings matches CORTEX_OWNER_TOKEN in .env.",
                 ),
             )
             return None
@@ -619,6 +635,7 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
         mime, _ = mimetypes.guess_type(str(target))
         content = target.read_bytes()
         if clean == "index.html":
+            content = _apply_local_server_csp(content)
             content = content.replace(b"</head>", b'<meta name="cortex-backend" content="private-assistant">\n</head>', 1)
         self.send_response(200)
         self.send_header("Content-Type", mime or "application/octet-stream")

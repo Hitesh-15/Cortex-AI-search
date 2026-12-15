@@ -14,8 +14,45 @@ const OWNER_BACKEND_BASE_URL = "";
     const CHAT_MS = 20000;
     const CACHE_MS = 15000;
     const TAILNET_HOST_RE = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+\.ts\.net$/i;
+    const MIN_OWNER_TOKEN_LENGTH = 32;
+    const DEMO_PROXY_ORIGIN = "https://cortex-demo-proxy.ambulkar.workers.dev";
     let probeCache = { at: 0, ok: false };
     let syncing = false;
+
+    function applyTightenedOwnerConnectCsp() {
+        try {
+            if (!root || !root.document || !root.document.head || typeof root.document.createElement !== "function") {
+                return false;
+            }
+            const locHost = String((root.location && root.location.hostname) || "").toLowerCase();
+            if (locHost === "localhost" || locHost === "127.0.0.1") {
+                return false;
+            }
+            const cleanBase = baseUrl();
+            if (!cleanBase || !/^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)+\.ts\.net$/i.test(cleanBase)) {
+                return false;
+            }
+            let meta = typeof root.document.querySelector === "function"
+                ? root.document.querySelector('meta[data-cortex-owner-csp="1"]')
+                : null;
+            if (!meta) {
+                meta = root.document.createElement("meta");
+                if (typeof meta.setAttribute === "function") {
+                    meta.setAttribute("http-equiv", "Content-Security-Policy");
+                    meta.setAttribute("data-cortex-owner-csp", "1");
+                }
+                if (typeof root.document.head.appendChild === "function") {
+                    root.document.head.appendChild(meta);
+                }
+            }
+            if (meta && typeof meta.setAttribute === "function") {
+                meta.setAttribute("content", `connect-src 'self' ${DEMO_PROXY_ORIGIN} ${cleanBase}`);
+            }
+            return true;
+        } catch (e) {
+            return false;
+        }
+    }
 
     function normalizeOwnerBackendUrl(raw) {
         const text = String(raw || "").trim();
@@ -69,17 +106,20 @@ const OWNER_BACKEND_BASE_URL = "";
             }
         } catch (e) {}
         probeCache = { at: 0, ok: false };
+        applyTightenedOwnerConnectCsp();
         return { ok: true, url: clean, error: "" };
     }
 
     function ownerToken() {
         const hasOverride = root && Object.prototype.hasOwnProperty.call(root, "CORTEX_OWNER_BACKEND_TOKEN");
         if (hasOverride) {
-            return String(root.CORTEX_OWNER_BACKEND_TOKEN || "").trim();
+            const ov = String(root.CORTEX_OWNER_BACKEND_TOKEN || "").trim();
+            return ov.length >= MIN_OWNER_TOKEN_LENGTH ? ov : "";
         }
         try {
             if (typeof localStorage !== "undefined" && localStorage) {
-                return String(localStorage.getItem(TOKEN_STORAGE_KEY) || "").trim();
+                const stored = String(localStorage.getItem(TOKEN_STORAGE_KEY) || "").trim();
+                return stored.length >= MIN_OWNER_TOKEN_LENGTH ? stored : "";
             }
         } catch (e) {}
         return "";
@@ -87,10 +127,10 @@ const OWNER_BACKEND_BASE_URL = "";
 
     function saveOwnerToken(raw) {
         const clean = String(raw || "").replace(/[\r\n]/g, "").trim();
-        if (!clean || /\s/.test(clean)) {
+        if (!clean || /\s/.test(clean) || clean.length < MIN_OWNER_TOKEN_LENGTH) {
             return {
                 ok: false,
-                error: "Enter a non-empty owner device token (no spaces).",
+                error: `Owner device token must be at least ${MIN_OWNER_TOKEN_LENGTH} characters (no spaces).`,
             };
         }
         try {
@@ -140,23 +180,43 @@ const OWNER_BACKEND_BASE_URL = "";
         };
     }
 
+    function failClosedEscape(val) {
+        return String(val == null ? "" : val)
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#39;");
+    }
+
     function sanitizeSyncedStep(step) {
         if (!step || typeof step !== "object") return step;
         const copy = Object.assign({}, step);
         const san = root && root.CortexSanitizer;
         if (typeof copy.answer === "string") {
-            copy.answer = (san && typeof san.sanitizeHTML === "function")
-                ? san.sanitizeHTML(copy.answer)
-                : copy.answer.replace(/<script[\s\S]*?<\/script>/gi, "").replace(/\son\w+\s*=/gi, " data-blocked=");
+            let safeAnswer = null;
+            try {
+                if (san && typeof san.sanitizeHTML === "function") {
+                    safeAnswer = san.sanitizeHTML(copy.answer);
+                }
+            } catch (e) {
+                safeAnswer = null;
+            }
+            copy.answer = safeAnswer !== null ? safeAnswer : failClosedEscape(copy.answer);
         }
         if (Array.isArray(copy.sources)) {
             copy.sources = copy.sources.map((src) => {
                 if (!src || typeof src !== "object") return src;
                 const sCopy = Object.assign({}, src);
                 const rawUrl = String(sCopy.url || "").trim();
-                const isSafe = (san && typeof san.isSafeUrl === "function")
-                    ? san.isSafeUrl(rawUrl)
-                    : /^https?:\/\//i.test(rawUrl);
+                let isSafe = false;
+                try {
+                    isSafe = (san && typeof san.isSafeUrl === "function")
+                        ? san.isSafeUrl(rawUrl)
+                        : /^https?:\/\//i.test(rawUrl);
+                } catch (e) {
+                    isSafe = false;
+                }
                 if (!isSafe) {
                     sCopy.url = "#";
                 }
@@ -349,10 +409,14 @@ const OWNER_BACKEND_BASE_URL = "";
         }).catch(() => setSyncLabel("sync paused"));
     }
 
+    applyTightenedOwnerConnectCsp();
+
     root.CortexOwnerBackend = {
         STORAGE_KEY,
         TOKEN_STORAGE_KEY,
+        MIN_OWNER_TOKEN_LENGTH,
         normalizeOwnerBackendUrl,
+        applyTightenedOwnerConnectCsp,
         baseUrl,
         saveBaseUrl,
         clearBaseUrl,

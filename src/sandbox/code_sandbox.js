@@ -4,6 +4,20 @@
  */
 
 class CortexCodeSandbox {
+    static isOwnerLaptopRuntime() {
+        try {
+            if (typeof document === 'undefined' || typeof window === 'undefined' || !window.location) {
+                return false;
+            }
+            const hasBackendMeta = Boolean(document.querySelector('meta[name="cortex-backend"]'));
+            if (!hasBackendMeta) return false;
+            const host = String(window.location.hostname || '').toLowerCase();
+            return host === 'localhost' || host === '127.0.0.1' || host.endsWith('.ts.net');
+        } catch (e) {
+            return false;
+        }
+    }
+
     /**
      * Safely execute code in-browser and capture standard output
      * @param {string} code - Code string to execute
@@ -11,6 +25,13 @@ class CortexCodeSandbox {
      * @returns {Object} Execution result with stdout, return value, and latency
      */
     static async executeCode(code, language = 'javascript') {
+        if (!CortexCodeSandbox.isOwnerLaptopRuntime()) {
+            return {
+                success: false,
+                output: "Code runner is available only on the owner's laptop.",
+                executionMs: 0
+            };
+        }
         if (!code || typeof code !== 'string') {
             return { success: false, output: 'Error: No code provided to execute.' };
         }
@@ -126,10 +147,18 @@ class CortexCodeSandbox {
         const displayLang = cleanLang === 'js' ? 'JavaScript' : (cleanLang === 'py' ? 'Python' : cleanLang.toUpperCase());
         const isRunnable = cleanLang === 'javascript' || cleanLang === 'js' || cleanLang === 'python' || cleanLang === 'py';
 
+        const ownerRuntime = CortexCodeSandbox.isOwnerLaptopRuntime();
         const runButtonHtml = isRunnable
-            ? `<button type="button" class="btn-code-action btn-code-run" data-code-action="run" data-code-id="${id}" data-code-lang="${cleanLang}" title="Run code in browser sandbox">
-                    <i class="fa-solid fa-play text-emerald"></i> <span>Run in Sandbox</span>
-               </button>`
+            ? (ownerRuntime
+                ? `<button type="button" class="btn-code-action btn-code-run" data-code-action="run" data-code-id="${id}" data-code-lang="${cleanLang}" title="Run code in browser sandbox">
+                        <i class="fa-solid fa-play text-emerald"></i> <span>Run in Sandbox</span>
+                   </button>`
+                : `<button type="button" class="btn-code-action btn-code-run" disabled title="Code runner is available only on the owner's laptop">
+                        <i class="fa-solid fa-lock text-muted"></i> <span>Laptop Only</span>
+                   </button>`)
+            : '';
+        const publicNoticeHtml = (isRunnable && !ownerRuntime)
+            ? `<div class="cortex-code-public-notice" style="padding: 6px 12px; font-size: 0.76rem; color: #fbbf24; background: rgba(245, 158, 11, 0.08); border-bottom: 1px solid rgba(245, 158, 11, 0.25);">Code runner is available only on the owner's laptop.</div>`
             : '';
 
         // Escape HTML for safe rendering
@@ -152,6 +181,7 @@ class CortexCodeSandbox {
                         </button>
                     </div>
                 </div>
+                ${publicNoticeHtml}
                 <pre class="cortex-code-pre"><code id="${id}_content" class="cortex-code-body language-${cleanLang}">${escapedCode}</code></pre>
                 <div id="${id}_terminal" class="cortex-code-terminal" style="display: none;">
                     <div class="cortex-terminal-header">
@@ -174,6 +204,14 @@ class CortexCodeSandbox {
         const timeEl = document.getElementById(`${id}_exec_time`);
 
         if (!contentEl || !terminalEl || !stdoutEl) return;
+
+        if (!CortexCodeSandbox.isOwnerLaptopRuntime()) {
+            terminalEl.style.display = 'block';
+            stdoutEl.textContent = "Code runner is available only on the owner's laptop.";
+            stdoutEl.className = 'cortex-terminal-stdout error';
+            if (timeEl) timeEl.textContent = '';
+            return;
+        }
 
         const rawCode = contentEl.textContent || '';
         terminalEl.style.display = 'block';

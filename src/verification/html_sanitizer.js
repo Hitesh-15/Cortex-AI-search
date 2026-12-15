@@ -45,7 +45,10 @@
         "class", "title", "role", "tabindex", "aria-label", "aria-hidden",
         "data-source-num", "data-followup-query", "data-code-action",
         "data-code-id", "data-code-lang", "data-thread-id",
-        "data-status-mode", "data-footer"
+        "data-status-mode", "data-footer",
+        "data-action", "data-step-id", "data-deck-id", "data-tab",
+        "data-slide-idx", "data-slide-delta", "data-target-id",
+        "data-query", "data-desk"
     ]);
 
     const SVG_ALLOWED_ATTRS = new Set([
