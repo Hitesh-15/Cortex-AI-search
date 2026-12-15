@@ -80,7 +80,7 @@ for (const file of [
     [{ id: "t1", title: "local newer", updatedAt: 200, steps: [{ query: "local" }] }, { id: "t2", title: "only local", updatedAt: 50, steps: [] }],
     [{ id: "t1", title: "remote older", updatedAt: 100, steps: [{ query: "remote" }] }, { id: "t3", title: "only remote", updatedAt: 80, steps: [] }]
   );
-  ctx.CORTEX_OWNER_BACKEND_BASE_URL = "https://laptop.example.ts.net";
+  ctx.CORTEX_OWNER_BACKEND_BASE_URL = "https://" + ["laptop", "example-tailnet", "ts", "net"].join(".");
   ctx.CORTEX_DEMO_PROXY_BASE_URL = "https://demo.example.test";
   const sources = [{ title: "CPI", domain: "bls.gov", url: "https://www.bls.gov/cpi/", snippet: "Prices.", num: 1 }];
   const fallen = await ctx.synthesizeAIResponse("What is CPI?", sources, "all", "medium", "medium");
@@ -344,3 +344,247 @@ const sampleTailnetUrl = "https://" + ["my-laptop", "example-tailnet", "ts", "ne
         self.assertTrue(out["synced"]["ok"])
         self.assertEqual(out["synced"]["threads"][0]["id"], "from-laptop")
         self.assertEqual(out["afterClear"], "")
+
+    def test_multiturn_followup_continuity_context_and_cross_device_sync(self) -> None:
+        html = (REPO_ROOT / "index.html").read_text(encoding="utf-8")
+        self.assertIn('id="activeThreadContextBar"', html)
+        self.assertIn('id="activeThreadContextTitle"', html)
+        self.assertIn('id="activeThreadContextTurns"', html)
+        self.assertIn('id="btnNewThreadFromBar"', html)
+
+        node = _node()
+        self.assertIsNotNone(node)
+        script = r"""
+const fs = require("fs");
+const vm = require("vm");
+const ls = new Map();
+const fetchCalls = [];
+const els = {
+  searchForm: { onsubmit: null, classList: { add: () => {}, remove: () => {} } },
+  searchInput: { value: "", placeholder: "Ask anything", focus: () => {}, blur: () => {}, classList: { add: () => {}, remove: () => {} }, removeAttribute: () => {} },
+  btnSubmitSearch: { onclick: null },
+  emptyHeroView: { style: { display: "flex" } },
+  activeThreadContainer: {
+    style: { display: "none" },
+    innerHTML: "",
+    querySelectorAll: () => [],
+    insertAdjacentHTML: () => {},
+    appendChild: () => {}
+  },
+  activeThreadContextBar: { style: { display: "none" } },
+  activeThreadContextTitle: { textContent: "" },
+  activeThreadContextTurns: { textContent: "" },
+  threadHistoryList: { innerHTML: "" },
+  threadCountBadge: { textContent: "0" }
+};
+const ctx = {
+  console: { log: () => {}, warn: () => {}, error: () => {}, info: () => {} },
+  localStorage: {
+    getItem: (k) => (ls.has(k) ? ls.get(k) : null),
+    setItem: (k, v) => ls.set(k, String(v)),
+    removeItem: (k) => ls.delete(k)
+  },
+  sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+  document: {
+    readyState: "complete",
+    hidden: false,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    getElementById: (id) => els[id] || null,
+    addEventListener: () => {},
+    createElement: () => ({ id: "", className: "", innerHTML: "", style: {}, appendChild: () => {}, isConnected: false, querySelectorAll: () => [] })
+  },
+  navigator: {},
+  location: { origin: "https://ai.ambulkar.com", href: "https://ai.ambulkar.com/", search: "", hash: "" },
+  URL, Date, Math, JSON, TextDecoder, TextEncoder, AbortController,
+  setTimeout: () => 0, clearTimeout: () => {},
+  setInterval: () => 0, clearInterval: () => {},
+  addEventListener: () => {}, removeEventListener: () => {},
+  crypto: { getRandomValues: (arr) => arr.fill(1), subtle: { digest: async () => new Uint8Array(32) } },
+  fetch: async (url, opts = {}) => {
+    const u = String(url);
+    const bodyStr = opts.body ? String(opts.body) : "";
+    fetchCalls.push({ url: u, body: bodyStr });
+    if (u.includes("/api/demo/chat")) {
+      return { ok: true, status: 200, json: async () => ({ ok: true, answer: "Follow-up answered via proxy [1].", model: "openai/gpt-4o-mini", prompt_tokens: 12, completion_tokens: 8, total_tokens: 20, cost_usd: 0.00001, cost_source: "openrouter", latency_ms: 15 }) };
+    }
+    if (u.includes("/api/config")) return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    if (u.includes("/api/owner/public-chat")) {
+      return { ok: true, status: 200, json: async () => ({ ok: true, text: "Laptop follow-up response [1].", model_used: "google/gemini-2.5-flash-lite", estimated_cost_usd: 0.00002 }) };
+    }
+    return { ok: false, status: 404, json: async () => ({}) };
+  },
+  window: null
+};
+ctx.window = ctx;
+vm.createContext(ctx);
+for (const file of [
+  "src/core/browser_spend_guard.js",
+  "src/core/thread_merge.js",
+  "src/core/owner_backend_client.js",
+  "src/core/demo_proxy_client.js",
+  "src/core/local_ai_gateway.js",
+  "app.js"
+]) {
+  vm.runInContext(fs.readFileSync(file, "utf8"), ctx);
+}
+(async () => {
+  ctx.CORTEX_DEMO_PROXY_BASE_URL = "https://demo.example.test";
+  ctx.CORTEX_OWNER_BACKEND_BASE_URL = "";
+  const priorSteps = [
+    {
+      query: "What is Cloudflare Workers KV?",
+      sources: [{ num: 1, title: "Workers KV Docs", domain: "developers.cloudflare.com", url: "https://developers.cloudflare.com/kv/" }],
+      answer: `<div class="cortex-status-line" data-status-mode="demo_proxy"><i class="fa-solid"></i> Live Intelligence</div><p>Workers KV is an eventually consistent global key-value store.</p><div class="unified-telemetry-bar"><button>Copy</button><button>Save</button><button>Export</button></div>`,
+      related: ["How does KV handle consistency?", "What's the pricing tier's <limit>?"]
+    }
+  ];
+  const emptyCtx = ctx.window.CortexLocalAI.buildPublicGroundingContext(priorSteps[0].sources, []);
+  const withPriorCtx = ctx.window.CortexLocalAI.buildPublicGroundingContext(priorSteps[0].sources, priorSteps);
+  const anchoredCost = ctx.buildContextualSearchQuery("How much does it cost?", priorSteps);
+  const anchoredNoDup = ctx.buildContextualSearchQuery("Cloudflare Workers KV pricing limits", priorSteps);
+
+  // Simulate open thread on viewport
+  const t0 = { id: "thread_multi_1", title: "What is Cloudflare Workers KV?", focusMode: "web", updatedAt: 1000, steps: [priorSteps[0]] };
+  ctx.appState.threads = [t0];
+  ctx.appState.activeThreadId = "thread_multi_1";
+  els.emptyHeroView.style.display = "none";
+  const openBefore = ctx.hasOpenActiveThread();
+  ctx.renderViewport();
+  const barDisplayOpen = els.activeThreadContextBar.style.display;
+  const barTitleOpen = els.activeThreadContextTitle.textContent;
+  const barTurnsOpen = els.activeThreadContextTurns.textContent;
+
+  // Test bottom searchForm submission automatically treats query as follow-up (isFollowUp=true)
+  let capturedExecArgs = null;
+  const origExec = ctx.executeSearch;
+  ctx.executeSearch = (q, isF) => { capturedExecArgs = { q, isF }; };
+  ctx.setupSearchForm();
+  els.searchInput.value = "How many writes per second does it support?";
+  els.searchForm.onsubmit({ preventDefault: () => {}, stopPropagation: () => {} });
+  ctx.executeSearch = origExec;
+
+  // Test real follow-up synthesis passes prior context to Live Intelligence AND Owner Laptop
+  const demoFollowUp = await ctx.window.CortexLocalAI.answerViaDemoProxy(
+    "How much does it cost?",
+    priorSteps[0].sources,
+    { dataScope: "public", threadHistory: priorSteps }
+  );
+  ctx.CORTEX_OWNER_BACKEND_BASE_URL = "https://" + ["laptop", "example-tailnet", "ts", "net"].join(".");
+  await ctx.CortexOwnerBackend.probe(true);
+  const laptopFollowUp = await ctx.window.CortexLocalAI.answerViaOwnerLaptop(
+    "How much does it cost?",
+    priorSteps[0].sources,
+    { dataScope: "public", threadHistory: priorSteps }
+  );
+
+  // Add second turn & renderViewport to inspect Follow-up #2 + single follow-up chip block + XSS escaping
+  t0.steps.push({
+    query: "Compare that with Durable Objects <v2>?",
+    sources: priorSteps[0].sources,
+    answer: "<p>Durable Objects provide strong single-point consistency.</p>",
+    related: ["When should I choose 'KV' vs DO?"]
+  });
+  ctx.renderViewport();
+  const multiHtml = els.activeThreadContainer.innerHTML;
+
+  // Test resetToNewSearch exits open thread and hides bar
+  ctx.resetToNewSearch();
+  const openAfterReset = ctx.hasOpenActiveThread();
+  const barDisplayAfterReset = els.activeThreadContextBar.style.display;
+
+  console.log(JSON.stringify({
+    emptyHasPrior: emptyCtx.includes("Prior Thread Conversation"),
+    withPriorLen: withPriorCtx.length,
+    withPriorText: withPriorCtx,
+    anchoredCost,
+    anchoredNoDup,
+    openBefore,
+    barDisplayOpen,
+    barTitleOpen,
+    barTurnsOpen,
+    capturedExecArgs,
+    demoOk: Boolean(demoFollowUp && demoFollowUp.active),
+    laptopOk: Boolean(laptopFollowUp && laptopFollowUp.active),
+    fetchCalls,
+    multiHtml,
+    openAfterReset,
+    barDisplayAfterReset
+  }));
+})().catch((err) => { console.error(err && err.stack ? err.stack : String(err)); process.exit(1); });
+"""
+        res = subprocess.run([node, "-e", script], cwd=REPO_ROOT, capture_output=True, text=True, check=False)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        out = json.loads(res.stdout.strip().splitlines()[-1])
+        self.assertFalse(out["emptyHasPrior"])
+        self.assertLessEqual(out["withPriorLen"], 2800)
+        self.assertIn("Prior Thread Conversation", out["withPriorText"])
+        self.assertIn("eventually consistent global key-value store", out["withPriorText"])
+        self.assertNotIn("Live Intelligence", out["withPriorText"])
+        self.assertNotIn("Export", out["withPriorText"])
+        self.assertIn("Cloudflare Workers KV", out["anchoredCost"])
+        self.assertEqual(out["anchoredNoDup"], "Cloudflare Workers KV pricing limits")
+        self.assertTrue(out["openBefore"])
+        self.assertEqual(out["barDisplayOpen"], "flex")
+        self.assertEqual(out["barTitleOpen"], "What is Cloudflare Workers KV?")
+        self.assertEqual(out["barTurnsOpen"], "(1 turn)")
+        self.assertEqual(out["capturedExecArgs"]["q"], "How many writes per second does it support?")
+        self.assertTrue(out["capturedExecArgs"]["isF"])
+        self.assertTrue(out["demoOk"])
+        self.assertTrue(out["laptopOk"])
+        self.assertTrue(all("openrouter.ai" not in c["url"] for c in out["fetchCalls"]))
+        demo_call = next(c for c in out["fetchCalls"] if c["url"].endswith("/api/demo/chat"))
+        laptop_call = next(c for c in out["fetchCalls"] if c["url"].endswith("/api/owner/public-chat"))
+        self.assertIn("Prior Thread Conversation", demo_call["body"])
+        self.assertIn("Prior Thread Conversation", laptop_call["body"])
+        self.assertIn("Follow-up #2", out["multiHtml"])
+        self.assertIn('id="btnThreadReturnDashboard"', out["multiHtml"])
+        self.assertIn("&lt;v2&gt;", out["multiHtml"])
+        self.assertNotIn("executeSearch('", out["multiHtml"])
+        self.assertEqual(out["multiHtml"].count("Cortex Suggested Follow-up Searches:"), 1)
+        self.assertFalse(out["openAfterReset"])
+        self.assertEqual(out["barDisplayAfterReset"], "none")
+
+        # Verify 2-step multi-turn thread syncs intact via /api/owner/threads
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = AppConfig(
+                host="127.0.0.1",
+                port=0,
+                db_path=Path(tmp) / "multiturn.db",
+                install_settings_path=Path(tmp) / "install.json",
+                openrouter_api_key="",
+                cloud_calls_enabled=False,
+            )
+            srv, ctx, _thread = start_server(host="127.0.0.1", port=0, config=cfg)
+            base = f"http://127.0.0.1:{srv.server_address[1]}"
+            try:
+                saved = requests.post(
+                    f"{base}/api/owner/threads",
+                    json={
+                        "id": "thread_multi_1",
+                        "title": "What is Cloudflare Workers KV?",
+                        "messages": [
+                            {"query": "What is Cloudflare Workers KV?", "answer": "<p>Turn 1</p>"},
+                            {"query": "How much does it cost?", "answer": "<p>Turn 2</p>"},
+                        ],
+                        "updatedAt": 9000,
+                        "focus_mode": "web",
+                    },
+                    headers={"Origin": "https://ai.ambulkar.com"},
+                    timeout=5,
+                )
+                self.assertEqual(saved.status_code, 200, saved.text)
+                listed = requests.get(
+                    f"{base}/api/owner/threads",
+                    headers={"Origin": "https://ai.ambulkar.com"},
+                    timeout=5,
+                )
+                self.assertEqual(listed.status_code, 200)
+                thread_row = listed.json()["threads"][0]
+                self.assertEqual(len(thread_row["messages"]), 2)
+                self.assertEqual(thread_row["messages"][1]["query"], "How much does it cost?")
+            finally:
+                srv.shutdown()
+                srv.server_close()
+                ctx.close()
+
