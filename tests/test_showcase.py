@@ -237,6 +237,35 @@ class ShowcaseIsolationAndHubTest(unittest.TestCase):
             self.assertNotIn("Outline (Phase A Draft)", txt)
             self.assertNotIn("UNVERIFIED", txt.upper())
 
+    def test_firebase_hosting_config_isolated_to_showcase_site(self) -> None:
+        firebase_json = REPO_ROOT / "firebase.json"
+        self.assertTrue(firebase_json.exists(), "firebase.json is required for lab.ambulkar.com deploy")
+        raw_cfg = firebase_json.read_text(encoding="utf-8")
+        self.assertNotIn("projects", raw_cfg)
+        self.assertNotRegex(raw_cfg, re.compile(r"sk-or-[A-Za-z0-9_-]{8,}"))
+        self.assertNotRegex(raw_cfg, re.compile(r"AIza[0-9A-Za-z_-]{20,}"))
+
+        cfg = json.loads(raw_cfg)
+        hosting = cfg.get("hosting", {})
+        self.assertEqual(hosting.get("public"), "showcase/site")
+        headers = hosting.get("headers", [])
+        all_header_keys = {
+            h.get("key")
+            for block in headers
+            for h in block.get("headers", [])
+        }
+        self.assertTrue({"X-Content-Type-Options", "X-Frame-Options", "Referrer-Policy"}.issubset(all_header_keys))
+
+        gitignore_txt = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8")
+        self.assertIn(".firebaserc", gitignore_txt)
+        self.assertIn(".firebase/", gitignore_txt)
+
+        html_txt = (SHOWCASE_SITE / "index.html").read_text(encoding="utf-8")
+        self.assertNotIn("NOT DEPLOYED", html_txt)
+        self.assertIn("SYNTHETIC DEMO SANDBOX", html_txt)
+        self.assertIn("sample data", html_txt)
+        self.assertIn("lab.ambulkar.com", html_txt)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -25,4 +25,9 @@ data/
 *.token
 *.enc
 
+# Firebase Hosting local deploy state (never commit project IDs)
+.firebaserc
+.firebase/
+
+
 
