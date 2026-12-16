@@ -182,8 +182,9 @@ console.log(JSON.stringify({
         connect_tokens = conn_m.group(1).split()
         self.assertEqual(
             set(connect_tokens),
-            {"'self'", "https://cortex-demo-proxy.ambulkar.workers.dev", "https://*.ts.net"},
+            {"'self'", "https://cortex-demo-proxy.ambulkar.workers.dev"},
         )
+        self.assertNotIn("ts.net", csp.lower())
 
         firebase_cfg = json.loads((REPO_ROOT / "firebase.json").read_text(encoding="utf-8"))
         headers = [
@@ -200,7 +201,23 @@ console.log(JSON.stringify({
         self.assertNotIn("unsafe-eval", csp_hdr.lower())
 
         import cortex_server
-        served_local = cortex_server._apply_local_server_csp(index_html.encode("utf-8")).decode("utf-8")
+        served_no_host = cortex_server._apply_local_server_csp(index_html.encode("utf-8"), "").decode("utf-8")
+        no_host_csp_m = re.search(
+            r'<meta\s+http-equiv="Content-Security-Policy"\s+content="([^"]+)"',
+            served_no_host,
+            re.IGNORECASE,
+        )
+        self.assertIsNotNone(no_host_csp_m)
+        no_host_csp = no_host_csp_m.group(1)
+        self.assertIn("https://www.gstatic.com", no_host_csp)
+        self.assertIn("https://identitytoolkit.googleapis.com", no_host_csp)
+        self.assertIn("http://localhost:11434", no_host_csp)
+        self.assertNotIn("ts.net", no_host_csp.lower())
+
+        served_local = cortex_server._apply_local_server_csp(
+            index_html.encode("utf-8"),
+            "machine.example.ts.net",
+        ).decode("utf-8")
         local_csp_m = re.search(
             r'<meta\s+http-equiv="Content-Security-Policy"\s+content="([^"]+)"',
             served_local,
@@ -208,6 +225,11 @@ console.log(JSON.stringify({
         )
         self.assertIsNotNone(local_csp_m)
         local_csp = local_csp_m.group(1)
+        local_conn_m = re.search(r"connect-src\s+([^;]+)", local_csp, re.IGNORECASE)
+        self.assertIsNotNone(local_conn_m)
+        local_conn_tokens = local_conn_m.group(1).split()
+        self.assertIn("https://machine.example.ts.net", local_conn_tokens)
+        self.assertNotIn("https://*.ts.net", local_conn_tokens)
         self.assertIn("https://www.gstatic.com", local_csp)
         self.assertIn("https://identitytoolkit.googleapis.com", local_csp)
         self.assertIn("http://localhost:11434", local_csp)
@@ -271,12 +293,15 @@ ctx.renderSuggestedCards("web");
 const cardsHtml = trendingGrid.innerHTML;
 
 // 2) sanitizeModelAnswerHTML + isSafeHttpUrl + safeSanitizeGatewayHtml fail-closed when sanitizer is missing or throws
-delete ctx.CortexSanitizer;
+vm.runInContext("delete globalThis.CortexSanitizer", ctx);
+if (vm.runInContext("typeof CortexSanitizer", ctx) !== "undefined") {
+  throw new Error("Expected CortexSanitizer to be undefined inside vm");
+}
 const missingSan = ctx.sanitizeModelAnswerHTML('<img src=x onerror=alert(7)><script>alert(8)</script>');
 const missingGatewaySan = ctx.safeSanitizeGatewayHtml('<img src=x onerror=alert(11)><script>alert(12)</script>');
 const failClosedJsUrl = ctx.isSafeHttpUrl("javascript:alert(13)");
 const failClosedHttpsUrl = ctx.isSafeHttpUrl("https://example.com/ok");
-ctx.CortexSanitizer = { sanitizeHTML: () => { throw new Error("boom"); }, isSafeUrl: () => { throw new Error("boom"); } };
+vm.runInContext("globalThis.CortexSanitizer = { sanitizeHTML: () => { throw new Error('boom'); }, isSafeUrl: () => { throw new Error('boom'); } };", ctx);
 const throwingSan = ctx.sanitizeModelAnswerHTML('<img src=x onerror=alert(9)><script>alert(10)</script>');
 const throwingJsUrl = ctx.isSafeHttpUrl("javascript:alert(14)");
 

@@ -46,7 +46,7 @@ const ctx = {
   sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
   document: { readyState: "complete", querySelector: () => null, querySelectorAll: () => [], getElementById: () => null, addEventListener: () => {}, createElement: () => ({}) },
   navigator: {},
-  location: { origin: "https://ai.ambulkar.com", href: "https://ai.ambulkar.com/", search: "", hash: "" },
+  location: { origin: "https://laptop.machine.example.ts.net", href: "https://laptop.machine.example.ts.net/", search: "", hash: "" },
   URL, Date, Math, JSON, TextDecoder, TextEncoder, AbortController,
   setTimeout: (fn) => 0, clearTimeout: () => {},
   setInterval: () => 0, clearInterval: () => {},
@@ -383,7 +383,7 @@ const ctx = {
     };
   })(),
   navigator: {},
-  location: { hostname: "ai.ambulkar.com", origin: "https://ai.ambulkar.com", href: "https://ai.ambulkar.com/", search: "", hash: "" },
+  location: { hostname: "laptop.machine.example.ts.net", origin: "https://laptop.machine.example.ts.net", href: "https://laptop.machine.example.ts.net/", search: "", hash: "" },
   URL, Date, Math, JSON, AbortController,
   setTimeout: () => 0, clearTimeout: () => {},
   fetch: async (url, opts = {}) => {
@@ -409,13 +409,17 @@ const sampleToken = "dummy-owner-token-abcdef990011223344";
   const missingTokProbe = await ctx.CortexOwnerBackend.probe(true);
   const shortTokRejected = ctx.CortexOwnerBackend.saveOwnerToken("too-short-token");
   const savedTok = ctx.CortexOwnerBackend.saveOwnerToken(sampleToken);
-  const ownerCspContent = ctx.document._appendedMetas.length ? ctx.document._appendedMetas[0].getAttribute("content") : "";
   const activeUrl = ctx.CortexOwnerBackend.baseUrl();
   const synced = await ctx.CortexOwnerBackend.syncThreads([]);
+  const callsBeforePublic = fetchCalls.length;
+  vm.runInContext("location.hostname = 'ai.ambulkar.com'; location.origin = 'https://ai.ambulkar.com'; location.href = 'https://ai.ambulkar.com/';", ctx);
+  const publicProbe = await ctx.CortexOwnerBackend.probe(true);
+  const publicSync = await ctx.CortexOwnerBackend.syncThreads([]);
+  const callsAfterPublic = fetchCalls.length;
   ctx.CortexOwnerBackend.clearBaseUrl();
   const afterClear = ctx.CortexOwnerBackend.baseUrl();
   const afterClearTok = ctx.CortexOwnerBackend.ownerToken();
-  console.log(JSON.stringify({ sampleTailnetUrl, badEvil, badHttp, badPath, saved, missingTokProbe, shortTokRejected, savedTok, ownerCspContent, activeUrl, synced, afterClear, afterClearTok, fetchCalls }));
+  console.log(JSON.stringify({ sampleTailnetUrl, badEvil, badHttp, badPath, saved, missingTokProbe, shortTokRejected, savedTok, publicProbe, publicSync, publicFetchDelta: callsAfterPublic - callsBeforePublic, activeUrl, synced, afterClear, afterClearTok, fetchCalls }));
 })().catch((err) => { console.error(err); process.exit(1); });
 """
         res = subprocess.run([node, "-e", script], cwd=REPO_ROOT, capture_output=True, text=True, check=False)
@@ -430,10 +434,11 @@ const sampleToken = "dummy-owner-token-abcdef990011223344";
         self.assertFalse(out["shortTokRejected"]["ok"])
         self.assertIn("32", out["shortTokRejected"]["error"])
         self.assertTrue(out["savedTok"]["ok"])
-        self.assertEqual(
-            out["ownerCspContent"],
-            f"connect-src 'self' https://cortex-demo-proxy.ambulkar.workers.dev {out['sampleTailnetUrl']}",
-        )
+        self.assertEqual(out["publicFetchDelta"], 0)
+        self.assertFalse(out["publicProbe"]["ok"])
+        self.assertEqual(out["publicProbe"]["reason"], "public_site_csp")
+        self.assertIn("opened from the laptop server", out["publicProbe"]["message"])
+        self.assertEqual(out["publicSync"]["reason"], "public_site_csp")
         self.assertEqual(out["saved"]["url"], out["sampleTailnetUrl"])
         self.assertEqual(out["activeUrl"], out["sampleTailnetUrl"])
         self.assertTrue(out["synced"]["ok"])
@@ -492,7 +497,7 @@ const ctx = {
     createElement: () => ({ id: "", className: "", innerHTML: "", style: {}, appendChild: () => {}, isConnected: false, querySelectorAll: () => [] })
   },
   navigator: {},
-  location: { origin: "https://ai.ambulkar.com", href: "https://ai.ambulkar.com/", search: "", hash: "" },
+  location: { origin: "https://laptop.machine.example.ts.net", href: "https://laptop.machine.example.ts.net/", search: "", hash: "" },
   URL, Date, Math, JSON, TextDecoder, TextEncoder, AbortController,
   setTimeout: () => 0, clearTimeout: () => {},
   setInterval: () => 0, clearInterval: () => {},

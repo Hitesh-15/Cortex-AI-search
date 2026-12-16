@@ -9485,6 +9485,11 @@ function hydrateOwnerBackendSettingsUI() {
         statusEl.textContent = "Not configured — public demo proxy is used for all searches.";
         return;
     }
+    if (window.CortexOwnerBackend && typeof window.CortexOwnerBackend.isLaptopServerOrigin === "function" && !window.CortexOwnerBackend.isLaptopServerOrigin()) {
+        statusEl.style.color = "#fbbf24";
+        statusEl.textContent = "Laptop answers are available when Cortex is opened from the laptop server.";
+        return;
+    }
     if (!currentToken) {
         statusEl.style.color = "#fbbf24";
         statusEl.textContent = `URL saved (${current}) — enter your Owner Device Token (CORTEX_OWNER_TOKEN) to connect.`;
@@ -9538,7 +9543,13 @@ async function saveOwnerBackendUrlFromSettings() {
         statusEl.textContent = `Saved (${res.url}) — testing connection...`;
     }
     const probe = await window.CortexOwnerBackend.probe(true);
-    if (probe && probe.ok) {
+    if (probe && probe.reason === "public_site_csp") {
+        if (statusEl) {
+            statusEl.style.color = "#fbbf24";
+            statusEl.textContent = "Laptop answers are available when Cortex is opened from the laptop server.";
+        }
+        if (typeof showToast === "function") showToast("Laptop answers are available when Cortex is opened from the laptop server.", "info");
+    } else if (probe && probe.ok) {
         if (statusEl) {
             statusEl.style.color = "#34d399";
             statusEl.textContent = `Connected to your laptop (${res.url}).`;

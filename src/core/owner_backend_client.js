@@ -15,40 +15,25 @@ const OWNER_BACKEND_BASE_URL = "";
     const CACHE_MS = 15000;
     const TAILNET_HOST_RE = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+\.ts\.net$/i;
     const MIN_OWNER_TOKEN_LENGTH = 32;
-    const DEMO_PROXY_ORIGIN = "https://cortex-demo-proxy.ambulkar.workers.dev";
+    const PUBLIC_SITE_OWNER_MSG = "Laptop answers are available when Cortex is opened from the laptop server.";
     let probeCache = { at: 0, ok: false };
     let syncing = false;
 
-    function applyTightenedOwnerConnectCsp() {
+    function isLaptopServerOrigin() {
         try {
-            if (!root || !root.document || !root.document.head || typeof root.document.createElement !== "function") {
-                return false;
-            }
-            const locHost = String((root.location && root.location.hostname) || "").toLowerCase();
-            if (locHost === "localhost" || locHost === "127.0.0.1") {
-                return false;
-            }
-            const cleanBase = baseUrl();
-            if (!cleanBase || !/^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)+\.ts\.net$/i.test(cleanBase)) {
-                return false;
-            }
-            let meta = typeof root.document.querySelector === "function"
-                ? root.document.querySelector('meta[data-cortex-owner-csp="1"]')
-                : null;
-            if (!meta) {
-                meta = root.document.createElement("meta");
-                if (typeof meta.setAttribute === "function") {
-                    meta.setAttribute("http-equiv", "Content-Security-Policy");
-                    meta.setAttribute("data-cortex-owner-csp", "1");
-                }
-                if (typeof root.document.head.appendChild === "function") {
-                    root.document.head.appendChild(meta);
+            if (root && root.document && typeof root.document.querySelector === "function") {
+                if (root.document.querySelector('meta[name="cortex-backend"]')) {
+                    return true;
                 }
             }
-            if (meta && typeof meta.setAttribute === "function") {
-                meta.setAttribute("content", `connect-src 'self' ${DEMO_PROXY_ORIGIN} ${cleanBase}`);
+            const loc = root && root.location;
+            let host = String((loc && loc.hostname) || "").toLowerCase();
+            if (!host && loc && loc.origin) {
+                try {
+                    host = String(new URL(loc.origin).hostname || "").toLowerCase();
+                } catch (e) {}
             }
-            return true;
+            return host === "localhost" || host === "127.0.0.1" || TAILNET_HOST_RE.test(host);
         } catch (e) {
             return false;
         }
@@ -106,7 +91,6 @@ const OWNER_BACKEND_BASE_URL = "";
             }
         } catch (e) {}
         probeCache = { at: 0, ok: false };
-        applyTightenedOwnerConnectCsp();
         return { ok: true, url: clean, error: "" };
     }
 
@@ -246,6 +230,10 @@ const OWNER_BACKEND_BASE_URL = "";
             probeCache = { at: Date.now(), ok: false };
             return { ok: false, reason: "unconfigured" };
         }
+        if (!isLaptopServerOrigin()) {
+            probeCache = { at: Date.now(), ok: false };
+            return { ok: false, reason: "public_site_csp", message: PUBLIC_SITE_OWNER_MSG };
+        }
         const token = ownerToken();
         if (!token) {
             probeCache = { at: Date.now(), ok: false };
@@ -339,6 +327,10 @@ const OWNER_BACKEND_BASE_URL = "";
         }
         const reached = await probe(false);
         if (!reached.ok) {
+            if (reached.reason === "public_site_csp") {
+                setSyncLabel("Laptop server only");
+                return { ok: false, paused: true, reason: "public_site_csp", message: PUBLIC_SITE_OWNER_MSG, threads: localThreads };
+            }
             setSyncLabel("sync paused");
             return { ok: false, paused: true, threads: localThreads };
         }
@@ -409,14 +401,13 @@ const OWNER_BACKEND_BASE_URL = "";
         }).catch(() => setSyncLabel("sync paused"));
     }
 
-    applyTightenedOwnerConnectCsp();
-
     root.CortexOwnerBackend = {
         STORAGE_KEY,
         TOKEN_STORAGE_KEY,
         MIN_OWNER_TOKEN_LENGTH,
+        PUBLIC_SITE_OWNER_MSG,
+        isLaptopServerOrigin,
         normalizeOwnerBackendUrl,
-        applyTightenedOwnerConnectCsp,
         baseUrl,
         saveBaseUrl,
         clearBaseUrl,

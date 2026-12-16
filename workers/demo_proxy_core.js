@@ -85,8 +85,8 @@ export const SOURCES_LIMITS = Object.freeze({
     searchCacheTtlSeconds: 900,
     trendingCacheTtlSeconds: 600,
     hnTopCacheTtlSeconds: 600,
-    visitorDaily: 10,
-    globalDaily: 100,
+    visitorDaily: 60,
+    globalDaily: 2000,
 });
 
 export const LIMITS = Object.freeze({
@@ -815,6 +815,35 @@ const MODE_KEYWORDS = {
     writing: /\b(strategy|policy|enterprise|management|governance|essay|memo|history|law|design)\b/i,
 };
 
+export async function getCachedDemoSources({ kind, q = "", mode = "web" }, store) {
+    if (!store) return null;
+    const cleanMode = VALID_SOURCE_MODES.has(String(mode || "").toLowerCase()) ? String(mode).toLowerCase() : "web";
+    if (kind === "trending") {
+        const cachedRaw = await store.get(`sources:trending:v1:${cleanMode}`);
+        if (cachedRaw) {
+            try {
+                const parsed = JSON.parse(cachedRaw);
+                if (parsed && Array.isArray(parsed.items)) {
+                    return { ok: true, kind: "trending", mode: cleanMode, items: parsed.items, cached: true };
+                }
+            } catch (e) {}
+        }
+        return null;
+    }
+    const cleanQ = String(q || "").trim().slice(0, SOURCES_LIMITS.maxQueryChars);
+    const cacheKey = `sources:search:v1:${cleanMode}:${await sha256Hex(cleanQ.toLowerCase())}`;
+    const cachedRaw = await store.get(cacheKey);
+    if (cachedRaw) {
+        try {
+            const parsed = JSON.parse(cachedRaw);
+            if (parsed && Array.isArray(parsed.sources)) {
+                return { ok: true, kind: "search", mode: cleanMode, sources: parsed.sources, cached: true };
+            }
+        } catch (e) {}
+    }
+    return null;
+}
+
 export async function fetchDemoSources({ kind, q = "", mode = "web" }, store, fetchImpl) {
     const cleanMode = VALID_SOURCE_MODES.has(String(mode || "").toLowerCase()) ? String(mode).toLowerCase() : "web";
     if (kind === "trending") {
@@ -1090,6 +1119,10 @@ export async function handleDemoProxy(request, env = {}, deps = {}) {
             return jsonResponse(400, { ok: false, code: "VISITOR_IP_REQUIRED", error: "Visitor address is required" }, origin);
         }
         if (store) {
+            const cachedSources = await getCachedDemoSources({ kind, q, mode }, store);
+            if (cachedSources) {
+                return jsonResponse(200, cachedSources, origin);
+            }
             const visSrcKey = "src:" + await visitorKey(store, day, `${kind}:${ip}`, env.DEMO_VISITOR_SALT);
             const daySrcKey = `srcday:${kind}:${day}`;
             const visCount = Math.max(0, Math.round(Number(await store.get(visSrcKey)) || 0));

@@ -6,6 +6,7 @@ import hmac
 import html as html_lib
 import json
 import mimetypes
+import re
 import socketserver
 import threading
 import time
@@ -128,17 +129,43 @@ _FINANCE_ENTITY_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 
 
-def _apply_local_server_csp(html_bytes: bytes) -> bytes:
-    """Relax only script/connect directives for local server runtimes (Firebase Auth + Ollama); never allow unsafe-inline/eval."""
+_TAILNET_HOST_RE = re.compile(r"^[a-z0-9-]+(?:\.[a-z0-9-]+)+\.ts\.net$", re.IGNORECASE)
+
+
+def _resolve_owner_tailnet_host(config: Any) -> str:
+    """Resolve the exact configured *.ts.net hostname from owner_tailnet_host or tailscale_base_url."""
+    cand = (getattr(config, "owner_tailnet_host", "") or "").strip().lower()
+    if cand and _TAILNET_HOST_RE.match(cand):
+        return cand
+    ts_url = (getattr(config, "tailscale_base_url", "") or "").strip()
+    if "://" in ts_url:
+        parsed_host = (urlparse(ts_url).hostname or "").strip().lower()
+        if parsed_host and _TAILNET_HOST_RE.match(parsed_host):
+            return parsed_host
+    return ""
+
+
+def _apply_local_server_csp(html_bytes: bytes, owner_tailnet_host: str = "") -> bytes:
+    """Relax only script/connect directives for local server runtimes (Firebase Auth + Ollama + exact owner tailnet host); never allow unsafe-inline/eval."""
     text = html_bytes.decode("utf-8")
     text = text.replace(
         "script-src 'self' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com;",
         "script-src 'self' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://www.gstatic.com;",
         1,
     )
+    clean_host = (owner_tailnet_host or "").strip().lower()
+    connect_sources = ["'self'", "https://cortex-demo-proxy.ambulkar.workers.dev"]
+    if clean_host and _TAILNET_HOST_RE.match(clean_host):
+        connect_sources.append(f"https://{clean_host}")
+    connect_sources.extend([
+        "https://identitytoolkit.googleapis.com",
+        "https://securetoken.googleapis.com",
+        "http://localhost:11434",
+        "http://127.0.0.1:11434",
+    ])
     text = text.replace(
-        "connect-src 'self' https://cortex-demo-proxy.ambulkar.workers.dev https://*.ts.net;",
-        "connect-src 'self' https://cortex-demo-proxy.ambulkar.workers.dev https://*.ts.net https://identitytoolkit.googleapis.com https://securetoken.googleapis.com http://localhost:11434 http://127.0.0.1:11434;",
+        "connect-src 'self' https://cortex-demo-proxy.ambulkar.workers.dev;",
+        f"connect-src {' '.join(connect_sources)};",
         1,
     )
     return text.encode("utf-8")
@@ -358,13 +385,7 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
         host = (parsed_origin.hostname or "").lower()
         if parsed_origin.scheme == "http" and host in {"localhost", "127.0.0.1"}:
             return True
-        configured_host = (getattr(self.ctx.config, "owner_tailnet_host", "") or "").strip().lower()
-        if not configured_host:
-            ts_url = (getattr(self.ctx.config, "tailscale_base_url", "") or "").strip()
-            if "://" in ts_url:
-                cand = (urlparse(ts_url).hostname or "").strip().lower()
-                if cand.endswith(".ts.net"):
-                    configured_host = cand
+        configured_host = _resolve_owner_tailnet_host(self.ctx.config)
         if parsed_origin.scheme == "https" and configured_host and host == configured_host:
             return True
         return False
@@ -635,7 +656,7 @@ class CortexRequestHandler(BaseHTTPRequestHandler):
         mime, _ = mimetypes.guess_type(str(target))
         content = target.read_bytes()
         if clean == "index.html":
-            content = _apply_local_server_csp(content)
+            content = _apply_local_server_csp(content, _resolve_owner_tailnet_host(self.ctx.config))
             content = content.replace(b"</head>", b'<meta name="cortex-backend" content="private-assistant">\n</head>', 1)
         self.send_response(200)
         self.send_header("Content-Type", mime or "application/octet-stream")

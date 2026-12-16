@@ -649,12 +649,18 @@ const enabled = { DEMO_PROXY_ENABLED: "true", OPENROUTER_API_KEY: SECRET };
         && fetchedHosts.every((h) => ALLOWED_SOURCE_HOSTS.has(h)),
         JSON.stringify(j1));
 
+    check("SOURCES_LIMITS raised to visitorDaily=60 and globalDaily=2000",
+        SOURCES_LIMITS.visitorDaily === 60 && SOURCES_LIMITS.globalDaily === 2000,
+        JSON.stringify(SOURCES_LIMITS));
+
     const callsBeforeCache = upstreamCount;
+    const countAfterMiss = Number(await store.get("srcday:search:2026-12-10"));
     const res2 = await handleDemoProxy(searchReq, enabled, { store, sourcesFetchImpl, now: NOW });
     const j2 = await res2.json();
-    check("sources search uses KV cache on repeat query",
-        res2.status === 200 && j2.cached === true && upstreamCount === callsBeforeCache,
-        JSON.stringify(j2));
+    const countAfterCacheHit = Number(await store.get("srcday:search:2026-12-10"));
+    check("sources search uses KV cache on repeat query without incrementing quota counters",
+        res2.status === 200 && j2.cached === true && upstreamCount === callsBeforeCache && countAfterMiss === 1 && countAfterCacheHit === 1,
+        JSON.stringify({ j2, countAfterMiss, countAfterCacheHit }));
 
     const trendRes = await handleDemoProxy(
         new Request("https://proxy.example/api/demo/sources?kind=trending&mode=finance", {
@@ -683,7 +689,7 @@ const enabled = { DEMO_PROXY_ENABLED: "true", OPENROUTER_API_KEY: SECRET };
     ));
     check("fetchAllowedSourceText enforces maxUpstreamBytes cap", !oversize.ok && oversize.code === "UPSTREAM_TOO_LARGE", JSON.stringify(oversize));
 
-    // Origin rejection & per-visitor daily cap (note search already used 2 of 10 slots)
+    // Origin rejection & cache-first per-visitor cap (1 uncached miss used so far -> 59 more distinct misses allowed = 60 total)
     const badOrigin = await handleDemoProxy(
         new Request("https://proxy.example/api/demo/sources?kind=trending&mode=web", {
             method: "GET",
@@ -694,13 +700,40 @@ const enabled = { DEMO_PROXY_ENABLED: "true", OPENROUTER_API_KEY: SECRET };
     );
     check("sources rejects disallowed origin", badOrigin.status === 403 && (await badOrigin.json()).code === "ORIGIN_NOT_ALLOWED");
 
-    for (let i = 0; i < 8; i += 1) {
-        const slot = await handleDemoProxy(searchReq, enabled, { store, sourcesFetchImpl, now: NOW });
+    for (let i = 0; i < 59; i += 1) {
+        const missReq = new Request(`https://proxy.example/api/demo/sources?kind=search&q=Quantum+${i}&mode=academic`, {
+            method: "GET",
+            headers: { Origin: "https://ai.ambulkar.com", "CF-Connecting-IP": "198.51.100.77" },
+        });
+        const slot = await handleDemoProxy(missReq, enabled, { store, sourcesFetchImpl, now: NOW });
         if (slot.status !== 200) check(`sources visitor slot ${i}`, false, JSON.stringify(await slot.json()));
     }
-    const capped = await handleDemoProxy(searchReq, enabled, { store, sourcesFetchImpl, now: NOW });
-    check("sources enforces per-visitor daily cap without touching chat stats",
+    const cachedWhileCapped = await handleDemoProxy(searchReq, enabled, { store, sourcesFetchImpl, now: NOW });
+    check("cached query still succeeds when visitor is at 60/day miss cap",
+        cachedWhileCapped.status === 200 && (await cachedWhileCapped.json()).cached === true);
+
+    const capped = await handleDemoProxy(
+        new Request("https://proxy.example/api/demo/sources?kind=search&q=Quantum+61&mode=academic", {
+            method: "GET",
+            headers: { Origin: "https://ai.ambulkar.com", "CF-Connecting-IP": "198.51.100.77" },
+        }),
+        enabled,
+        { store, sourcesFetchImpl, now: NOW },
+    );
+    check("sources enforces 60/visitor/day upstream cap without touching chat stats",
         capped.status === 429 && (await capped.json()).code === "VISITOR_DAILY_CAP" && (await store.get("day:2026-12-10")) === null);
+
+    await store.put("srcday:search:2026-12-10", "2000", { expirationTtl: 172800 });
+    const globalCapped = await handleDemoProxy(
+        new Request("https://proxy.example/api/demo/sources?kind=search&q=BrandNewGlobal&mode=academic", {
+            method: "GET",
+            headers: { Origin: "https://ai.ambulkar.com", "CF-Connecting-IP": "198.51.100.99" },
+        }),
+        enabled,
+        { store, sourcesFetchImpl, now: NOW },
+    );
+    check("sources enforces 2000/day global upstream cap on cache miss",
+        globalCapped.status === 429 && (await globalCapped.json()).code === "GLOBAL_DAILY_CAP");
 }
 
 console.log(JSON.stringify({ ok: true, checks: checks.length }));
