@@ -6,7 +6,10 @@ Cortex Markets (`v7.4.0`) uses only permissive open-source libraries, official U
 - **Python 3 Standard Library** — Python Software Foundation License (PSF-2.0)
 - **Requests (`psf/requests`)** — Apache License 2.0
 - **Cryptography (`pyca/cryptography`)** — Dual-licensed under Apache License 2.0 and BSD 3-Clause License
+- **Google Auth (`googleapis/google-auth-library-python`)** — Apache License 2.0
 - **MCP Python SDK (`modelcontextprotocol/python-sdk`, `mcp==2.3.0`)** — MIT License
+- **pypdf (`py-pdf/pypdf`)** — BSD 3-Clause License
+- **Selenium (`SeleniumHQ/selenium`)** — Apache License 2.0
 
 ## 2. Local Inference Runtime & Model Weights
 - **Ollama (`ollama/ollama`)** — MIT License

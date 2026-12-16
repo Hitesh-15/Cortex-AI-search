@@ -182,7 +182,7 @@
                                 <span style="color:#cbd5e1;margin-left:8px;">Qty: ${Number(h.quantity || 0)} @ ${Number(h.cost_basis || 0)} ${escapeHtml(h.currency || 'USD')}</span>
                                 ${h.account_label ? `<span style="color:#94a3b8;margin-left:6px;">[${escapeHtml(h.account_label)}]</span>` : ''}
                             </div>
-                            <button type="button" class="btn-secondary" style="padding:3px 8px;font-size:0.76rem;color:#f87171;" onclick="window.CortexStage2UI.deleteHolding('${escapeHtml(h.id)}')">Delete</button>
+                            <button type="button" class="btn-secondary" style="padding:3px 8px;font-size:0.76rem;color:#f87171;" data-action="stage2-delete-holding" data-holding-id="${escapeHtml(h.id)}">Delete</button>
                         </div>`
                     )).join('');
                 }
@@ -487,10 +487,10 @@
                     ${evalTxt ? `<div style="color:#34d399;font-size:0.74rem;margin-top:4px;">Evaluated Alpha vs SPY: ${escapeHtml(evalTxt)}</div>` : ''}
                     ${detailsHtml}
                     <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px;">
-                        <button type="button" style="${btnStyle(act === 'monitoring' && s.useful_flag === true, '#38bdf8')}" onclick="window.CortexStage2UI && CortexStage2UI.submitSignalFeedback('${escapeHtml(eid)}', 'monitoring', true)">Useful</button>
-                        <button type="button" style="${btnStyle(act === 'acted', '#34d399')}" onclick="window.CortexStage2UI && CortexStage2UI.submitSignalFeedback('${escapeHtml(eid)}', 'acted', true)">Acted</button>
-                        <button type="button" style="${btnStyle(act === 'rejected_noise', '#f87171')}" onclick="window.CortexStage2UI && CortexStage2UI.submitSignalFeedback('${escapeHtml(eid)}', 'rejected_noise', false)">Noise</button>
-                        <button type="button" class="btn-secondary" style="padding:3px 8px;font-size:0.74rem;margin-left:auto;color:#38bdf8;" onclick="window.CortexStage2UI && CortexStage2UI.openMarketChart('${escapeHtml(sym)}', '1y')">Chart</button>
+                        <button type="button" style="${btnStyle(act === 'monitoring' && s.useful_flag === true, '#38bdf8')}" data-action="stage2-signal-feedback" data-event-id="${escapeHtml(eid)}" data-human-action="monitoring" data-useful-flag="true">Useful</button>
+                        <button type="button" style="${btnStyle(act === 'acted', '#34d399')}" data-action="stage2-signal-feedback" data-event-id="${escapeHtml(eid)}" data-human-action="acted" data-useful-flag="true">Acted</button>
+                        <button type="button" style="${btnStyle(act === 'rejected_noise', '#f87171')}" data-action="stage2-signal-feedback" data-event-id="${escapeHtml(eid)}" data-human-action="rejected_noise" data-useful-flag="false">Noise</button>
+                        <button type="button" class="btn-secondary" style="padding:3px 8px;font-size:0.74rem;margin-left:auto;color:#38bdf8;" data-action="stage2-open-chart" data-symbol="${escapeHtml(sym)}" data-range="1y">Chart</button>
                     </div>
                 </div>`
             );
@@ -556,8 +556,8 @@
                                     ${note}
                                 </div>
                                 <div style="display:flex;gap:6px;align-items:center;">
-                                    <button type="button" class="btn-secondary" style="padding:3px 8px;font-size:0.76rem;color:#38bdf8;" onclick="window.CortexStage2UI.openMarketChart('${escapeHtml(sym)}', '1y')">Chart</button>
-                                    <button type="button" class="btn-secondary" style="padding:3px 8px;font-size:0.76rem;color:#f87171;" onclick="window.CortexStage2UI.removeWatchlistTicker('${escapeHtml(sym)}')">Remove</button>
+                                    <button type="button" class="btn-secondary" style="padding:3px 8px;font-size:0.76rem;color:#38bdf8;" data-action="stage2-open-chart" data-symbol="${escapeHtml(sym)}" data-range="1y">Chart</button>
+                                    <button type="button" class="btn-secondary" style="padding:3px 8px;font-size:0.76rem;color:#f87171;" data-action="stage2-remove-watchlist" data-symbol="${escapeHtml(sym)}">Remove</button>
                                 </div>
                             </div>`
                         );

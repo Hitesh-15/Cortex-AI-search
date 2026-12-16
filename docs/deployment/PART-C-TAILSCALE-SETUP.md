@@ -17,7 +17,7 @@ The public site no longer has an OpenRouter key box. Your laptop answers when th
 tailscale cert
 ```
 
-You only need this once so the machine can receive an HTTPS name. The name looks like `https://your-laptop.your-tailnet.ts.net`.
+You only need this once so the machine can receive an HTTPS name. The name looks like `https://machine.example.ts.net`.
 
 ## 2. Put the key on the laptop
 
@@ -45,12 +45,12 @@ Leave that window open. In a second PowerShell window:
 tailscale serve --bg 8080
 ```
 
-That serves `http://127.0.0.1:8080` as `https://your-laptop.your-tailnet.ts.net` for devices on your tailnet only. It does not change Google Cloud DNS and it is not a public website.
+That serves `http://127.0.0.1:8080` as `https://machine.example.ts.net` for devices on your tailnet only. It does not change Google Cloud DNS and it is not a public website.
 
 Check from the laptop:
 
 ```powershell
-curl https://your-laptop.your-tailnet.ts.net/health?format=json
+curl https://machine.example.ts.net/health?format=json
 ```
 
 To turn the share off later:
@@ -65,12 +65,12 @@ tailscale serve off
 2. Set the one empty string:
 
 ```javascript
-const OWNER_BACKEND_BASE_URL = "https://your-laptop.your-tailnet.ts.net";
+const OWNER_BACKEND_BASE_URL = "https://machine.example.ts.net";
 ```
 
 3. Publish the static site when you want the phone to use that address. Until then the page keeps using the demo proxy or a source summary.
 
-The laptop only accepts browser calls from `https://ai.ambulkar.com`, `https://lab.ambulkar.com`, `http://localhost`, `http://127.0.0.1`, and `https://*.ts.net`. Other websites get `403`. The server still refuses addresses that are not Tailscale or loopback.
+The laptop only accepts browser calls from `https://ai.ambulkar.com`, `http://localhost`, `http://127.0.0.1`, and the exact configured owner tailnet host (`CORTEX_OWNER_TAILNET_HOST` in `.env`, never wildcards or `lab.ambulkar.com`). Every `/api/owner/*` call also requires a per-device `X-Cortex-Owner-Token` (`CORTEX_OWNER_TOKEN` in `.env`, entered in Settings). Other websites or unauthenticated callers get `401`/`403`. The server still refuses addresses that are not Tailscale or loopback.
 
 ## 5. Install Tailscale on the phone
 

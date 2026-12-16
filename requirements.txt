@@ -1,0 +1,6 @@
+# Cortex Python runtime and unit test dependencies (permissive licenses only: MIT / Apache-2.0 / BSD)
+requests>=2.32.0
+cryptography>=44.0.0
+google-auth>=2.35.0
+mcp>=2.0.0
+pypdf>=5.0.0

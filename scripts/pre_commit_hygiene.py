@@ -75,7 +75,17 @@ LEGACY_TAILNET_TOKEN_RE = re.compile(
 
 ALLOWED_TAILNET_HOSTS: frozenset[str] = frozenset({
     "example-tailnet.ts.net",
+    "machine.example.ts.net",
 })
+
+
+EXAMPLE_TAILNET_SUFFIX: str = "." + ".".join(("example", "ts", "net"))
+
+
+def is_allowed_example_tailnet_host(host: str) -> bool:
+    """Allow only explicit example *.ts.net placeholder hosts in tracked files."""
+    low = host.strip().lower()
+    return low in ALLOWED_TAILNET_HOSTS or low.endswith(EXAMPLE_TAILNET_SUFFIX)
 
 TAILNET_HOST_RE = re.compile(
     r"(?<![*])(?:\b[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+ts\.net\b",
@@ -277,7 +287,7 @@ def check_staged_changes(
 
         for host_match in TAILNET_HOST_RE.finditer(line):
             host = host_match.group(0).lower()
-            if host not in ALLOWED_TAILNET_HOSTS:
+            if not is_allowed_example_tailnet_host(host):
                 violations.append(
                     f"Blocked non-placeholder Tailscale hostname (`{host}`) in staged file `{norm_rel}`"
                 )

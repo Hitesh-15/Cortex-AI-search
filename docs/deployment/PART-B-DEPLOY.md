@@ -1,6 +1,6 @@
 # Part B — Turn On the Public Demo Proxy
 
-> **STATUS: DEPLOYED, DISABLED.** The Worker is live at `https://cortex-demo-proxy.ambulkar.workers.dev`. `DEMO_PROXY_ENABLED` is `"false"`, so chat returns **Live demo is off** and the page shows a source summary. Turning it on means set `DEMO_PROXY_ENABLED = "true"` in `workers/wrangler.toml` and run `wrangler deploy` from `workers/`. Do not paste an API key into any file that git tracks.
+> **STATUS: DEPLOYED & ENABLED IN CLOUDFLARE; `"false"` BY DESIGN IN GIT.** The live Cloudflare Worker at `https://cortex-demo-proxy.ambulkar.workers.dev` has `DEMO_PROXY_ENABLED` enabled in its deployed environment, while `workers/wrangler.toml` in public git intentionally keeps `DEMO_PROXY_ENABLED = "false"` as a safe fail-closed default so forks or accidental deploys cannot spend money unexpectedly. When live, `POST /api/demo/chat` serves `Live Intelligence` under hard caps; when toggled to `"false"`, chat returns **Live demo is off** and the page shows a source summary. Do not paste an API key or commit `"true"` into any file that git tracks.
 
 The public site is static GitHub Pages. The demo Worker holds the key. Visitors may use only fixed, named cheap models (`google/gemini-2.5-flash` and `openai/gpt-4o-mini`). `openrouter/auto` is not permitted.
 

@@ -218,7 +218,12 @@
                     const modal = document.getElementById('onboardingModal');
                     if (greetEl && data.greeting) greetEl.textContent = data.greeting;
                     if (capEl && Array.isArray(data.capabilities)) {
-                        capEl.innerHTML = data.capabilities.map((c) => `<li>${String(c)}</li>`).join('');
+                        capEl.textContent = '';
+                        data.capabilities.forEach((c) => {
+                            const li = document.createElement('li');
+                            li.textContent = String(c == null ? '' : c);
+                            capEl.appendChild(li);
+                        });
                     }
                     if (modal) modal.classList.add('active');
                 }

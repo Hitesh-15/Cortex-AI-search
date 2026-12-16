@@ -7,6 +7,7 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -63,6 +64,19 @@ def _expand_path(raw: str, base_dir: Path | None = None) -> Path:
     return p
 
 
+def _normalize_tailnet_host(raw: str | None) -> str:
+    text = str(raw or "").strip()
+    if not text or "*" in text:
+        return ""
+    if "://" in text:
+        host = (urlparse(text).hostname or "").strip().lower()
+    else:
+        host = text.split("/", 1)[0].split(":", 1)[0].strip().lower()
+    if not host or "*" in host:
+        return ""
+    return host if host.endswith(".ts.net") else ""
+
+
 @dataclass
 class AppConfig:
     """Runtime settings sourced from environment and per-install settings file."""
@@ -108,6 +122,8 @@ class AppConfig:
     markets_max_calls_per_day: int = 300
     allow_unsafe_bind: bool = False
     allow_lan: bool = False
+    owner_tailnet_host: str = ""
+    owner_api_token: str = ""
 
     @classmethod
     def from_env(cls, env_path: Path | str | None = None) -> "AppConfig":
@@ -118,6 +134,10 @@ class AppConfig:
         raw_tailscale = (os.environ.get("CORTEX_TAILSCALE_BASE_URL", "") or "").strip()
         if not raw_tailscale or "100.x.y.z" in raw_tailscale.lower():
             raw_tailscale = default_base
+        owner_tailnet_host = _normalize_tailnet_host(os.environ.get("CORTEX_OWNER_TAILNET_HOST", ""))
+        if not owner_tailnet_host:
+            owner_tailnet_host = _normalize_tailnet_host(raw_tailscale)
+        owner_api_token = os.environ.get("CORTEX_OWNER_TOKEN", "").strip()
         db_path = _expand_path(os.environ.get("CORTEX_DB_PATH", "data/cortex_private.db"))
         settings_path = _expand_path(os.environ.get("CORTEX_INSTALL_SETTINGS_PATH", str(db_path.parent / "install_settings.json")))
         cfg = cls(
@@ -162,6 +182,8 @@ class AppConfig:
             markets_max_calls_per_day=max(1, int(os.environ.get("MARKETS_MAX_CALLS_PER_DAY", "300") or "300")),
             allow_unsafe_bind=os.environ.get("CORTEX_ALLOW_UNSAFE_BIND", "").strip() in ("1", "true", "yes"),
             allow_lan=os.environ.get("CORTEX_ALLOW_LAN", "").strip() in ("1", "true", "yes"),
+            owner_tailnet_host=owner_tailnet_host,
+            owner_api_token=owner_api_token,
         )
         install_data = load_install_settings(cfg.install_settings_path)
         if install_data.get("ollama_model"):

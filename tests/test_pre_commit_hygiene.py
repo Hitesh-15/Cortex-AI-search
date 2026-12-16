@@ -128,7 +128,8 @@ class PreCommitHygieneTest(unittest.TestCase):
         ts_suffix = "".join(("ts", ".", "net"))
         ok_lines = "\n".join([
             "+++ b/docs/setup.md",
-            f"+Example URL: https://example-tailnet.{ts_suffix}",
+            f"+Example URL: https://machine.example.{ts_suffix}",
+            f"+Example URL 2: https://example-tailnet.{ts_suffix}",
             f"+Wildcard pattern: *.{ts_suffix}",
         ])
         self.assertEqual(
@@ -147,13 +148,14 @@ class PreCommitHygieneTest(unittest.TestCase):
         )
         self.assertGreaterEqual(len(bad_legacy), 2)
 
-        bad_arbitrary = check_staged_changes(
-            staged_files=["README.md"],
-            staged_diff_text=f"+++ b/README.md\n+URL: https://corp-node-42.{ts_suffix}\n",
-            git_user_email="13958851+Hitesh-15@users.noreply.github.com",
-        )
-        self.assertEqual(len(bad_arbitrary), 1)
-        self.assertIn("Tailscale hostname", bad_arbitrary[0])
+        for non_example_host in (f"corp-node-42.{ts_suffix}", f"machine.tailnet.{ts_suffix}"):
+            bad_arbitrary = check_staged_changes(
+                staged_files=["README.md"],
+                staged_diff_text=f"+++ b/README.md\n+URL: https://{non_example_host}\n",
+                git_user_email="13958851+Hitesh-15@users.noreply.github.com",
+            )
+            self.assertEqual(len(bad_arbitrary), 1)
+            self.assertIn("Tailscale hostname", bad_arbitrary[0])
 
     def test_blocks_rule8_terms_and_respects_explicit_allowlist(self) -> None:
         terms = [

@@ -52,7 +52,7 @@ class CortexGuardrails {
             if (maxSourceNum > 0 && n > maxSourceNum) {
                 n = ((n - 1) % maxSourceNum) + 1;
             }
-            return `<button type="button" class="citation-ref" data-source-num="${n}" onclick="jumpToSource(${n}, event)" onmouseenter="showCitationPreview(${n}, this)" onmouseleave="hideCitationPreview()" title="Source ${n}"><span class="citation-badge-num">${n}</span></button>`;
+            return `<button type="button" class="citation-ref" data-source-num="${n}" title="Source ${n}"><span class="citation-badge-num">${n}</span></button>`;
         });
     }
 

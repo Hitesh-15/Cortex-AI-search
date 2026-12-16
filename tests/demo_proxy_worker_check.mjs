@@ -5,6 +5,9 @@ import {
     PRICE_CAP,
     FALLBACK_VISITOR_MODEL,
     LIMITS,
+    ALLOWED_SOURCE_HOSTS,
+    SOURCES_LIMITS,
+    fetchAllowedSourceText,
     handleDemoProxy,
     createMemoryStore,
     originAllowed,
@@ -263,11 +266,26 @@ const enabled = { DEMO_PROXY_ENABLED: "true", OPENROUTER_API_KEY: SECRET };
     const text = JSON.stringify(json);
     check("status shape includes active_default_model", json.ok === true && json.enabled === true && json.configured === true && json.active_default_model === "openai/gpt-6-luna-pro" && "calls_used_today" in json && "spend_month_usd" in json, text);
     check("status has no secret", !text.includes(SECRET) && !text.includes("203.0.113") && !text.toLowerCase().includes("question"));
+    const coldStore = createMemoryStore();
+    const coldStatus = await handleDemoProxy(new Request("https://proxy.example/api/demo/status", { method: "GET" }), enabled, {
+        store: coldStore,
+        now: NOW,
+        catalogFetchImpl: async () => new Response(JSON.stringify(MOCK_CATALOG), { status: 200 }),
+    });
+    const coldJson = await coldStatus.json();
+    check("cold cache status matches live default model", coldJson.active_default_model === "openai/gpt-6-luna-pro", JSON.stringify(coldJson));
     const denied = await handleDemoProxy(new Request("https://proxy.example/api/demo/status", {
         method: "GET",
         headers: { Origin: "https://evil.example" },
     }), enabled, { store, now: NOW });
     check("status origin", denied.status === 403);
+    const labDenied = await handleDemoProxy(new Request("https://proxy.example/api/demo/status", {
+        method: "GET",
+        headers: { Origin: "https://lab.ambulkar.com" },
+    }), enabled, { store, now: NOW });
+    check("lab origin removed from worker status", labDenied.status === 403);
+    const labChatDenied = await runChat(enabled, createMemoryStore(), { question: "Hello" }, { origin: "https://lab.ambulkar.com" });
+    check("lab origin removed from worker chat", labChatDenied.status === 403 && labChatDenied.json.code === "ORIGIN_NOT_ALLOWED");
 }
 
 {
@@ -539,6 +557,183 @@ const enabled = { DEMO_PROXY_ENABLED: "true", OPENROUTER_API_KEY: SECRET };
         && edgeItem.created === 0
         && edgeItem.contextLength === 0,
         JSON.stringify(edgeItem));
+}
+
+{
+    const store = createMemoryStore();
+    const fetchedHosts = [];
+    let upstreamCount = 0;
+    const sourcesFetchImpl = async (url, init = {}) => {
+        upstreamCount += 1;
+        const parsed = new URL(url);
+        fetchedHosts.push(parsed.hostname);
+        if (init.headers && init.headers.Authorization) {
+            throw new Error("API key leaked into /api/demo/sources upstream header");
+        }
+        if (parsed.hostname === "en.wikipedia.org" && parsed.pathname.includes("/w/api.php")) {
+            return new Response(JSON.stringify({
+                query: {
+                    pages: {
+                        "123": {
+                            index: 1,
+                            title: "Quantum computing",
+                            extract: "Quantum computing uses quantum mechanical phenomena such as superposition and entanglement to perform computation.",
+                        },
+                    },
+                },
+            }), { status: 200 });
+        }
+        if (parsed.hostname === "api.openalex.org") {
+            return new Response(JSON.stringify({
+                results: [{
+                    id: "https://openalex.org/W123",
+                    title: "Quantum error correction benchmark",
+                    primary_location: { landing_page_url: "https://arxiv.org/abs/2501.00001" },
+                }],
+            }), { status: 200 });
+        }
+        if (parsed.hostname === "hacker-news.firebaseio.com" && parsed.pathname.endsWith("/topstories.json")) {
+            return new Response(JSON.stringify([101, 102]), { status: 200 });
+        }
+        if (parsed.hostname === "hacker-news.firebaseio.com" && parsed.pathname.endsWith("/item/101.json")) {
+            return new Response(JSON.stringify({
+                id: 101,
+                type: "story",
+                title: "Quantum hardware milestone announced",
+                url: "https://example.org/quantum-news",
+                score: 420,
+                descendants: 88,
+                time: 1796959000,
+                kids: [201],
+            }), { status: 200 });
+        }
+        if (parsed.hostname === "hacker-news.firebaseio.com" && parsed.pathname.endsWith("/item/102.json")) {
+            return new Response(JSON.stringify({
+                id: 102,
+                type: "story",
+                title: "Fed holds rates steady",
+                url: "https://example.org/fed",
+                score: 210,
+                descendants: 44,
+                time: 1796959000,
+            }), { status: 200 });
+        }
+        if (parsed.hostname === "hacker-news.firebaseio.com" && parsed.pathname.endsWith("/item/201.json")) {
+            return new Response(JSON.stringify({
+                id: 201,
+                text: "Detailed benchmark comment showing error rates dropped below fault-tolerant threshold across 100 qubits.",
+            }), { status: 200 });
+        }
+        if (parsed.hostname === "feeds.finance.yahoo.com") {
+            return new Response(
+                "<rss><channel><item><title>S&amp;P 500 hits record close</title><link>https://finance.yahoo.com/news/sp500</link><pubDate>Mon, 15 Dec 2026 12:00:00 GMT</pubDate></item></channel></rss>",
+                { status: 200 },
+            );
+        }
+        return new Response("not mocked", { status: 404 });
+    };
+
+    const searchReq = new Request("https://proxy.example/api/demo/sources?kind=search&q=Quantum&mode=academic", {
+        method: "GET",
+        headers: { Origin: "https://ai.ambulkar.com", "CF-Connecting-IP": "198.51.100.77" },
+    });
+    const res1 = await handleDemoProxy(searchReq, enabled, { store, sourcesFetchImpl, now: NOW });
+    const j1 = await res1.json();
+    check("sources search returns allowlisted multi-domain sources",
+        res1.status === 200
+        && j1.ok === true
+        && j1.cached === false
+        && j1.sources.some((s) => s.domain === "wikipedia.org")
+        && j1.sources.some((s) => s.domain === "arxiv.org")
+        && j1.sources.some((s) => s.domain === "example.org")
+        && fetchedHosts.every((h) => ALLOWED_SOURCE_HOSTS.has(h)),
+        JSON.stringify(j1));
+
+    check("SOURCES_LIMITS raised to visitorDaily=60 and globalDaily=2000",
+        SOURCES_LIMITS.visitorDaily === 60 && SOURCES_LIMITS.globalDaily === 2000,
+        JSON.stringify(SOURCES_LIMITS));
+
+    const callsBeforeCache = upstreamCount;
+    const countAfterMiss = Number(await store.get("srcday:search:2026-12-10"));
+    const res2 = await handleDemoProxy(searchReq, enabled, { store, sourcesFetchImpl, now: NOW });
+    const j2 = await res2.json();
+    const countAfterCacheHit = Number(await store.get("srcday:search:2026-12-10"));
+    check("sources search uses KV cache on repeat query without incrementing quota counters",
+        res2.status === 200 && j2.cached === true && upstreamCount === callsBeforeCache && countAfterMiss === 1 && countAfterCacheHit === 1,
+        JSON.stringify({ j2, countAfterMiss, countAfterCacheHit }));
+
+    const trendRes = await handleDemoProxy(
+        new Request("https://proxy.example/api/demo/sources?kind=trending&mode=finance", {
+            method: "GET",
+            headers: { Origin: "https://ai.ambulkar.com", "CF-Connecting-IP": "198.51.100.77" },
+        }),
+        enabled,
+        { store, sourcesFetchImpl, now: NOW },
+    );
+    const trendJson = await trendRes.json();
+    check("sources trending finance parses Yahoo RSS XML without rss2json",
+        trendRes.status === 200 && trendJson.ok === true && trendJson.items.length === 1 && trendJson.items[0].source === "yahoo_rss",
+        JSON.stringify(trendJson));
+
+    // Direct security checks on fetchAllowedSourceText
+    const unallowlisted = await fetchAllowedSourceText("https://evil.example/data", async () => {
+        throw new Error("should never fetch unallowlisted host");
+    });
+    check("fetchAllowedSourceText rejects unallowlisted host", !unallowlisted.ok && unallowlisted.code === "SOURCE_HOST_NOT_ALLOWED");
+    const nonHttps = await fetchAllowedSourceText("http://en.wikipedia.org/api/rest_v1/page/summary/AI", async () => {
+        throw new Error("should never fetch http");
+    });
+    check("fetchAllowedSourceText rejects http", !nonHttps.ok && nonHttps.code === "SOURCE_HOST_NOT_ALLOWED");
+    const oversize = await fetchAllowedSourceText("https://en.wikipedia.org/api/rest_v1/page/summary/Huge", async () => (
+        new Response("x".repeat(SOURCES_LIMITS.maxUpstreamBytes + 50), { status: 200 })
+    ));
+    check("fetchAllowedSourceText enforces maxUpstreamBytes cap", !oversize.ok && oversize.code === "UPSTREAM_TOO_LARGE", JSON.stringify(oversize));
+
+    // Origin rejection & cache-first per-visitor cap (1 uncached miss used so far -> 59 more distinct misses allowed = 60 total)
+    const badOrigin = await handleDemoProxy(
+        new Request("https://proxy.example/api/demo/sources?kind=trending&mode=web", {
+            method: "GET",
+            headers: { Origin: "https://lab.ambulkar.com", "CF-Connecting-IP": "198.51.100.77" },
+        }),
+        enabled,
+        { store, sourcesFetchImpl, now: NOW },
+    );
+    check("sources rejects disallowed origin", badOrigin.status === 403 && (await badOrigin.json()).code === "ORIGIN_NOT_ALLOWED");
+
+    for (let i = 0; i < 59; i += 1) {
+        const missReq = new Request(`https://proxy.example/api/demo/sources?kind=search&q=Quantum+${i}&mode=academic`, {
+            method: "GET",
+            headers: { Origin: "https://ai.ambulkar.com", "CF-Connecting-IP": "198.51.100.77" },
+        });
+        const slot = await handleDemoProxy(missReq, enabled, { store, sourcesFetchImpl, now: NOW });
+        if (slot.status !== 200) check(`sources visitor slot ${i}`, false, JSON.stringify(await slot.json()));
+    }
+    const cachedWhileCapped = await handleDemoProxy(searchReq, enabled, { store, sourcesFetchImpl, now: NOW });
+    check("cached query still succeeds when visitor is at 60/day miss cap",
+        cachedWhileCapped.status === 200 && (await cachedWhileCapped.json()).cached === true);
+
+    const capped = await handleDemoProxy(
+        new Request("https://proxy.example/api/demo/sources?kind=search&q=Quantum+61&mode=academic", {
+            method: "GET",
+            headers: { Origin: "https://ai.ambulkar.com", "CF-Connecting-IP": "198.51.100.77" },
+        }),
+        enabled,
+        { store, sourcesFetchImpl, now: NOW },
+    );
+    check("sources enforces 60/visitor/day upstream cap without touching chat stats",
+        capped.status === 429 && (await capped.json()).code === "VISITOR_DAILY_CAP" && (await store.get("day:2026-12-10")) === null);
+
+    await store.put("srcday:search:2026-12-10", "2000", { expirationTtl: 172800 });
+    const globalCapped = await handleDemoProxy(
+        new Request("https://proxy.example/api/demo/sources?kind=search&q=BrandNewGlobal&mode=academic", {
+            method: "GET",
+            headers: { Origin: "https://ai.ambulkar.com", "CF-Connecting-IP": "198.51.100.99" },
+        }),
+        enabled,
+        { store, sourcesFetchImpl, now: NOW },
+    );
+    check("sources enforces 2000/day global upstream cap on cache miss",
+        globalCapped.status === 429 && (await globalCapped.json()).code === "GLOBAL_DAILY_CAP");
 }
 
 console.log(JSON.stringify({ ok: true, checks: checks.length }));
