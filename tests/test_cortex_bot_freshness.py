@@ -286,6 +286,101 @@ class TestCortexBotFreshness(unittest.TestCase):
         self.assertTrue(any("A Wealth of Common Sense" in f for f in failed), failed)
         self.assertFalse(any(f.startswith(("A (", "Of (", "Our (")) for f in failed), failed)
 
+    def test_run_cycle_bundles_all_monitors_into_one_discord_message_and_retries_on_failure(self) -> None:
+        posted_payloads: list[dict] = []
+        fail_webhook = {"flag": True}
+
+        def fake_urlopen(req, timeout=6):
+            url = req.full_url if hasattr(req, "full_url") else str(req)
+            if "discord.example/webhook" in url:
+                if fail_webhook["flag"]:
+                    raise urllib.error.URLError("discord 503")
+                posted_payloads.append(json.loads(req.data.decode("utf-8")))
+                return _FakeResponse("", status=204)
+            if "oaktreecapital.example/memos" in url:
+                return _FakeResponse("<html><body><p>New investor memo published for Q4 2026 review cycle.</p></body></html>")
+            if "openinsider.com" in url:
+                return _FakeResponse('<a href="/screener?s=XYZ">XYZ</a>')
+            if "sec.gov/cgi-bin/browse-edgar" in url:
+                return _FakeResponse(_sec_atom_xml([("13F-HR Fund X", "https://www.sec.gov/filing/x", self.fresh_dt)]))
+            if "news.google.com/rss/search" in url:
+                if "ai%20agents" in url.lower():
+                    return _FakeResponse(_rss_xml([("AI Launch", "https://example.com/ai-1", self.fresh_dt, "New model")]))
+                if "solid-state" in url.lower():
+                    return _FakeResponse(_rss_xml([("Battery Plant", "https://example.com/bat-1", self.fresh_dt, "Gigafactory")]))
+                if "oaktree" in url.lower():
+                    return _FakeResponse(_rss_xml([]))
+                return _FakeResponse(_rss_xml([("Macro Update", "https://example.com/macro-1", self.fresh_dt, "Yields")]))
+            return _FakeResponse(_rss_xml([]))
+
+        page_monitors = [{"name": "Oaktree Memos", "url": "https://oaktreecapital.example/memos", "query": "oaktree"}]
+        topics = [
+            cortex_bot.DEFAULT_PRESETS["smart_money_50"],
+            {"title": "AI Agents", "query": "ai agents"},
+            {"title": "Solid-State Batteries", "query": "solid-state"},
+        ]
+
+        with tempfile.TemporaryDirectory() as tmpdir, \
+                patch.dict(os.environ, {"CORTEX_TAILSCALE_BASE_URL": ""}, clear=False), \
+                patch("urllib.request.urlopen", side_effect=fake_urlopen):
+            bot = cortex_bot.CortexAutonomousBotCLI(
+                outdir=tmpdir,
+                webhook_url="https://discord.example/webhook",
+                max_age_hours=48,
+                heartbeat=True,
+                bundled=True,
+            )
+
+            # Run 1: webhook fails -> 0 sent, NO state (incl. page_snapshots/topic_hashes) committed to memory or disk
+            r1 = bot.run_cycle(topics, page_monitors=page_monitors)
+            self.assertEqual(len(r1), 4)
+            self.assertEqual(len(posted_payloads), 0)
+            self.assertEqual(bot.state["seen_urls"], {})
+            self.assertEqual(bot.state["seen_insider_tickers"], {})
+            self.assertEqual(bot.state["topic_hashes"], {})
+            self.assertEqual(bot.state["page_snapshots"], {})
+            self.assertFalse(os.path.exists(os.path.join(tmpdir, "monitor_state.json")))
+            self.assertFalse(any("_pending_state" in b for b in r1))
+            for fn in os.listdir(tmpdir):
+                if fn.startswith("brief_") and fn.endswith(".json"):
+                    with open(os.path.join(tmpdir, fn), "r", encoding="utf-8") as f:
+                        self.assertNotIn("_pending_state", f.read())
+
+            # Run 2: webhook succeeds -> EXACTLY 1 bundled Discord message for all 4 monitors
+            fail_webhook["flag"] = False
+            r2 = bot.run_cycle(topics, page_monitors=page_monitors)
+            self.assertEqual(len(r2), 4)
+            self.assertEqual(len(posted_payloads), 1)
+            self.assertEqual(len(posted_payloads[0]["embeds"]), 1)
+            embed = posted_payloads[0]["embeds"][0]
+            self.assertIn("Cortex Daily Digest", embed["title"])
+            self.assertEqual(len(embed["fields"]), 4)
+            self.assertLessEqual(len(embed["footer"]["text"]), 2048)
+            self.assertIn("Feeds OK:", embed["footer"]["text"])
+            total_chars = (
+                len(embed["title"])
+                + len(embed["description"])
+                + len(embed["footer"]["text"])
+                + sum(len(f["name"]) + len(f["value"]) for f in embed["fields"])
+            )
+            self.assertLessEqual(total_chars, 5500)
+            for f in embed["fields"]:
+                self.assertLessEqual(len(f["value"]), 1024)
+                for line in f["value"].splitlines():
+                    if line.startswith("• ["):
+                        self.assertTrue(line.endswith(")"), f"Broken link in bundled field: {line}")
+            self.assertIn("XYZ", bot.state["seen_insider_tickers"])
+            self.assertIn("https://example.com/ai-1", bot.state["seen_urls"])
+            self.assertIn("AI Agents", bot.state["topic_hashes"])
+            self.assertIn("https://oaktreecapital.example/memos", bot.state["page_snapshots"])
+            self.assertTrue(os.path.exists(os.path.join(tmpdir, "monitor_state.json")))
+
+            # Run 3: no new updates -> 1 compact heartbeat message
+            r3 = bot.run_cycle(topics, page_monitors=page_monitors)
+            self.assertEqual(len(r3), 0)
+            self.assertEqual(len(posted_payloads), 2)
+            self.assertIn("0 New Updates", posted_payloads[1]["embeds"][0]["title"])
+
 
 if __name__ == "__main__":
     unittest.main()

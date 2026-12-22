@@ -213,6 +213,7 @@ class CortexAutonomousBotCLI:
         force=False,
         max_age_hours=DEFAULT_MAX_AGE_HOURS,
         heartbeat=True,
+        bundled=True,
     ):
         self.outdir = outdir
         self.webhook_url = webhook_url
@@ -220,6 +221,7 @@ class CortexAutonomousBotCLI:
         self.force = force
         self.max_age_hours = max(1, int(max_age_hours or DEFAULT_MAX_AGE_HOURS))
         self.heartbeat = bool(heartbeat)
+        self.bundled = bool(bundled)
         os.makedirs(self.outdir, exist_ok=True)
         self.state_path = os.path.join(self.outdir, "monitor_state.json")
         self.state = self._load_state()
@@ -316,7 +318,7 @@ class CortexAutonomousBotCLI:
                 return candidate
         return "https://ai.ambulkar.com"
 
-    def check_page_monitor(self, title: str, url: str, goal: str = ""):
+    def check_page_monitor(self, title: str, url: str, goal: str = "", save_snapshot: bool = True):
         """Stateful Webpage Diff Monitor (difflib)."""
         self.log("info", f"Checking Page-Diff Monitor: '{title}' ({url})...")
         health = _empty_health()
@@ -338,13 +340,15 @@ class CortexAutonomousBotCLI:
         prev_lines = self.state["page_snapshots"].get(url, [])
 
         if not prev_lines:
-            self.state["page_snapshots"][url] = current_lines
-            self._save_state()
+            if save_snapshot:
+                self.state["page_snapshots"][url] = current_lines
+                self._save_state()
             return {
                 "changed": True,
                 "baseline_created": True,
                 "added": current_lines[:5],
                 "removed": [],
+                "current_lines": current_lines,
                 "summary": f"Initial baseline captured ({len(current_lines)} lines indexed).",
                 "feed_health": health,
             }
@@ -358,8 +362,9 @@ class CortexAutonomousBotCLI:
             if added and goal_filtered:
                 added = goal_filtered
 
-        self.state["page_snapshots"][url] = current_lines
-        self._save_state()
+        if save_snapshot:
+            self.state["page_snapshots"][url] = current_lines
+            self._save_state()
 
         changed = len(added) > 0 or len(removed) > 0
         return {
@@ -367,6 +372,7 @@ class CortexAutonomousBotCLI:
             "baseline_created": False,
             "added": added[:8],
             "removed": removed[:5],
+            "current_lines": current_lines,
             "summary": f"+{len(added)} added / -{len(removed)} removed line(s)" if changed else "0 text changes since last check",
             "feed_health": health,
         }
@@ -577,7 +583,7 @@ class CortexAutonomousBotCLI:
 
         return sources, health
 
-    def run_smart_money_radar(self):
+    def run_smart_money_radar(self, dispatch=True):
         """
         Executes the live institutional filings, OpenInsider Form 4, central bank RSS,
         and macro news radar with full deduplication and transparent feed-health tracking.
@@ -728,23 +734,45 @@ class CortexAutonomousBotCLI:
             json.dump(brief_data, f, indent=2)
 
         self.log("info", f"Saved Institutional Radar brief -> {md_path}")
+        pending_state = {
+            "tickers": list(new_tickers),
+            "urls": [item["url"] for item in (new_edgar + new_reads + new_macro) if item.get("url")],
+            "ts": ts_int,
+        }
+        if not dispatch:
+            brief_data["_pending_state"] = pending_state
+            return brief_data
         delivered = True
         if self.webhook_url:
             delivered = self.dispatch_webhook(brief_data)
         if delivered:
-            for t in new_tickers:
-                seen_tickers[t] = ts_int
-            for item in new_edgar + new_reads + new_macro:
-                if item.get("url"):
-                    seen_urls[item["url"]] = ts_int
-            self._save_state()
+            self._commit_pending_state(pending_state)
         else:
             self.log("warn", "Webhook delivery failed — leaving radar items unmarked for retry next cycle.")
         return brief_data
 
-    def synthesize_brief(self, topic_title, query, category="general", goal="", page_url=None):
+    def _commit_pending_state(self, pending_state: dict, save: bool = True) -> None:
+        if not pending_state:
+            return
+        ts_int = int(pending_state.get("ts") or int(_utc_now().timestamp()))
+        for t in pending_state.get("tickers") or []:
+            self.state["seen_insider_tickers"][t] = ts_int
+        for u in pending_state.get("urls") or []:
+            if u:
+                self.state["seen_urls"][u] = ts_int
+        topic_title = pending_state.get("topic_title")
+        fingerprint = pending_state.get("fingerprint")
+        if topic_title and fingerprint:
+            self.state["topic_hashes"][topic_title] = fingerprint
+        for page_url, lines in (pending_state.get("page_snapshots") or {}).items():
+            if page_url:
+                self.state["page_snapshots"][page_url] = lines
+        if save:
+            self._save_state()
+
+    def synthesize_brief(self, topic_title, query, category="general", goal="", page_url=None, dispatch=True):
         if category == "smart_money" or topic_title == DEFAULT_PRESETS["smart_money_50"]["title"]:
-            return self.run_smart_money_radar()
+            return self.run_smart_money_radar(dispatch=dispatch)
 
         start_time = time.time()
         self.log("info", f"Executing stateful monitor for: '{topic_title}'...")
@@ -752,7 +780,7 @@ class CortexAutonomousBotCLI:
 
         diff_result = None
         if page_url:
-            diff_result = self.check_page_monitor(topic_title, page_url, goal=goal)
+            diff_result = self.check_page_monitor(topic_title, page_url, goal=goal, save_snapshot=False)
             _merge_health(health, diff_result.get("feed_health", {}))
             if self.dedupe and not self.force and not diff_result.get("changed"):
                 self._record_health(health)
@@ -847,15 +875,25 @@ class CortexAutonomousBotCLI:
             json.dump(brief_data, f, indent=2)
 
         self.log("info", f"Saved alert brief: '{topic_title}' -> {md_path}")
+        pending_state = {
+            "urls": [s["url"] for s in new_sources if s.get("url")],
+            "topic_title": topic_title,
+            "fingerprint": fingerprint,
+            "page_snapshots": (
+                {page_url: diff_result["current_lines"]}
+                if (page_url and diff_result and diff_result.get("current_lines") is not None)
+                else {}
+            ),
+            "ts": ts_int,
+        }
+        if not dispatch:
+            brief_data["_pending_state"] = pending_state
+            return brief_data
         delivered = True
         if self.webhook_url:
             delivered = self.dispatch_webhook(brief_data)
         if delivered:
-            for s in new_sources:
-                if s.get("url"):
-                    self.state["seen_urls"][s["url"]] = ts_int
-            self.state["topic_hashes"][topic_title] = fingerprint
-            self._save_state()
+            self._commit_pending_state(pending_state)
         else:
             self.log("warn", f"Webhook delivery failed for '{topic_title}' — leaving items unmarked for retry next cycle.")
         return brief_data
@@ -992,11 +1030,126 @@ class CortexAutonomousBotCLI:
             }
         return self._post_webhook_payload(payload)
 
+    def dispatch_bundled_digest(self, results: list, health: dict) -> bool:
+        """Dispatch all monitors with new updates in ONE single Discord embed or Teams card."""
+        if not self.webhook_url or not results:
+            return False
+        now_utc = _utc_now()
+        date_str = now_utc.strftime("%Y-%m-%d")
+        utc_stamp = now_utc.strftime("%Y-%m-%d %H:%M UTC")
+        health_line = _format_health_line(health)
+        title_text = f"Cortex Daily Digest • {date_str}"[:256]
+        desc_text = f"{len(results)} monitor(s) with fresh updates within the last {self.max_age_hours}h."[:4096]
+        footer_text = f"Cortex Daily Watchdog • {utc_stamp} • {health_line}"[:2048]
+
+        all_sources = []
+        for b in results:
+            all_sources.extend(b.get("sources") or [])
+        embed_url = self._resolve_embed_url({
+            "title": title_text,
+            "query": title_text,
+            "sources": all_sources,
+        })
+
+        is_teams = any(k in self.webhook_url for k in ["office.com", "logic.azure.com", "microsoft.com"])
+        if is_teams:
+            facts = []
+            for b in results[:10]:
+                top_src = (b.get("sources") or [{}])[0]
+                top_label = str(top_src.get("title") or b.get("executiveThesis") or "").strip()[:220]
+                facts.append({"name": str(b.get("title") or "Monitor")[:80], "value": top_label or "Updated"})
+            payload = {
+                "@type": "MessageCard",
+                "@context": "http://schema.org/extensions",
+                "themeColor": "38BDF8" if not health.get("failed") else "F59E0B",
+                "summary": title_text,
+                "sections": [
+                    {
+                        "activityTitle": f"**{title_text}**",
+                        "activitySubtitle": f"{utc_stamp} • {health_line}",
+                        "text": desc_text,
+                        "facts": facts,
+                    }
+                ],
+                "potentialAction": [
+                    {"@type": "OpenUri", "name": "Open Primary Source", "targets": [{"os": "default", "uri": embed_url}]}
+                ],
+            }
+            return self._post_webhook_payload(payload)
+
+        # Keep total Discord embed size strictly <= 5500 chars (Discord hard limit is 6000) and <= 25 fields
+        budget = 5500 - (len(title_text) + len(desc_text) + len(footer_text))
+        max_monitor_fields = 24 if len(results) > 25 else 25
+        fields = []
+        for b in results[:max_monitor_fields]:
+            field_name = str(b.get("title") or "Monitor").replace("\r", " ").replace("\n", " ")[:256]
+            lines = []
+            running_len = 0
+            for p in b.get("pillars") or []:
+                p_title = str(p.get("title") or "")
+                p_desc = str(p.get("desc") or "").strip()
+                if "Ticker" in p_title and p_desc:
+                    line = f"**New tickers:** {p_desc}"[:220]
+                    if running_len + len(line) + (1 if lines else 0) <= 1024:
+                        lines.append(line)
+                        running_len += len(line) + (1 if len(lines) > 1 else 0)
+                elif "Webpage Changes" in p_title and p_desc:
+                    line = f"**Page diff:** {p_desc}"[:260]
+                    if running_len + len(line) + (1 if lines else 0) <= 1024:
+                        lines.append(line)
+                        running_len += len(line) + (1 if len(lines) > 1 else 0)
+            for s in (b.get("sources") or [])[:3]:
+                url_str = str(s.get("url") or "").replace("\r", "").replace("\n", "").strip()
+                if not re.match(r"^https?://", url_str, re.IGNORECASE):
+                    continue
+                max_title = max(24, min(110, 1024 - len(url_str) - 8))
+                t_clean = str(s.get("title") or "Source").replace("[", "").replace("]", "").replace("\r", " ").replace("\n", " ").strip()[:max_title]
+                line = f"• [{t_clean}]({url_str})"
+                added_len = len(line) + (1 if lines else 0)
+                if running_len + added_len > 1024:
+                    continue
+                lines.append(line)
+                running_len += added_len
+            if not lines:
+                lines.append(str(b.get("executiveThesis") or "Updated.")[:300])
+            field_val = "\n".join(lines)[:1024]
+            field_cost = len(field_name) + len(field_val)
+            if field_cost > budget:
+                remaining_note = f"…and {len(results) - len(fields)} more monitor(s) archived."
+                if len("More") + len(remaining_note) <= budget:
+                    fields.append({"name": "More", "value": remaining_note, "inline": False})
+                break
+            fields.append({"name": field_name, "value": field_val, "inline": False})
+            budget -= field_cost
+        else:
+            if len(results) > len(fields):
+                remaining_note = f"…and {len(results) - len(fields)} more monitor(s) archived."
+                if len("More") + len(remaining_note) <= budget and len(fields) < 25:
+                    fields.append({"name": "More", "value": remaining_note, "inline": False})
+
+        payload = {
+            "username": "Cortex Daily Watchdog",
+            "avatar_url": "https://ai.ambulkar.com/apple-touch-icon.png",
+            "embeds": [
+                {
+                    "title": title_text,
+                    "description": desc_text,
+                    "url": embed_url,
+                    "color": 3719160 if not health.get("failed") else 16096779,
+                    "fields": fields,
+                    "footer": {"text": footer_text},
+                }
+            ],
+        }
+        return self._post_webhook_payload(payload)
+
     def run_cycle(self, topics_list, page_monitors=None):
         page_monitors = page_monitors or []
         self._cycle_health = _empty_health()
         self.log("info", f"Starting cycle across {len(topics_list)} topic(s) and {len(page_monitors)} page monitor(s)...")
         results = []
+        pending_updates = []
+        dispatch_each = not self.bundled
 
         for pm in page_monitors:
             if not isinstance(pm, dict) or not pm.get("url"):
@@ -1007,8 +1160,12 @@ class CortexAutonomousBotCLI:
                 category="page_diff",
                 goal=pm.get("goal", ""),
                 page_url=pm["url"],
+                dispatch=dispatch_each,
             )
             if res:
+                pending = res.pop("_pending_state", None)
+                if pending:
+                    pending_updates.append(pending)
                 results.append(res)
             time.sleep(0.5)
 
@@ -1024,16 +1181,36 @@ class CortexAutonomousBotCLI:
             else:
                 continue
 
-            res = self.synthesize_brief(title, query, category=category, goal=goal, page_url=page_url)
+            res = self.synthesize_brief(
+                title,
+                query,
+                category=category,
+                goal=goal,
+                page_url=page_url,
+                dispatch=dispatch_each,
+            )
             if res:
+                pending = res.pop("_pending_state", None)
+                if pending:
+                    pending_updates.append(pending)
                 results.append(res)
             time.sleep(0.8)
 
         summary_health = dict(self._cycle_health)
         self._cycle_health = None
-        self.log("info", f"Cycle complete. {len(results)} new alert(s). {_format_health_line(summary_health)}")
+        self.log("info", f"Cycle complete. {len(results)} monitor(s) updated. {_format_health_line(summary_health)}")
 
-        if len(results) == 0 and self.webhook_url and self.heartbeat:
+        if len(results) > 0 and self.bundled:
+            delivered = True
+            if self.webhook_url:
+                delivered = self.dispatch_bundled_digest(results, summary_health)
+            if delivered:
+                for p in pending_updates:
+                    self._commit_pending_state(p, save=False)
+                self._save_state()
+            else:
+                self.log("warn", "Bundled digest webhook delivery failed — leaving items unmarked for retry next cycle.")
+        elif len(results) == 0 and self.webhook_url and self.heartbeat:
             self.dispatch_heartbeat(summary_health)
 
         return results
@@ -1080,6 +1257,7 @@ def main():
     parser.add_argument("--force", action="store_true", help="Bypass stateful deduplication and force brief generation")
     parser.add_argument("--max-age-hours", type=int, default=DEFAULT_MAX_AGE_HOURS, help="Max item publish age in hours (default: 48)")
     parser.add_argument("--no-heartbeat", action="store_true", help="Suppress the compact 0-new-updates heartbeat embed")
+    parser.add_argument("--separate-alerts", action="store_true", help="Send separate Discord messages per monitor instead of 1 bundled daily digest")
     parser.add_argument("--daemon", action="store_true", help="Run continuously in background daemon mode")
     parser.add_argument("--interval", type=int, help="Interval in seconds between daemon cycles (default: 86400)")
 
@@ -1111,6 +1289,7 @@ def main():
         force=args.force,
         max_age_hours=args.max_age_hours,
         heartbeat=not args.no_heartbeat,
+        bundled=not args.separate_alerts,
     )
 
     if args.smart_money:

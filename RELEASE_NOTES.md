@@ -2,6 +2,12 @@
 
 All notable changes, continuous architectural improvements, and daily/weekly feature updates to **Cortex** ([ai.ambulkar.com](https://ai.ambulkar.com)) are documented in this file.
 
+## 📬 [v7.4.15] — 2026-12-21 (Bundled Single-Message Daily Discord Digest)
+### **1 Daily Digest Message Instead of Separate Per-Monitor Pings (`cortex_bot.py`)**
+1. **Single Bundled Digest (`cortex_bot.py`)**: `run_cycle()` now defaults to `bundled=True` (`--separate-alerts` to opt out), combining all monitors with fresh updates (Institutional Filings/Insiders, Page Changes, and Topic Headlines) into **1 single** Discord embed (or Teams MessageCard) per run, enforcing `<= 1024` line-safe field lengths and a `<= 5500` total embed character budget.
+2. **Atomic Retry-Safe State Commit (`cortex_bot.py`)**: Individual monitors collect `_pending_state` (`seen_insider_tickers`, `seen_urls`, `topic_hashes`) and strip it before writing JSON brief files; `monitor_state.json` is committed only after the bundled digest webhook succeeds (leaving failed deliveries unmarked for retry).
+3. **Offline Mocked Test (`tests/test_cortex_bot_freshness.py`)**: Verified bundled single-message delivery across Radar + 2 Topic monitors, webhook-failure retry, line-safe Markdown links, `<= 5500` embed budget, and 3rd-run `0 New Updates` heartbeat (`$0.00`).
+
 ## 🔔 [v7.4.14] — 2026-12-21 (Honest, Fresh & Deduplicated Daily Alerts)
 ### **48h Recency Enforcement, Zero Fake Metrics & Feed-Health Heartbeat (`cortex_bot.py`)**
 1. **Strict Recency Cutoff & Age Labels (`cortex_bot.py`)**: Enforced `--max-age-hours` (default `48h`) across Google News (`when:2d`), SEC EDGAR `13F-HR` Atom, and all 7 live institutional/central-bank RSS feeds, filtering stale items and labeling every fresh headline with its exact publish age (e.g. `4h ago`).
