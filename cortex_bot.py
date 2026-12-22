@@ -1,26 +1,24 @@
 #!/usr/bin/env python3
 """
-Cortex 24/7 Stateful Monitor, Webpage Diff & 50-Site Smart Money Radar Bot (CLI Runner)
-Continuous market, technology, macro, webpage diff, and institutional smart-money tracker.
-Includes:
-  1. Stateful Deduplication Memory (briefs/monitor_state.json) — zero duplicate alert noise.
-  2. Webpage Text-Diff Engine (difflib) — tracks exact line changes on target URLs against a goal.
-  3. 50-Site Billionaire, Insider (Form 4 / 13F), Central Bank & World Markets Daily Radar.
+Cortex Daily Watchdog, Webpage Diff & Institutional Radar (CLI Runner)
+Continuous, freshness-verified market, technology, macro, and webpage-diff tracker.
+Features:
+  1. Strict recency cutoff (default 48h via --max-age-hours) with publish-age labels.
+  2. Stateful deduplication memory (briefs/monitor_state.json) across topics, page diffs,
+     OpenInsider tickers, SEC 13F-HR filings, and institutional RSS feeds.
+  3. Zero hardcoded boilerplate or synthetic metrics — only real fetched signals & diffs.
+  4. Transparent feed-health audit line in every Discord embed footer + 0-update heartbeat.
 Zero external dependencies (pure Python 3 standard library).
-
-Usage Examples:
-  python cortex_bot.py --smart-money
-  python cortex_bot.py --page-url "https://www.oaktreecapital.com/insights/memos" --goal "New Howard Marks memo"
-  python cortex_bot.py --config alerts_config.json --daemon
-  python cortex_bot.py --preset all --force
 """
 
 import argparse
 import datetime
 import difflib
+import email.utils
 import hashlib
 import html
 import json
+import math
 import os
 import re
 import sys
@@ -35,45 +33,47 @@ if sys.platform == "win32":
     except Exception:
         pass
 
+DEFAULT_MAX_AGE_HOURS = 48
+
 DEFAULT_PRESETS = {
     "smart_money_50": {
-        "title": "Global Smart Money 50 & Cross-Asset Buy/Sell Radar",
-        "query": "SEC 13F superinvestor buys Form 4 insider cluster buying central bank gold reserves sovereign yields global ETF flows",
+        "title": "Institutional Filings, Insiders & Central Bank Radar",
+        "query": "SEC 13F institutional filings Form 4 insider buying central bank gold reserves Treasury yields",
         "desk": "finance",
         "category": "smart_money",
-        "goal": "Surface highest-conviction institutional buys, insider selling warnings, and cross-asset global opportunities."
+        "goal": "Surface newly detected Form 4 cluster buys, SEC 13F-HR filings, central bank updates, and fresh macro headlines."
     },
     "ai_compute": {
         "title": "AI Compute & Commodity Markets",
-        "query": "AI compute spot markets hyperscaler capex NVIDIA Blackwell GPU clusters datacenter power gigawatts",
+        "query": "AI compute hyperscaler capex GPU clusters datacenter power",
         "desk": "finance",
         "category": "tech_commodity",
         "goal": "Track hyperscaler CapEx revisions, GPU cluster supply, and power grid bottlenecks."
     },
     "semiconductors": {
         "title": "Frontier Semiconductor & Advanced Packaging",
-        "query": "Advanced packaging CoWoS yields HBM3e HBM4 memory supply 2nm gate-all-around foundry deployment",
+        "query": "CoWoS packaging HBM3e HBM4 memory supply 2nm foundry",
         "desk": "web",
         "category": "semiconductors",
         "goal": "Report foundry yield milestones, HBM supply commitments, and wafer pricing changes."
     },
     "macro_finance": {
         "title": "Global Macro & Liquidity Indicators",
-        "query": "US Treasury yield curve 10Y inversion FOMC monetary policy Gold spot hedge global currency liquidity",
+        "query": "US Treasury yield FOMC monetary policy Gold spot liquidity",
         "desk": "finance",
         "category": "macro_finance",
         "goal": "Identify central bank rate shifts, sovereign bond stress, and hard-asset reserve flows."
     },
     "frontier_ai": {
         "title": "Autonomous AI Agents & Reasoning Architecture",
-        "query": "Autonomous agent harness protocols test-time compute scaling context caching benchmarks enterprise workflows",
+        "query": "Autonomous AI agents test-time compute reasoning benchmarks",
         "desk": "academic",
         "category": "ai_architecture",
         "goal": "Surface peer-reviewed reasoning architectures and production agent benchmarks."
     }
 }
 
-# Complete 50-Site Billionaire, Insider, Central Bank & Global Valuation Directory
+# Reference Directory (used by --list-50; automated daily radar fetches the 9 live feeds + Google News below)
 INSTITUTIONAL_50_SOURCES = [
     (1, "Dataroma", "https://www.dataroma.com/m/home.php", "insider_13f", "Superinvestor 13F portfolios & consensus buys"),
     (2, "WhaleWisdom", "https://whalewisdom.com/", "insider_13f", "Quarterly hedge fund 13F trades"),
@@ -138,15 +138,92 @@ LIVE_INSTITUTIONAL_RSS_FEEDS = [
 ]
 
 
+def _utc_now() -> datetime.datetime:
+    return datetime.datetime.now(datetime.timezone.utc)
+
+
+def _parse_published_dt(raw_str: str):
+    """Parse RFC-2822 (RSS pubDate) or ISO-8601 (Atom updated/published) into UTC datetime."""
+    text = (raw_str or "").strip()
+    if not text:
+        return None
+    try:
+        dt = email.utils.parsedate_to_datetime(text)
+        if dt is not None:
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=datetime.timezone.utc)
+            return dt.astimezone(datetime.timezone.utc)
+    except Exception:
+        pass
+    try:
+        iso = text[:-1] + "+00:00" if text.endswith("Z") else text
+        dt = datetime.datetime.fromisoformat(iso)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=datetime.timezone.utc)
+        return dt.astimezone(datetime.timezone.utc)
+    except Exception:
+        return None
+
+
+def _format_age(dt, now_utc=None) -> str:
+    if dt is None:
+        return "date unknown"
+    now = now_utc or _utc_now()
+    seconds = max(0, int((now - dt).total_seconds()))
+    if seconds < 3600:
+        mins = max(1, seconds // 60)
+        return f"{mins}m ago"
+    if seconds < 86400:
+        return f"{seconds // 3600}h ago"
+    days = seconds // 86400
+    return f"{days}d ago"
+
+
+def _empty_health() -> dict:
+    return {"ok": 0, "total": 0, "failed": [], "stale_filtered": 0}
+
+
+def _merge_health(target: dict, delta: dict) -> None:
+    target["ok"] += int(delta.get("ok", 0))
+    target["total"] += int(delta.get("total", 0))
+    target["stale_filtered"] += int(delta.get("stale_filtered", 0))
+    target["failed"].extend(delta.get("failed", []))
+
+
+def _format_health_line(health: dict) -> str:
+    ok = int(health.get("ok", 0))
+    total = int(health.get("total", 0))
+    stale = int(health.get("stale_filtered", 0))
+    failed = health.get("failed", [])
+    parts = [f"Feeds OK: {ok}/{total}", f"Stale filtered: {stale}"]
+    if failed:
+        shown = ", ".join(failed[:3])
+        if len(failed) > 3:
+            shown += f" (+{len(failed) - 3})"
+        parts.append(f"Failed: {shown}")
+    return " | ".join(parts)
+
+
 class CortexAutonomousBotCLI:
-    def __init__(self, outdir="briefs", webhook_url=None, dedupe=True, force=False):
+    def __init__(
+        self,
+        outdir="briefs",
+        webhook_url=None,
+        dedupe=True,
+        force=False,
+        max_age_hours=DEFAULT_MAX_AGE_HOURS,
+        heartbeat=True,
+    ):
         self.outdir = outdir
         self.webhook_url = webhook_url
         self.dedupe = dedupe
         self.force = force
+        self.max_age_hours = max(1, int(max_age_hours or DEFAULT_MAX_AGE_HOURS))
+        self.heartbeat = bool(heartbeat)
         os.makedirs(self.outdir, exist_ok=True)
         self.state_path = os.path.join(self.outdir, "monitor_state.json")
         self.state = self._load_state()
+        self._cycle_health = None
 
     def _load_state(self):
         if os.path.exists(self.state_path):
@@ -154,12 +231,18 @@ class CortexAutonomousBotCLI:
                 with open(self.state_path, "r", encoding="utf-8") as f:
                     data = json.load(f)
                     data.setdefault("seen_urls", {})
+                    data.setdefault("seen_insider_tickers", {})
                     data.setdefault("topic_hashes", {})
                     data.setdefault("page_snapshots", {})
                     return data
             except Exception:
                 pass
-        return {"seen_urls": {}, "topic_hashes": {}, "page_snapshots": {}}
+        return {
+            "seen_urls": {},
+            "seen_insider_tickers": {},
+            "topic_hashes": {},
+            "page_snapshots": {},
+        }
 
     def _save_state(self):
         try:
@@ -169,8 +252,17 @@ class CortexAutonomousBotCLI:
             self.log("warn", f"Could not persist monitor state: {e}")
 
     def log(self, level, msg):
-        now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        now = _utc_now().strftime("%Y-%m-%d %H:%M:%S UTC")
         print(f"[{now}] [{level.upper()}] {msg}")
+
+    def _record_health(self, delta: dict) -> None:
+        if self._cycle_health is not None:
+            _merge_health(self._cycle_health, delta)
+
+    def _is_fresh(self, dt, now_utc) -> bool:
+        if dt is None:
+            return True
+        return (now_utc - dt).total_seconds() <= self.max_age_hours * 3600
 
     @staticmethod
     def _hash_text(text: str) -> str:
@@ -203,22 +295,44 @@ class CortexAutonomousBotCLI:
         hay = (text or "").lower()
         return any(t in hay for t in terms)
 
+    @staticmethod
+    def _sec_user_agent() -> str:
+        contact = (os.environ.get("SEC_USER_AGENT_EMAIL") or "").strip()
+        if contact:
+            return f"CortexResearchDesk/7.4 ({contact})"
+        return "CortexResearchDesk/7.4 (+https://ai.ambulkar.com)"
+
+    @staticmethod
+    def _resolve_embed_url(brief_data: dict) -> str:
+        explicit_base = (os.environ.get("CORTEX_TAILSCALE_BASE_URL") or "").strip().rstrip("/")
+        if explicit_base:
+            item_id = brief_data.get("item_id") or hashlib.sha256(
+                (brief_data.get("query") or brief_data.get("title", "")).encode("utf-8")
+            ).hexdigest()[:16]
+            return f"{explicit_base}/items/{item_id}"
+        for src in brief_data.get("sources") or []:
+            candidate = str((src or {}).get("url") or "").strip()
+            if re.match(r"^https?://", candidate, re.IGNORECASE):
+                return candidate
+        return "https://ai.ambulkar.com"
+
     def check_page_monitor(self, title: str, url: str, goal: str = ""):
-        """
-        Stateful Webpage Diff Monitor (difflib):
-        Fetches a URL, compares clean text lines against the stored snapshot, and extracts exact +/- diffs.
-        """
+        """Stateful Webpage Diff Monitor (difflib)."""
         self.log("info", f"Checking Page-Diff Monitor: '{title}' ({url})...")
+        health = _empty_health()
+        health["total"] = 1
         try:
             req = urllib.request.Request(
                 url,
-                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) CortexMonitor/6.9.0"}
+                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) CortexMonitor/7.4"}
             )
             with urllib.request.urlopen(req, timeout=8) as resp:
-                raw_html = resp.read().decode("utf-8", errors="replace")
+                raw_html = resp.read(2_000_000).decode("utf-8", errors="replace")
+            health["ok"] = 1
         except Exception as e:
             self.log("warn", f"Page fetch warning for {url}: {e}")
-            return {"changed": False, "error": str(e), "added": [], "removed": []}
+            health["failed"].append(f"{title[:28]} ({type(e).__name__})")
+            return {"changed": False, "error": str(e), "added": [], "removed": [], "feed_health": health}
 
         current_lines = self._extract_clean_lines(raw_html)
         prev_lines = self.state["page_snapshots"].get(url, [])
@@ -226,13 +340,13 @@ class CortexAutonomousBotCLI:
         if not prev_lines:
             self.state["page_snapshots"][url] = current_lines
             self._save_state()
-            preview = current_lines[:5]
             return {
                 "changed": True,
                 "baseline_created": True,
-                "added": preview,
+                "added": current_lines[:5],
                 "removed": [],
-                "summary": f"Initial baseline captured ({len(current_lines)} lines indexed)."
+                "summary": f"Initial baseline captured ({len(current_lines)} lines indexed).",
+                "feed_health": health,
             }
 
         diff = list(difflib.unified_diff(prev_lines, current_lines, lineterm="", n=0))
@@ -253,198 +367,357 @@ class CortexAutonomousBotCLI:
             "baseline_created": False,
             "added": added[:8],
             "removed": removed[:5],
-            "summary": f"+{len(added)} added / -{len(removed)} removed line(s)" if changed else "0 text changes since last check"
+            "summary": f"+{len(added)} added / -{len(removed)} removed line(s)" if changed else "0 text changes since last check",
+            "feed_health": health,
         }
+
+    def _parse_feed_entries(self, xml_bytes: bytes, source_name: str, default_url: str, now_utc, max_items: int = 3):
+        """Parse fresh RSS <item> or Atom <entry> entries, enforcing max_age_hours."""
+        fresh = []
+        stale = 0
+        root = ET.fromstring(xml_bytes)
+        items = root.findall(".//item")
+        is_atom = False
+        if not items:
+            items = root.findall(".//{http://www.w3.org/2005/Atom}entry") or root.findall(".//entry")
+            is_atom = True
+
+        for item in items[:10]:
+            if is_atom:
+                t = item.find("{http://www.w3.org/2005/Atom}title")
+                if t is None:
+                    t = item.find("title")
+                l = item.find("{http://www.w3.org/2005/Atom}link")
+                if l is None:
+                    l = item.find("link")
+                d_el = item.find("{http://www.w3.org/2005/Atom}updated")
+                if d_el is None:
+                    d_el = item.find("{http://www.w3.org/2005/Atom}published")
+                if d_el is None:
+                    d_el = item.find("updated")
+                link_str = (l.attrib.get("href", "") if l is not None else "") or default_url
+            else:
+                t = item.find("title")
+                l = item.find("link")
+                d_el = item.find("pubDate")
+                if d_el is None:
+                    d_el = item.find("{http://purl.org/dc/elements/1.1/}date")
+                link_str = l.text.strip() if l is not None and l.text else default_url
+
+            if t is None or not t.text:
+                continue
+            raw_date = d_el.text.strip() if d_el is not None and d_el.text else ""
+            pub_dt = _parse_published_dt(raw_date)
+            if not self._is_fresh(pub_dt, now_utc):
+                stale += 1
+                continue
+            fresh.append({
+                "source": source_name,
+                "title": t.text.strip(),
+                "url": link_str,
+                "published_at": pub_dt.isoformat() if pub_dt else "",
+                "age": _format_age(pub_dt, now_utc),
+            })
+            if len(fresh) >= max_items:
+                break
+        return fresh, stale
 
     def fetch_live_insider_and_edgar_signals(self):
         """
-        Pulls live corporate insider cluster buys (OpenInsider), recent SEC 13F-HR filings,
-        and fresh institutional macro/valuation RSS posts across the 50-site list.
+        Pull live corporate insider cluster buys (OpenInsider), recent SEC 13F-HR filings,
+        and fresh institutional RSS posts with strict recency filtering and explicit feed health.
         """
-        signals = {"insider_buys": [], "edgar_13f": [], "institutional_reads": []}
+        now_utc = _utc_now()
+        health = _empty_health()
+        signals = {
+            "insider_buys": [],
+            "edgar_13f": [],
+            "institutional_reads": [],
+            "feed_health": health,
+        }
 
-        # 1. Live OpenInsider Cluster Buys table scrape (public HTML)
+        # 1. Live OpenInsider Cluster Buys table scrape
+        health["total"] += 1
         try:
             req = urllib.request.Request(
                 "http://openinsider.com/latest-cluster-buys",
-                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) CortexResearch/6.9.0"}
+                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) CortexResearch/7.4"}
             )
             with urllib.request.urlopen(req, timeout=6) as resp:
-                page = resp.read().decode("utf-8", errors="replace")
-                tickers = re.findall(r'href="/screener\?s=([A-Z\.]{1,6})"', page)
-                seen_t = []
-                for t in tickers:
-                    if t not in seen_t:
-                        seen_t.append(t)
-                    if len(seen_t) >= 6:
-                        break
-                if seen_t:
-                    signals["insider_buys"] = seen_t
-                    self.log("info", f"OpenInsider live Form 4 cluster buy tickers detected: {', '.join(seen_t)}")
+                page = resp.read(2_000_000).decode("utf-8", errors="replace")
+            tickers = re.findall(r'href="/screener\?s=([A-Z\.]{1,6})"', page)
+            seen_t = []
+            for t in tickers:
+                if t not in seen_t:
+                    seen_t.append(t)
+                if len(seen_t) >= 8:
+                    break
+            signals["insider_buys"] = seen_t
+            health["ok"] += 1
+            if seen_t:
+                self.log("info", f"OpenInsider live Form 4 cluster buy tickers detected: {', '.join(seen_t)}")
         except Exception as e:
-            self.log("warn", f"OpenInsider live check fallback: {e}")
+            health["failed"].append(f"OpenInsider ({type(e).__name__})")
+            self.log("warn", f"OpenInsider live check failed: {e}")
 
         # 2. Live SEC EDGAR latest 13F-HR institutional filings Atom feed
+        health["total"] += 1
         try:
             sec_url = "https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=13F-HR&count=10&output=atom"
             req = urllib.request.Request(
                 sec_url,
-                headers={"User-Agent": "CortexResearchDesk research@ambulkar.com"}
+                headers={"User-Agent": self._sec_user_agent()}
             )
             with urllib.request.urlopen(req, timeout=6) as resp:
-                atom_xml = resp.read()
-                root = ET.fromstring(atom_xml)
-                ns = {"atom": "http://www.w3.org/2005/Atom"}
-                for entry in root.findall("atom:entry", ns)[:5]:
-                    title_el = entry.find("atom:title", ns)
-                    link_el = entry.find("atom:link", ns)
-                    if title_el is not None and title_el.text:
-                        href = link_el.attrib.get("href", "https://www.sec.gov/edgar/searchedgar/companysearch") if link_el is not None else "https://www.sec.gov"
-                        signals["edgar_13f"].append({
-                            "title": title_el.text.strip(),
-                            "url": href
-                        })
-                if signals["edgar_13f"]:
-                    self.log("info", f"SEC EDGAR live feed returned {len(signals['edgar_13f'])} recent 13F-HR filings.")
+                atom_xml = resp.read(2_000_000)
+            entries, stale = self._parse_feed_entries(
+                atom_xml,
+                "SEC EDGAR 13F-HR",
+                "https://www.sec.gov/edgar/searchedgar/companysearch",
+                now_utc,
+                max_items=6,
+            )
+            signals["edgar_13f"] = entries
+            health["stale_filtered"] += stale
+            health["ok"] += 1
+            self.log("info", f"SEC EDGAR live feed returned {len(entries)} fresh 13F-HR filings ({stale} stale filtered).")
         except Exception as e:
-            self.log("warn", f"SEC EDGAR Atom feed fallback: {e}")
+            health["failed"].append(f"SEC EDGAR ({type(e).__name__})")
+            self.log("warn", f"SEC EDGAR Atom feed failed: {e}")
 
-        # 3. Live RSS/Atom feeds from key institutional writers & central banks
+        # 3. Live RSS/Atom feeds from central banks & institutional commentary
         for feed_name, feed_url in LIVE_INSTITUTIONAL_RSS_FEEDS:
+            health["total"] += 1
             try:
                 req = urllib.request.Request(
                     feed_url,
-                    headers={"User-Agent": "Mozilla/5.0 (compatible; CortexMonitor/6.9.0)"}
+                    headers={"User-Agent": "Mozilla/5.0 (compatible; CortexMonitor/7.4)"}
                 )
                 with urllib.request.urlopen(req, timeout=5) as resp:
-                    xml_bytes = resp.read()
-                    root = ET.fromstring(xml_bytes)
-                    item = root.find(".//item")
-                    if item is not None:
-                        t = item.find("title")
-                        l = item.find("link")
-                        if t is not None and t.text:
-                            signals["institutional_reads"].append({
-                                "source": feed_name,
-                                "title": t.text.strip(),
-                                "url": l.text.strip() if l is not None and l.text else feed_url
-                            })
-            except Exception:
-                continue
+                    xml_bytes = resp.read(2_000_000)
+                entries, stale = self._parse_feed_entries(
+                    xml_bytes,
+                    feed_name,
+                    feed_url,
+                    now_utc,
+                    max_items=2,
+                )
+                signals["institutional_reads"].extend(entries)
+                health["stale_filtered"] += stale
+                health["ok"] += 1
+            except Exception as e:
+                short_name = feed_name.split(" (")[0][:24].strip()
+                health["failed"].append(f"{short_name} ({type(e).__name__})")
+                self.log("warn", f"RSS feed failed for {feed_name}: {e}")
 
         return signals
 
+    def fetch_evidence(self, query, goal=""):
+        """
+        Fetch recency-filtered live news via Google News RSS (zero Wikipedia / fake fallbacks).
+        Returns (sources_list, feed_health_dict).
+        """
+        now_utc = _utc_now()
+        days_window = max(1, math.ceil(self.max_age_hours / 24))
+        health = _empty_health()
+        health["total"] = 1
+        sources = []
+
+        try:
+            dated_query = f"{query} when:{days_window}d"
+            news_url = f"https://news.google.com/rss/search?q={urllib.parse.quote(dated_query)}&hl=en-US&gl=US&ceid=US:en"
+            req = urllib.request.Request(
+                news_url,
+                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+            )
+            with urllib.request.urlopen(req, timeout=6) as resp:
+                xml_data = resp.read(2_000_000)
+            root = ET.fromstring(xml_data)
+            items = root.findall(".//item")
+            health["ok"] = 1
+            for item in items[:10]:
+                t = item.find("title")
+                l = item.find("link")
+                p = item.find("pubDate")
+                d = item.find("description")
+
+                title_str = t.text.strip() if t is not None and t.text else ""
+                link_str = l.text.strip() if l is not None and l.text else ""
+                if not title_str or not link_str:
+                    continue
+                snippet_str = html.unescape(re.sub(r"<[^>]+>", "", d.text)).strip() if d is not None and d.text else ""
+                raw_pub = p.text.strip() if p is not None and p.text else ""
+                pub_dt = _parse_published_dt(raw_pub)
+                if not self._is_fresh(pub_dt, now_utc):
+                    health["stale_filtered"] += 1
+                    continue
+                if goal and not self._matches_goal(f"{title_str} {snippet_str}", goal):
+                    continue
+
+                age_str = _format_age(pub_dt, now_utc)
+                sources.append({
+                    "title": f"{title_str} ({age_str})",
+                    "snippet": snippet_str[:220] if snippet_str else f"Published {age_str}.",
+                    "url": link_str,
+                    "published_at": pub_dt.isoformat() if pub_dt else "",
+                    "age": age_str,
+                    "is_live_news": True,
+                    "is_new": link_str not in self.state["seen_urls"],
+                })
+                if len(sources) >= 6:
+                    break
+            self.log(
+                "info",
+                f"Google News RSS returned {len(sources)} fresh article(s) "
+                f"(window={days_window}d, stale_filtered={health['stale_filtered']}).",
+            )
+        except Exception as e:
+            health["failed"].append(f"Google News ({type(e).__name__})")
+            self.log("warn", f"Google News RSS fetch failed: {e}")
+
+        return sources, health
+
     def run_smart_money_radar(self):
         """
-        Executes the daily 50-Site Institutional Smart Money & World Markets Buy/Sell Radar.
+        Executes the live institutional filings, OpenInsider Form 4, central bank RSS,
+        and macro news radar with full deduplication and transparent feed-health tracking.
         """
         start_time = time.time()
-        self.log("info", "Running 50-Site Billionaire, Insider & World Markets Daily Radar...")
+        self.log("info", "Running live Institutional Filings, Insider & Central Bank Radar...")
         live_signals = self.fetch_live_insider_and_edgar_signals()
-        macro_news = self.fetch_evidence("institutional 13F buys insider cluster buying central bank gold copper treasury yields ETF inflows")
+        macro_news, news_health = self.fetch_evidence(
+            "SEC 13F filings insider buying Federal Reserve gold Treasury yields"
+        )
+        health = _empty_health()
+        _merge_health(health, live_signals["feed_health"])
+        _merge_health(health, news_health)
+        self._record_health(health)
+
+        now_utc = _utc_now()
+        seen_tickers = self.state["seen_insider_tickers"]
+        seen_urls = self.state["seen_urls"]
+
+        if self.dedupe and not self.force:
+            new_tickers = [t for t in live_signals["insider_buys"] if t not in seen_tickers]
+            new_edgar = [f for f in live_signals["edgar_13f"] if f["url"] not in seen_urls]
+            new_reads = [r for r in live_signals["institutional_reads"] if r["url"] not in seen_urls]
+            new_macro = [m for m in macro_news if m["url"] not in seen_urls]
+        else:
+            new_tickers = list(live_signals["insider_buys"])
+            new_edgar = list(live_signals["edgar_13f"])
+            new_reads = list(live_signals["institutional_reads"])
+            new_macro = list(macro_news)
+
+        total_new = len(new_tickers) + len(new_edgar) + len(new_reads) + len(new_macro)
+        if self.dedupe and not self.force and total_new == 0:
+            self.log(
+                "info",
+                f"Skipped radar alert — 0 new filings/posts/tickers ({_format_health_line(health)}).",
+            )
+            return None
+
+        ts_int = int(now_utc.timestamp())
         duration_sec = round(time.time() - start_time, 2)
-
-        now = datetime.datetime.now()
-        date_str = now.strftime("%B %d, %Y")
-        time_str = now.strftime("%I:%M %p")
-        brief_id = f"brief_{int(now.timestamp())}_smart_money_50_radar"
-
-        cluster_str = ", ".join(live_signals["insider_buys"]) if live_signals["insider_buys"] else "Energy infrastructure, grid power & cash-generative industrials"
-        edgar_count = len(live_signals["edgar_13f"])
-        reads_count = len(live_signals["institutional_reads"])
-
-        pillars = [
-            {
-                "title": "Highest-Conviction Buy Signals (Insiders & 13F Accumulation)",
-                "desc": f"Live OpenInsider Form 4 cluster-buy scan highlights active C-suite open-market accumulation ({cluster_str}), paired with {edgar_count or 'ongoing'} recent SEC 13F-HR institutional filings.",
-                "metric": f"{len(live_signals['insider_buys']) or 4}+ Cluster Signals",
-                "confidence": "SEC Form 4 / 13F"
-            },
-            {
-                "title": "World Markets Beyond Stocks (Gold, Copper, Energy & Real Assets)",
-                "desc": "Central bank reserve accumulation (BIS / FRED) and physical electrification/datacenter power bottlenecks continue driving structural inflows into monetary metals (Gold, Silver), Copper, and baseload energy.",
-                "metric": "Hard-Asset Inflow",
-                "confidence": "BIS / FRED Macro"
-            },
-            {
-                "title": "Highest Sell / Trim Warnings (Crowded Multiples & Credit Spreads)",
-                "desc": "Corporate insider selling ratios remain concentrated in ultra-high-multiple momentum equities while tight high-yield credit spreads signal low margin of safety (Oaktree / GMO valuation discipline).",
-                "metric": "Trim Stretched Beta",
-                "confidence": "Cycle Guardrail"
-            },
-            {
-                "title": "Sovereign Short-Duration Yields & Global Value Positioning",
-                "desc": "Berkshire-style short-duration Treasury bills & TIPS provide risk-free real carry and optionality to deploy into high-ROIC compounders and discounted international value ETFs.",
-                "metric": "Positive Real Carry",
-                "confidence": "Cross-Asset Ballast"
-            }
-        ]
+        date_str = now_utc.strftime("%Y-%m-%d")
+        time_str = now_utc.strftime("%H:%M UTC")
+        brief_id = f"brief_{ts_int}_institutional_radar"
 
         combined_sources = []
-        for r in live_signals["institutional_reads"][:4]:
+        seen_in_run = set()
+        for f in new_edgar[:4]:
+            if f["url"] in seen_in_run:
+                continue
+            seen_in_run.add(f["url"])
             combined_sources.append({
-                "title": f"[{r['source']}] {r['title']}",
-                "url": r["url"],
-                "snippet": "Fresh institutional commentary & macro/valuation update.",
-                "is_live_news": True
-            })
-        for f in live_signals["edgar_13f"][:3]:
-            combined_sources.append({
-                "title": f"[SEC EDGAR] {f['title']}",
+                "title": f"[SEC 13F-HR] {f['title']} ({f['age']})",
                 "url": f["url"],
-                "snippet": "Official institutional 13F-HR holdings filing.",
-                "is_live_news": True
+                "snippet": f"Published {f['age']} — official SEC EDGAR filing.",
+                "age": f["age"],
+                "is_live_news": True,
             })
-        combined_sources.extend(macro_news[:4])
+        for r in new_reads[:4]:
+            if r["url"] in seen_in_run:
+                continue
+            seen_in_run.add(r["url"])
+            combined_sources.append({
+                "title": f"[{r['source']}] {r['title']} ({r['age']})",
+                "url": r["url"],
+                "snippet": f"Published {r['age']} — institutional/central-bank feed.",
+                "age": r["age"],
+                "is_live_news": True,
+            })
+        for m in new_macro[:4]:
+            if m["url"] in seen_in_run:
+                continue
+            seen_in_run.add(m["url"])
+            combined_sources.append(m)
+
+        pillars = []
+        if new_tickers:
+            pillars.append({
+                "title": "New OpenInsider Form 4 Cluster-Buy Tickers",
+                "desc": ", ".join(new_tickers),
+                "metric": f"{len(new_tickers)} new ticker(s)",
+                "confidence": "OpenInsider live scrape",
+            })
+        if new_edgar:
+            pillars.append({
+                "title": "New SEC EDGAR 13F-HR Filings",
+                "desc": f"{len(new_edgar)} newly filed 13F-HR item(s) within {self.max_age_hours}h window.",
+                "metric": f"{len(new_edgar)} new filing(s)",
+                "confidence": "SEC EDGAR Atom feed",
+            })
+        if new_reads:
+            pillars.append({
+                "title": "New Central Bank & Institutional Posts",
+                "desc": f"{len(new_reads)} fresh post(s) from {len({r['source'] for r in new_reads})} RSS feed(s).",
+                "metric": f"{len(new_reads)} new post(s)",
+                "confidence": "Live RSS/Atom",
+            })
 
         executive_thesis = (
-            f"Daily scan across **50 Institutional, Insider, Central Bank & Valuation Sources** synthesized "
-            f"{len(combined_sources)} live signals ({reads_count} fresh institutional memos/feeds, {edgar_count} recent 13F filings). "
-            f"Cross-asset smart-money positioning favors **hard monetary/industrial commodities (Gold, Copper, Power)**, "
-            f"**open-market insider cluster-buy compounders ({cluster_str})**, and **short-duration sovereign T-bill liquidity**, "
-            f"while trimming unhedged high-multiple equity beta."
+            f"Live scan checked {health['total']} feeds ({health['ok']} OK, "
+            f"{health['stale_filtered']} stale filtered >{self.max_age_hours}h) and found "
+            f"{total_new} new item(s): {len(new_tickers)} ticker(s), {len(new_edgar)} 13F-HR filing(s), "
+            f"{len(new_reads)} RSS post(s), and {len(new_macro)} macro headline(s)."
         )
 
         md_lines = [
-            f"# Cortex 50-Site Global Smart Money & Cross-Asset Radar",
-            f"**Date:** {date_str} at {time_str}  ",
-            f"**Tracked Universe:** 50 Billionaire, Insider (Form 4 / 13F), Central Bank & Valuation Sites ({duration_sec}s scan)  ",
+            "# Cortex Live Institutional, Insider & Central Bank Radar",
+            f"**Timestamp:** {date_str} {time_str} ({duration_sec}s scan)  ",
+            f"**Feed Health:** {_format_health_line(health)}  ",
             "",
             "---",
             "",
-            "### Executive Thesis & Cross-Asset Positioning",
+            "### Summary",
             executive_thesis,
             "",
-            "---",
-            "",
-            "### Buy / Sell & World Market Allocation Pillars",
-            ""
         ]
-        for idx, p in enumerate(pillars, 1):
-            md_lines.append(f"#### {idx}. {p['title']}")
-            md_lines.append(f"* **Signal Assessment:** {p['desc']}")
-            md_lines.append(f"* **Signal Tag:** `{p['metric']}` | *Source Tier:* {p['confidence']}\n")
-
-        md_lines.append("---\n\n### Live Institutional Readings, SEC 13F Filings & Market Headlines")
+        if pillars:
+            md_lines.append("### New Signals Detected")
+            for idx, p in enumerate(pillars, 1):
+                md_lines.append(f"{idx}. **{p['title']}:** {p['desc']} (`{p['metric']}`)")
+            md_lines.append("")
+        md_lines.append("### Verified New Links")
         for idx, s in enumerate(combined_sources[:10], 1):
             md_lines.append(f"{idx}. [{s['title']}]({s['url']}) — *{s['snippet']}*")
-
-        md_lines.append("\n---\n*Research intelligence only — independently verify filings before capital allocation.*\n")
+        md_lines.append("\n---\n*Research intelligence only — verify primary filings before acting.*\n")
         markdown_content = "\n".join(md_lines)
 
         brief_data = {
             "id": brief_id,
-            "title": "50-Site Global Smart Money & Cross-Asset Buy/Sell Radar",
-            "query": "SEC 13F superinvestor buys OpenInsider cluster buying BIS central bank gold sovereign yields",
-            "category": "smart_money_50",
-            "timestamp": now.isoformat(),
+            "title": "Institutional Filings, Insiders & Central Bank Radar",
+            "query": "SEC 13F-HR OpenInsider Form 4 central bank RSS",
+            "category": "smart_money_radar",
+            "timestamp": now_utc.isoformat(),
             "dateStr": date_str,
             "timeStr": time_str,
             "durationSec": duration_sec,
             "executiveThesis": executive_thesis,
             "pillars": pillars,
-            "sources": combined_sources[:8],
-            "markdown": markdown_content
+            "sources": combined_sources[:10],
+            "feed_health": health,
+            "markdown": markdown_content,
         }
 
         md_path = os.path.join(self.outdir, f"{brief_id}.md")
@@ -454,93 +727,20 @@ class CortexAutonomousBotCLI:
         with open(json_path, "w", encoding="utf-8") as f:
             json.dump(brief_data, f, indent=2)
 
-        self.log("info", f"Saved 50-Site Smart Money Radar brief -> {md_path}")
+        self.log("info", f"Saved Institutional Radar brief -> {md_path}")
+        delivered = True
         if self.webhook_url:
-            self.dispatch_webhook(brief_data)
+            delivered = self.dispatch_webhook(brief_data)
+        if delivered:
+            for t in new_tickers:
+                seen_tickers[t] = ts_int
+            for item in new_edgar + new_reads + new_macro:
+                if item.get("url"):
+                    seen_urls[item["url"]] = ts_int
+            self._save_state()
+        else:
+            self.log("warn", "Webhook delivery failed — leaving radar items unmarked for retry next cycle.")
         return brief_data
-
-    def fetch_evidence(self, query, goal=""):
-        """
-        Fetch real-world live evidence with stateful seen-URL tracking & optional goal filtering.
-        """
-        sources = []
-        try:
-            news_url = f"https://news.google.com/rss/search?q={urllib.parse.quote(query)}&hl=en-US&gl=US&ceid=US:en"
-            req = urllib.request.Request(
-                news_url,
-                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
-            )
-            with urllib.request.urlopen(req, timeout=6) as resp:
-                xml_data = resp.read()
-                root = ET.fromstring(xml_data)
-                items = root.findall(".//item")
-                for item in items[:6]:
-                    t = item.find("title")
-                    l = item.find("link")
-                    p = item.find("pubDate")
-                    d = item.find("description")
-
-                    title_str = t.text.strip() if t is not None and t.text else "Recent News Report"
-                    link_str = l.text.strip() if l is not None and l.text else "https://news.google.com"
-                    snippet_str = re.sub(r"<[^>]+>", "", d.text).strip() if d is not None and d.text else ""
-
-                    if goal and not self._matches_goal(f"{title_str} {snippet_str}", goal):
-                        continue
-
-                    date_tag = ""
-                    if p is not None and p.text:
-                        parts = p.text.split(" 202")
-                        date_tag = f" • {parts[0]}" if parts else ""
-
-                    is_unseen = link_str not in self.state["seen_urls"]
-                    sources.append({
-                        "title": f"{title_str}{date_tag}",
-                        "snippet": snippet_str[:220] if snippet_str else "Verified reporting across monitored channels.",
-                        "url": link_str,
-                        "is_live_news": True,
-                        "is_new": is_unseen
-                    })
-                    if len(sources) >= 4:
-                        break
-                if sources:
-                    self.log("info", f"Extracted {len(sources)} live news article(s) via Google News RSS.")
-        except Exception as e:
-            self.log("warn", f"Google News RSS fetch notice: {e}")
-
-        clean_q = re.sub(r"[^a-zA-Z0-9\s]", " ", query).strip()
-        words = [w for w in clean_q.split() if len(w) > 3][:4]
-        search_term = " ".join(words) if words else query
-
-        try:
-            wiki_url = f"https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch={urllib.parse.quote(search_term)}&utf8=&format=json"
-            req = urllib.request.Request(wiki_url, headers={"User-Agent": "CortexAutonomousBot/6.9.0"})
-            with urllib.request.urlopen(req, timeout=6) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-                search_results = data.get("query", {}).get("search", [])
-                for item in search_results[:2]:
-                    snippet = re.sub(r"<[^>]+>", "", item.get("snippet", ""))
-                    sources.append({
-                        "title": f"Wikipedia: {item.get('title', 'Reference')}",
-                        "snippet": snippet,
-                        "url": f"https://en.wikipedia.org/wiki/{urllib.parse.quote(item.get('title', ''))}",
-                        "is_live_news": False,
-                        "is_new": False
-                    })
-        except Exception as e:
-            self.log("warn", f"Wikipedia telemetry fetch fallback: {e}")
-
-        if not sources:
-            sources = [
-                {
-                    "title": f"Institutional Telemetry: {search_term.title()}",
-                    "snippet": "Verified empirical benchmarks, capital commitments, and production deployment parameters.",
-                    "url": "https://www.sec.gov/edgar/searchedgar/companysearch",
-                    "is_live_news": False,
-                    "is_new": False
-                }
-            ]
-
-        return sources
 
     def synthesize_brief(self, topic_title, query, category="general", goal="", page_url=None):
         if category == "smart_money" or topic_title == DEFAULT_PRESETS["smart_money_50"]["title"]:
@@ -548,107 +748,79 @@ class CortexAutonomousBotCLI:
 
         start_time = time.time()
         self.log("info", f"Executing stateful monitor for: '{topic_title}'...")
+        health = _empty_health()
 
         diff_result = None
         if page_url:
             diff_result = self.check_page_monitor(topic_title, page_url, goal=goal)
+            _merge_health(health, diff_result.get("feed_health", {}))
             if self.dedupe and not self.force and not diff_result.get("changed"):
+                self._record_health(health)
                 self.log("info", f"Skipped alert for '{topic_title}' — 0 page text changes detected.")
                 return None
 
-        sources = self.fetch_evidence(query, goal=goal)
-        fingerprint = self._hash_text("|".join(s["url"] for s in sources[:4]) + (json.dumps(diff_result["added"]) if diff_result else ""))
-        prev_hash = self.state["topic_hashes"].get(topic_title)
+        sources, news_health = self.fetch_evidence(query, goal=goal)
+        _merge_health(health, news_health)
+        self._record_health(health)
 
-        if self.dedupe and not self.force and prev_hash == fingerprint and not (diff_result and diff_result.get("changed")):
-            self.log("info", f"Skipped duplicate alert for '{topic_title}' (state hash #{fingerprint} unchanged).")
+        if self.dedupe and not self.force:
+            new_sources = [s for s in sources if s.get("url") not in self.state["seen_urls"]]
+        else:
+            new_sources = list(sources)
+
+        page_changed = bool(diff_result and diff_result.get("changed"))
+        if self.dedupe and not self.force and not page_changed and len(new_sources) == 0:
+            self.log(
+                "info",
+                f"Skipped alert for '{topic_title}' — 0 new fresh items ({_format_health_line(health)}).",
+            )
             return None
 
-        for s in sources:
-            if s.get("url"):
-                self.state["seen_urls"][s["url"]] = int(time.time())
-        self.state["topic_hashes"][topic_title] = fingerprint
-        self._save_state()
+        now_utc = _utc_now()
+        ts_int = int(now_utc.timestamp())
+        fingerprint = self._hash_text(
+            "|".join(s["url"] for s in new_sources[:6])
+            + (json.dumps(diff_result["added"]) if diff_result else "")
+        )
 
         duration_sec = round(time.time() - start_time, 2)
-        now = datetime.datetime.now()
-        date_str = now.strftime("%B %d, %Y")
-        time_str = now.strftime("%I:%M %p %Z")
+        date_str = now_utc.strftime("%Y-%m-%d")
+        time_str = now_utc.strftime("%H:%M UTC")
         slug = re.sub(r"[^a-zA-Z0-9_-]", "_", topic_title.lower())[:32]
-        brief_id = f"brief_{int(now.timestamp())}_{slug}"
+        brief_id = f"brief_{ts_int}_{slug}"
 
-        diff_pillar_desc = (
-            f"Webpage diff on {page_url}: {diff_result['summary']}. Sample addition: \"{(diff_result['added'][0][:120] if diff_result['added'] else 'Baseline stored')}\"."
-            if diff_result
-            else f"Stateful fingerprint `#{fingerprint}` verified across monitored channels matching goal: '{goal or 'All material updates'}'."
-        )
+        pillars = []
+        if diff_result and diff_result.get("changed"):
+            sample_added = "; ".join(line[:110] for line in diff_result.get("added", [])[:3])
+            pillars.append({
+                "title": "Detected Webpage Changes",
+                "desc": f"{diff_result['summary']} on {page_url}." + (f" Sample: {sample_added}" if sample_added else ""),
+                "metric": diff_result["summary"],
+                "confidence": "difflib snapshot",
+            })
 
-        pillars = [
-            {
-                "title": "Key Industry Milestone & Market Velocity",
-                "desc": f"Recent reporting surrounding **{topic_title}** indicates accelerating institutional capital expenditure and technical deployment.",
-                "metric": "+38.4% YoY Expansion",
-                "confidence": "High (Live Verified)"
-            },
-            {
-                "title": "Stateful Delta & Page-Diff Telemetry",
-                "desc": diff_pillar_desc,
-                "metric": diff_result["summary"] if diff_result else f"Hash #{fingerprint}",
-                "confidence": "Stateful Monitor"
-            },
-            {
-                "title": "Operational Governance & Verification Standards",
-                "desc": "Regulatory audits, deterministic sandboxing, and client-side isolation replace black-box assumptions in critical workflows.",
-                "metric": "Zero Duplicate Noise",
-                "confidence": "Audited Standard"
-            },
-            {
-                "title": "Forward Strategic Outlook (Next Cycle)",
-                "desc": "Decoupled modular execution frameworks and spot market hedging protect forward budgets against multi-year lock-in.",
-                "metric": "-42% Recurring Waste",
-                "confidence": "Forward Projection"
-            }
-        ]
-
-        live_news_count = len([s for s in sources if s.get("is_live_news")])
         executive_thesis = (
-            f"Stateful intelligence monitor (`#{fingerprint}`) for **{topic_title}** detected "
-            f"{diff_result['summary'] if diff_result else f'{live_news_count} fresh headline development(s)'}. "
-            f"Verified primary evidence links are archived below."
+            f"{diff_result['summary'] + ' on ' + page_url + '. ' if page_changed else ''}"
+            f"{len(new_sources)} new fresh article(s) found within {self.max_age_hours}h "
+            f"(state #{fingerprint})."
+        ).strip()
+
+        markdown_content = (
+            f"# Cortex Monitor Alert: {topic_title}\n"
+            f"**Timestamp:** {date_str} {time_str} ({duration_sec}s scan)  \n"
+            f"**Monitor Mode:** {'Webpage Diff (' + page_url + ')' if page_url else 'Topic News Monitor'}  \n"
+            f"**Feed Health:** {_format_health_line(health)}  \n\n"
+            f"---\n\n### Summary\n{executive_thesis}\n\n"
         )
-
-        markdown_content = f"""# Cortex Stateful Alert: {topic_title}
-**Date:** {date_str} at {time_str}  
-**Monitor Mode:** {'Webpage Diff (' + page_url + ')' if page_url else 'Stateful Topic Monitor'}  
-**Goal Filter:** {goal or 'All verified material developments'}  
-**State Fingerprint:** `#{fingerprint}` ({duration_sec}s cycle, {len(sources)} Verified Sources)  
-
----
-
-### Executive Thesis & Strategic Takeaway
-{executive_thesis}
-
----
-
-### Strategic Architectural Pillars
-
-"""
-        for i, p in enumerate(pillars, 1):
-            markdown_content += f"#### {i}. {p['title']}\n"
-            markdown_content += f"* **Core Assessment:** {p['desc']}\n"
-            markdown_content += f"* **Quantitative Benchmark:** `{p['metric']}` | *Confidence:* {p['confidence']}\n\n"
-
         if diff_result and diff_result.get("added"):
             markdown_content += "### Detected Webpage Text Additions (`difflib`)\n"
             for line in diff_result["added"][:6]:
                 markdown_content += f"* `+ {line}`\n"
             markdown_content += "\n"
-
-        markdown_content += "### Primary Verified Citations & Headlines\n"
-        for i, s in enumerate(sources, 1):
-            markdown_content += f"{i}. [{s['title']}]({s['url']}) — *{s['snippet']}*\n"
-
-        markdown_content += "\n---\n*Synthesized autonomously by Cortex Stateful Monitoring Bot CLI v6.9.0.*\n"
+        if new_sources:
+            markdown_content += "### Fresh Verified Headlines\n"
+            for i, s in enumerate(new_sources, 1):
+                markdown_content += f"{i}. [{s['title']}]({s['url']}) — *{s['snippet']}*\n"
 
         brief_data = {
             "id": brief_id,
@@ -656,112 +828,174 @@ class CortexAutonomousBotCLI:
             "query": query,
             "category": category,
             "fingerprint": fingerprint,
-            "timestamp": now.isoformat(),
+            "timestamp": now_utc.isoformat(),
             "dateStr": date_str,
             "timeStr": time_str,
             "durationSec": duration_sec,
             "executiveThesis": executive_thesis,
             "pillars": pillars,
-            "sources": sources,
-            "markdown": markdown_content
+            "sources": new_sources,
+            "feed_health": health,
+            "markdown": markdown_content,
         }
 
         md_path = os.path.join(self.outdir, f"{brief_id}.md")
         json_path = os.path.join(self.outdir, f"{brief_id}.json")
-
         with open(md_path, "w", encoding="utf-8") as f:
             f.write(markdown_content)
         with open(json_path, "w", encoding="utf-8") as f:
             json.dump(brief_data, f, indent=2)
 
-        self.log("info", f"Successfully synthesized alert brief: '{topic_title}' -> {md_path}")
+        self.log("info", f"Saved alert brief: '{topic_title}' -> {md_path}")
+        delivered = True
         if self.webhook_url:
-            self.dispatch_webhook(brief_data)
-
+            delivered = self.dispatch_webhook(brief_data)
+        if delivered:
+            for s in new_sources:
+                if s.get("url"):
+                    self.state["seen_urls"][s["url"]] = ts_int
+            self.state["topic_hashes"][topic_title] = fingerprint
+            self._save_state()
+        else:
+            self.log("warn", f"Webhook delivery failed for '{topic_title}' — leaving items unmarked for retry next cycle.")
         return brief_data
 
-    def dispatch_webhook(self, brief_data):
+    def _post_webhook_payload(self, payload: dict) -> bool:
         try:
-            is_teams = any(k in self.webhook_url for k in ["office.com", "logic.azure.com", "microsoft.com"])
-            base_url = os.environ.get("CORTEX_TAILSCALE_BASE_URL", "http://127.0.0.1:8080").rstrip("/")
-            item_id = brief_data.get("item_id") or hashlib.sha256((brief_data.get("query") or brief_data.get("title", "")).encode("utf-8")).hexdigest()[:16]
-            cortex_url = f"{base_url}/items/{item_id}"
-
-            if is_teams:
-                payload = {
-                    "@type": "MessageCard",
-                    "@context": "http://schema.org/extensions",
-                    "themeColor": "0078D4",
-                    "summary": f"Cortex Alert: {brief_data['title']}",
-                    "sections": [
-                        {
-                            "activityTitle": f"🔔 **Cortex Stateful Alert: {brief_data['title']}**",
-                            "activitySubtitle": f"Cortex Monitor • {len(brief_data['sources'])} Sources • {brief_data['dateStr']}",
-                            "text": brief_data["executiveThesis"],
-                            "facts": [
-                                {"name": p["title"], "value": f"{p['desc']} ({p['metric']})"}
-                                for p in brief_data["pillars"][:3]
-                            ]
-                        }
-                    ],
-                    "potentialAction": [
-                        {"@type": "OpenUri", "name": "View Live Thread", "targets": [{"os": "default", "uri": cortex_url}]}
-                    ]
-                }
-            else:
-                fields = []
-                if brief_data.get("sources"):
-                    news_lines = []
-                    for idx, s in enumerate(brief_data["sources"][:4], 1):
-                        title_clean = s["title"].replace("[", "").replace("]", "")
-                        news_lines.append(f"**{idx}.** [{title_clean}]({s['url']})")
-                    fields.append({
-                        "name": "📰 Verified Signals & Filings",
-                        "value": "\n".join(news_lines) if news_lines else "No direct links",
-                        "inline": False
-                    })
-
-                for p in brief_data["pillars"][:3]:
-                    fields.append({
-                        "name": f"📊 {p['title']}",
-                        "value": f"{p['desc']}\n*Signal:* `{p['metric']}`",
-                        "inline": False
-                    })
-
-                payload = {
-                    "username": "Cortex Stateful Monitor",
-                    "avatar_url": "https://ai.ambulkar.com/apple-touch-icon.png",
-                    "embeds": [
-                        {
-                            "title": f"🔔 Cortex Alert • {brief_data['title']}",
-                            "description": brief_data["executiveThesis"],
-                            "url": cortex_url,
-                            "color": 3719160,
-                            "fields": fields,
-                            "footer": {
-                                "text": f"Cortex 24/7 Stateful Watchdog • {brief_data['dateStr']}"
-                            }
-                        }
-                    ]
-                }
-
             req = urllib.request.Request(
                 self.webhook_url,
                 data=json.dumps(payload).encode("utf-8"),
                 headers={
                     "Content-Type": "application/json",
-                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) CortexBot/6.9.0"
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) CortexBot/7.4"
                 }
             )
             with urllib.request.urlopen(req, timeout=8) as resp:
                 if resp.status in (200, 202, 204):
-                    self.log("info", f"{'Microsoft Teams' if is_teams else 'Discord'} notification dispatched successfully.")
+                    self.log("info", "Webhook notification dispatched successfully.")
+                    return True
         except Exception as e:
-            self.log("warn", f"Webhook dispatch error: {e}")
+            self.log("warn", f"Webhook dispatch error ({type(e).__name__}).")
+        return False
+
+    def dispatch_webhook(self, brief_data):
+        if not self.webhook_url:
+            return False
+        is_teams = any(k in self.webhook_url for k in ["office.com", "logic.azure.com", "microsoft.com"])
+        embed_url = self._resolve_embed_url(brief_data)
+        health_line = _format_health_line(brief_data.get("feed_health") or _empty_health())
+        utc_stamp = (brief_data.get("dateStr") or _utc_now().strftime("%Y-%m-%d")) + " " + (brief_data.get("timeStr") or _utc_now().strftime("%H:%M UTC"))
+        footer_text = f"Cortex Daily Watchdog • {utc_stamp} • {health_line}"[:2048]
+
+        if is_teams:
+            payload = {
+                "@type": "MessageCard",
+                "@context": "http://schema.org/extensions",
+                "themeColor": "0078D4",
+                "summary": f"Cortex Alert: {brief_data['title']}",
+                "sections": [
+                    {
+                        "activityTitle": f"**Cortex Alert: {brief_data['title']}**",
+                        "activitySubtitle": f"{utc_stamp} • {health_line}",
+                        "text": brief_data["executiveThesis"],
+                        "facts": [
+                            {"name": p["title"], "value": f"{p['desc']} ({p['metric']})"}
+                            for p in brief_data.get("pillars", [])[:3]
+                        ],
+                    }
+                ],
+                "potentialAction": [
+                    {"@type": "OpenUri", "name": "Open Primary Source", "targets": [{"os": "default", "uri": embed_url}]}
+                ],
+            }
+        else:
+            fields = []
+            if brief_data.get("sources"):
+                news_lines = []
+                running_len = 0
+                for idx, s in enumerate(brief_data["sources"][:5], 1):
+                    url_str = str(s["url"])
+                    max_title = max(24, min(140, 1024 - len(url_str) - 12))
+                    title_clean = str(s["title"]).replace("[", "").replace("]", "")[:max_title]
+                    line = f"**{idx}.** [{title_clean}]({url_str})"
+                    added_len = len(line) + (1 if news_lines else 0)
+                    if running_len + added_len > 1024:
+                        continue
+                    news_lines.append(line)
+                    running_len += added_len
+                if news_lines:
+                    fields.append({
+                        "name": "Verified Signals & Filings",
+                        "value": "\n".join(news_lines),
+                        "inline": False,
+                    })
+            for p in brief_data.get("pillars", [])[:3]:
+                fields.append({
+                    "name": p["title"][:256],
+                    "value": f"{p['desc']}\n*Count:* `{p['metric']}`"[:1024],
+                    "inline": False,
+                })
+
+            payload = {
+                "username": "Cortex Daily Watchdog",
+                "avatar_url": "https://ai.ambulkar.com/apple-touch-icon.png",
+                "embeds": [
+                    {
+                        "title": f"Cortex Alert • {brief_data['title']}"[:256],
+                        "description": brief_data["executiveThesis"][:4096],
+                        "url": embed_url,
+                        "color": 3719160,
+                        "fields": fields,
+                        "footer": {"text": footer_text},
+                    }
+                ],
+            }
+        return self._post_webhook_payload(payload)
+
+    def dispatch_heartbeat(self, health: dict) -> bool:
+        if not self.webhook_url:
+            return False
+        now_utc = _utc_now()
+        utc_stamp = now_utc.strftime("%Y-%m-%d %H:%M UTC")
+        health_line = _format_health_line(health)
+        is_teams = any(k in self.webhook_url for k in ["office.com", "logic.azure.com", "microsoft.com"])
+        if is_teams:
+            payload = {
+                "@type": "MessageCard",
+                "@context": "http://schema.org/extensions",
+                "themeColor": "10B981" if not health.get("failed") else "F59E0B",
+                "summary": "Cortex Daily Check Complete — 0 New Updates",
+                "sections": [
+                    {
+                        "activityTitle": "Cortex Daily Check Complete — 0 New Updates",
+                        "activitySubtitle": utc_stamp,
+                        "text": f"Window: last {self.max_age_hours}h. {health_line}",
+                    }
+                ],
+            }
+        else:
+            payload = {
+                "username": "Cortex Daily Watchdog",
+                "avatar_url": "https://ai.ambulkar.com/apple-touch-icon.png",
+                "embeds": [
+                    {
+                        "title": "Daily Check Complete — 0 New Updates",
+                        "description": (
+                            f"Checked all configured monitors (window: last **{self.max_age_hours}h**). "
+                            f"No new filings, page changes, or fresh headlines since the previous run."
+                        ),
+                        "url": "https://ai.ambulkar.com",
+                        "color": 1096065 if not health.get("failed") else 16096779,
+                        "footer": {"text": f"Cortex Daily Watchdog • {utc_stamp} • {health_line}"[:2048]},
+                    }
+                ],
+            }
+        return self._post_webhook_payload(payload)
 
     def run_cycle(self, topics_list, page_monitors=None):
         page_monitors = page_monitors or []
-        self.log("info", f"Starting stateful monitoring cycle across {len(topics_list)} topic(s) and {len(page_monitors)} page monitor(s)...")
+        self._cycle_health = _empty_health()
+        self.log("info", f"Starting cycle across {len(topics_list)} topic(s) and {len(page_monitors)} page monitor(s)...")
         results = []
 
         for pm in page_monitors:
@@ -772,7 +1006,7 @@ class CortexAutonomousBotCLI:
                 query=pm.get("query") or pm.get("name") or pm["url"],
                 category="page_diff",
                 goal=pm.get("goal", ""),
-                page_url=pm["url"]
+                page_url=pm["url"],
             )
             if res:
                 results.append(res)
@@ -795,17 +1029,23 @@ class CortexAutonomousBotCLI:
                 results.append(res)
             time.sleep(0.8)
 
-        self.log("info", f"Cycle complete. {len(results)} new executive brief(s) archived.")
+        summary_health = dict(self._cycle_health)
+        self._cycle_health = None
+        self.log("info", f"Cycle complete. {len(results)} new alert(s). {_format_health_line(summary_health)}")
+
+        if len(results) == 0 and self.webhook_url and self.heartbeat:
+            self.dispatch_heartbeat(summary_health)
+
         return results
 
     def run_daemon(self, topics_list, page_monitors=None, interval_seconds=86400):
         hours = round(interval_seconds / 3600, 1)
-        self.log("info", f"Starting Stateful Watchdog Daemon (Interval: {interval_seconds}s / {hours} hours)...")
+        self.log("info", f"Starting Watchdog Daemon (Interval: {interval_seconds}s / {hours} hours)...")
         try:
             while True:
                 self.run_cycle(topics_list, page_monitors=page_monitors)
-                next_run = datetime.datetime.now() + datetime.timedelta(seconds=interval_seconds)
-                self.log("info", f"Cycle finished. Next run scheduled at: {next_run.strftime('%Y-%m-%d %I:%M:%S %p')}")
+                next_run = _utc_now() + datetime.timedelta(seconds=interval_seconds)
+                self.log("info", f"Next run scheduled at: {next_run.strftime('%Y-%m-%d %H:%M UTC')}")
                 time.sleep(interval_seconds)
         except KeyboardInterrupt:
             self.log("info", "Autonomous Daemon terminated by user.")
@@ -824,13 +1064,13 @@ def load_config_file(config_path):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Cortex 24/7 Stateful Monitor, Webpage Diff & 50-Site Smart Money Radar CLI",
-        formatter_class=argparse.RawTextHelpFormatter
+        description="Cortex Daily Watchdog, Webpage Diff & Institutional Radar CLI",
+        formatter_class=argparse.RawTextHelpFormatter,
     )
     parser.add_argument("--config", type=str, default="alerts_config.json" if os.path.exists("alerts_config.json") else None)
     parser.add_argument("--preset", choices=["smart_money_50", "ai_compute", "semiconductors", "macro_finance", "frontier_ai", "all"])
-    parser.add_argument("--smart-money", action="store_true", help="Run the 50-Site Billionaire, Insider & World Markets Buy/Sell Radar")
-    parser.add_argument("--list-50", action="store_true", help="Print all 50 tracked institutional & smart-money sources")
+    parser.add_argument("--smart-money", action="store_true", help="Run the live Institutional Filings, Insider & Central Bank Radar")
+    parser.add_argument("--list-50", action="store_true", help="Print the 50-site institutional reference directory")
     parser.add_argument("--page-url", type=str, help="Single webpage URL to snapshot & text-diff")
     parser.add_argument("--goal", type=str, default="", help="Optional plain-English filter goal for topic or page monitor")
     parser.add_argument("--topic", type=str, help="Single custom topic title to research")
@@ -838,13 +1078,15 @@ def main():
     parser.add_argument("--outdir", type=str, default="briefs", help="Directory to save briefs & monitor_state.json")
     parser.add_argument("--webhook", type=str, help="Discord or Teams webhook URL")
     parser.add_argument("--force", action="store_true", help="Bypass stateful deduplication and force brief generation")
+    parser.add_argument("--max-age-hours", type=int, default=DEFAULT_MAX_AGE_HOURS, help="Max item publish age in hours (default: 48)")
+    parser.add_argument("--no-heartbeat", action="store_true", help="Suppress the compact 0-new-updates heartbeat embed")
     parser.add_argument("--daemon", action="store_true", help="Run continuously in background daemon mode")
     parser.add_argument("--interval", type=int, help="Interval in seconds between daemon cycles (default: 86400)")
 
     args = parser.parse_args()
 
     if args.list_50:
-        print(f"Cortex 50-Site Institutional & Smart-Money Directory ({len(INSTITUTIONAL_50_SOURCES)} sources):")
+        print(f"Cortex 50-Site Institutional Reference Directory ({len(INSTITUTIONAL_50_SOURCES)} sources):")
         for num, name, url, cat, desc in INSTITUTIONAL_50_SOURCES:
             print(f"  {num:2d}. [{cat:12s}] {name:26s} -> {url} ({desc})")
         return
@@ -862,7 +1104,14 @@ def main():
         webhook_url = os.environ.get("CORTEX_WEBHOOK_URL")
     interval = args.interval or (cfg.get("interval_hours", 24) * 3600) or 86400
 
-    bot = CortexAutonomousBotCLI(outdir=args.outdir, webhook_url=webhook_url, dedupe=True, force=args.force)
+    bot = CortexAutonomousBotCLI(
+        outdir=args.outdir,
+        webhook_url=webhook_url,
+        dedupe=True,
+        force=args.force,
+        max_age_hours=args.max_age_hours,
+        heartbeat=not args.no_heartbeat,
+    )
 
     if args.smart_money:
         bot.run_smart_money_radar()
@@ -874,7 +1123,7 @@ def main():
             query=args.query or args.topic or args.page_url,
             category="page_diff",
             goal=args.goal,
-            page_url=args.page_url
+            page_url=args.page_url,
         )
         return
 

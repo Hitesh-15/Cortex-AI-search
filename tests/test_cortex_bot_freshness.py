@@ -1,0 +1,291 @@
+"""Offline mocked unit tests for cortex_bot.py freshness, deduplication, and feed-health ($0.00)."""
+
+from __future__ import annotations
+
+import datetime
+import email.utils
+import json
+import os
+import tempfile
+import unittest
+import urllib.error
+from unittest.mock import patch
+
+import cortex_bot
+
+
+class _FakeResponse:
+    def __init__(self, body: str, status: int = 200):
+        self._body = body.encode("utf-8")
+        self.status = status
+
+    def read(self, amt: int = -1) -> bytes:
+        return self._body if amt is None or amt < 0 else self._body[:amt]
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        return False
+
+
+def _rss_xml(items: list[tuple[str, str, datetime.datetime, str]]) -> str:
+    rows = []
+    for title, link, dt, desc in items:
+        pub = email.utils.format_datetime(dt.astimezone(datetime.timezone.utc))
+        rows.append(
+            f"<item><title>{title}</title><link>{link}</link>"
+            f"<pubDate>{pub}</pubDate><description>{desc}</description></item>"
+        )
+    return "<rss><channel>" + "".join(rows) + "</channel></rss>"
+
+
+def _sec_atom_xml(entries: list[tuple[str, str, datetime.datetime]]) -> str:
+    rows = []
+    for title, link, dt in entries:
+        iso = dt.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        rows.append(
+            f"<entry><title>{title}</title><link href=\"{link}\"/>"
+            f"<updated>{iso}</updated></entry>"
+        )
+    return '<feed xmlns="http://www.w3.org/2005/Atom">' + "".join(rows) + "</feed>"
+
+
+class TestCortexBotFreshness(unittest.TestCase):
+    def setUp(self) -> None:
+        self.now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
+        self.fresh_dt = self.now - datetime.timedelta(hours=4)
+        self.stale_dt = self.now - datetime.timedelta(days=10)
+
+    def test_recency_cutoff_when_param_and_no_wikipedia_or_fake_metrics(self) -> None:
+        requested_urls: list[str] = []
+        posted_payloads: list[dict] = []
+
+        def fake_urlopen(req, timeout=6):
+            url = req.full_url if hasattr(req, "full_url") else str(req)
+            requested_urls.append(url)
+            if "discord.example/webhook" in url:
+                posted_payloads.append(json.loads(req.data.decode("utf-8")))
+                return _FakeResponse("", status=204)
+            if "news.google.com/rss/search" in url:
+                return _FakeResponse(
+                    _rss_xml([
+                        ("Fresh Chip News", "https://example.com/fresh-1", self.fresh_dt, "New foundry update"),
+                        ("Old Stale News", "https://example.com/stale-1", self.stale_dt, "Outdated report"),
+                    ])
+                )
+            raise AssertionError(f"Unexpected network URL: {url}")
+
+        with tempfile.TemporaryDirectory() as tmpdir, \
+                patch.dict(os.environ, {"CORTEX_TAILSCALE_BASE_URL": ""}, clear=False), \
+                patch("urllib.request.urlopen", side_effect=fake_urlopen):
+            bot = cortex_bot.CortexAutonomousBotCLI(
+                outdir=tmpdir,
+                webhook_url="https://discord.example/webhook",
+                max_age_hours=48,
+            )
+            brief = bot.synthesize_brief("Semiconductors", "CoWoS packaging HBM4")
+
+        self.assertIsNotNone(brief)
+        gn_urls = [u for u in requested_urls if "news.google.com" in u]
+        self.assertTrue(gn_urls and "when%3A2d" in gn_urls[0])
+        self.assertFalse(any("wikipedia.org" in u for u in requested_urls))
+
+        self.assertEqual(len(brief["sources"]), 1)
+        self.assertIn("Fresh Chip News", brief["sources"][0]["title"])
+        self.assertIn("h ago", brief["sources"][0]["title"])
+        self.assertEqual(brief["feed_health"]["stale_filtered"], 1)
+
+        rendered = json.dumps(brief) + json.dumps(posted_payloads)
+        for banned in ("+38.4%", "-42%", "50 Institutional", "127.0.0.1", "ai.ambulkar.com/?q="):
+            self.assertNotIn(banned, rendered)
+
+        embed = posted_payloads[0]["embeds"][0]
+        self.assertEqual(embed["url"], "https://example.com/fresh-1")
+        self.assertIn("Feeds OK: 1/1", embed["footer"]["text"])
+        self.assertIn("Stale filtered: 1", embed["footer"]["text"])
+
+    def test_empty_fresh_results_skip_wikipedia_fallback_and_send_heartbeat(self) -> None:
+        requested_urls: list[str] = []
+        posted_payloads: list[dict] = []
+
+        def fake_urlopen(req, timeout=6):
+            url = req.full_url if hasattr(req, "full_url") else str(req)
+            requested_urls.append(url)
+            if "discord.example/webhook" in url:
+                posted_payloads.append(json.loads(req.data.decode("utf-8")))
+                return _FakeResponse("", status=204)
+            if "news.google.com/rss/search" in url:
+                return _FakeResponse(
+                    _rss_xml([
+                        ("Ancient Article", "https://example.com/old", self.stale_dt, "Way too old"),
+                    ])
+                )
+            raise AssertionError(f"Unexpected network URL: {url}")
+
+        with tempfile.TemporaryDirectory() as tmpdir, \
+                patch.dict(os.environ, {"CORTEX_TAILSCALE_BASE_URL": ""}, clear=False), \
+                patch("urllib.request.urlopen", side_effect=fake_urlopen):
+            bot = cortex_bot.CortexAutonomousBotCLI(
+                outdir=tmpdir,
+                webhook_url="https://discord.example/webhook",
+                max_age_hours=48,
+                heartbeat=True,
+            )
+            results = bot.run_cycle([{"title": "Test Topic", "query": "test topic"}])
+
+        self.assertEqual(results, [])
+        self.assertFalse(any("wikipedia.org" in u for u in requested_urls))
+        self.assertEqual(len(posted_payloads), 1)
+        hb_embed = posted_payloads[0]["embeds"][0]
+        self.assertIn("0 New Updates", hb_embed["title"])
+        self.assertEqual(hb_embed["url"], "https://ai.ambulkar.com")
+        self.assertIn("Stale filtered: 1", hb_embed["footer"]["text"])
+
+    def test_smart_money_dedupe_and_feed_failure_audit(self) -> None:
+        posted_payloads: list[dict] = []
+        phase = {"num": 1}
+
+        def fake_urlopen(req, timeout=6):
+            url = req.full_url if hasattr(req, "full_url") else str(req)
+            if "discord.example/webhook" in url:
+                posted_payloads.append(json.loads(req.data.decode("utf-8")))
+                return _FakeResponse("", status=204)
+            if "openinsider.com" in url:
+                if phase["num"] == 1:
+                    return _FakeResponse('<a href="/screener?s=AAA">AAA</a>')
+                raise urllib.error.URLError("blocked")
+            if "sec.gov/cgi-bin/browse-edgar" in url:
+                entries = [("13F-HR Fund A", "https://www.sec.gov/filing/a", self.fresh_dt)]
+                if phase["num"] == 3:
+                    entries.append(("13F-HR Fund B", "https://www.sec.gov/filing/b", self.fresh_dt))
+                entries.append(("13F-HR Stale Fund", "https://www.sec.gov/filing/old", self.stale_dt))
+                return _FakeResponse(_sec_atom_xml(entries))
+            if "federalreserve.gov/feeds/press_all.xml" in url:
+                return _FakeResponse(
+                    _rss_xml([
+                        ("Fresh Fed Release", "https://www.federalreserve.gov/new/1", self.fresh_dt, "Policy update"),
+                        ("Old Fed Release", "https://www.federalreserve.gov/old/1", self.stale_dt, "Old policy"),
+                    ])
+                )
+            if "news.google.com/rss/search" in url:
+                return _FakeResponse(_rss_xml([]))
+            raise urllib.error.HTTPError(url, 403, "Forbidden", None, None)
+
+        with tempfile.TemporaryDirectory() as tmpdir, \
+                patch.dict(os.environ, {"CORTEX_TAILSCALE_BASE_URL": ""}, clear=False), \
+                patch("urllib.request.urlopen", side_effect=fake_urlopen):
+            bot = cortex_bot.CortexAutonomousBotCLI(
+                outdir=tmpdir,
+                webhook_url="https://discord.example/webhook",
+                max_age_hours=48,
+            )
+
+            # Run 1: new ticker + filing A + fresh Fed post -> sends 1 alert
+            b1 = bot.run_smart_money_radar()
+            self.assertIsNotNone(b1)
+            self.assertEqual(len(posted_payloads), 1)
+            self.assertIn("AAA", json.dumps(b1))
+            self.assertNotIn("Stale Fund", json.dumps(b1))
+            self.assertIn("Failed:", posted_payloads[0]["embeds"][0]["footer"]["text"])
+
+            # Run 2: no new items (and OpenInsider now fails) -> returns None, no duplicate webhook
+            phase["num"] = 2
+            b2 = bot.run_smart_money_radar()
+            self.assertIsNone(b2)
+            self.assertEqual(len(posted_payloads), 1)
+
+            # Run 3: only Fund B is new -> sends alert with Fund B ONLY (not Fund A or Fed Release)
+            phase["num"] = 3
+            b3 = bot.run_smart_money_radar()
+            self.assertIsNotNone(b3)
+            self.assertEqual(len(posted_payloads), 2)
+            b3_json = json.dumps(b3)
+            self.assertIn("Fund B", b3_json)
+            self.assertNotIn("Fund A", b3_json)
+            self.assertNotIn("Fresh Fed Release", b3_json)
+            self.assertIn("OpenInsider (URLError)", posted_payloads[1]["embeds"][0]["footer"]["text"])
+
+    def test_embed_url_uses_tailscale_when_explicitly_set(self) -> None:
+        with patch.dict(os.environ, {"CORTEX_TAILSCALE_BASE_URL": "https://machine.example.ts.net"}, clear=False):
+            url = cortex_bot.CortexAutonomousBotCLI._resolve_embed_url(
+                {"title": "T", "query": "Q", "sources": [{"url": "https://example.com/src"}]}
+            )
+            self.assertTrue(url.startswith("https://machine.example.ts.net/items/"))
+        with patch.dict(os.environ, {"CORTEX_TAILSCALE_BASE_URL": ""}, clear=False):
+            url = cortex_bot.CortexAutonomousBotCLI._resolve_embed_url(
+                {"title": "T", "query": "Q", "sources": [{"url": "https://example.com/src"}]}
+            )
+            self.assertEqual(url, "https://example.com/src")
+            fallback = cortex_bot.CortexAutonomousBotCLI._resolve_embed_url(
+                {"title": "T", "query": "Q", "sources": []}
+            )
+            self.assertEqual(fallback, "https://ai.ambulkar.com")
+
+    def test_line_safe_discord_truncation_and_webhook_failure_retries(self) -> None:
+        posted_payloads: list[dict] = []
+        fail_webhook = {"flag": True}
+
+        def fake_urlopen(req, timeout=6):
+            url = req.full_url if hasattr(req, "full_url") else str(req)
+            if "discord.example/webhook" in url:
+                if fail_webhook["flag"]:
+                    raise urllib.error.URLError("discord 503")
+                posted_payloads.append(json.loads(req.data.decode("utf-8")))
+                return _FakeResponse("", status=204)
+            if "news.google.com/rss/search" in url:
+                long_slug = "a" * 280
+                items = [
+                    (f"Headline {i} " + ("x" * 60), f"https://news.google.com/rss/articles/{i}_{long_slug}", self.fresh_dt, "desc")
+                    for i in range(5)
+                ]
+                return _FakeResponse(_rss_xml(items))
+            raise AssertionError(f"Unexpected URL: {url}")
+
+        with tempfile.TemporaryDirectory() as tmpdir, \
+                patch.dict(os.environ, {"CORTEX_TAILSCALE_BASE_URL": ""}, clear=False), \
+                patch("urllib.request.urlopen", side_effect=fake_urlopen):
+            bot = cortex_bot.CortexAutonomousBotCLI(
+                outdir=tmpdir,
+                webhook_url="https://discord.example/webhook",
+                max_age_hours=48,
+            )
+            # First attempt: webhook fails -> items must NOT be marked seen
+            b1 = bot.synthesize_brief("Long URLs", "long urls")
+            self.assertIsNotNone(b1)
+            self.assertEqual(bot.state["seen_urls"], {})
+
+            # Second attempt: webhook succeeds -> items are retried and links are never sliced mid-URL
+            fail_webhook["flag"] = False
+            b2 = bot.synthesize_brief("Long URLs", "long urls")
+            self.assertIsNotNone(b2)
+            self.assertEqual(len(posted_payloads), 1)
+            field_val = posted_payloads[0]["embeds"][0]["fields"][0]["value"]
+            self.assertLessEqual(len(field_val), 1024)
+            for line in field_val.splitlines():
+                self.assertTrue(line.endswith(")"), f"Link truncated mid-URL: {line}")
+            self.assertTrue(len(bot.state["seen_urls"]) > 0)
+
+    def test_malformed_xml_and_readable_rss_failure_labels(self) -> None:
+        def fake_urlopen(req, timeout=6):
+            url = req.full_url if hasattr(req, "full_url") else str(req)
+            if "openinsider.com" in url:
+                return _FakeResponse("")
+            if "sec.gov/cgi-bin/browse-edgar" in url:
+                return _FakeResponse("<broken><unclosed")
+            raise urllib.error.URLError("timeout")
+
+        with tempfile.TemporaryDirectory() as tmpdir, \
+                patch("urllib.request.urlopen", side_effect=fake_urlopen):
+            bot = cortex_bot.CortexAutonomousBotCLI(outdir=tmpdir, max_age_hours=48)
+            signals = bot.fetch_live_insider_and_edgar_signals()
+
+        failed = signals["feed_health"]["failed"]
+        self.assertTrue(any("SEC EDGAR (ParseError)" in f for f in failed), failed)
+        self.assertTrue(any("Of Dollars And Data" in f for f in failed), failed)
+        self.assertTrue(any("A Wealth of Common Sense" in f for f in failed), failed)
+        self.assertFalse(any(f.startswith(("A (", "Of (", "Our (")) for f in failed), failed)
+
+
+if __name__ == "__main__":
+    unittest.main()
