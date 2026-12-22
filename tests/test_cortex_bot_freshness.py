@@ -381,6 +381,115 @@ class TestCortexBotFreshness(unittest.TestCase):
             self.assertEqual(len(posted_payloads), 2)
             self.assertIn("0 New Updates", posted_payloads[1]["embeds"][0]["title"])
 
+    def test_digest_formatting_strips_tooltip_js_preserves_age_dedupes_prefix_and_uses_et_date(self) -> None:
+        # 1. HTMLParser text extraction strips script/style and inline tooltip attributes
+        raw_html = (
+            "<html><head><style>.tip{color:red}</style>"
+            "<script>var x = 'onmouseover=Tip(1)';</script></head><body><table>"
+            "<tr><td><a onmouseover=\"Tip('<b>BPRE</b>', DELAY, 1)\" onmouseout=\"UnTip()\">BPRE</a></td>"
+            "<td>Bluerock Private Real Estate Fund</td></tr>"
+            "<tr><td><a onmouseover=\"Tip('<b>CRH</b>', DELAY, 1)\" onmouseout=\"UnTip()\">CRH</a></td>"
+            "<td>CRH plc Ordinary Shares Filing Update</td></tr>"
+            "</table></body></html>"
+        )
+        lines = cortex_bot.CortexAutonomousBotCLI._extract_clean_lines(raw_html)
+        self.assertTrue(lines, "Expected extracted visible lines")
+        joined = "\n".join(lines)
+        self.assertIn("BPRE", joined)
+        self.assertIn("Bluerock Private Real Estate Fund", joined)
+        for bad in ("onmouseout", "onmouseover", "UnTip", "DELAY", ">"):
+            self.assertNotIn(bad, joined)
+
+        # Also drop any residual line containing tooltip JS even without HTML tags
+        noisy_lines = cortex_bot.CortexAutonomousBotCLI._extract_clean_lines(
+            "<p>Normal clean line that is long enough to keep.</p>"
+            "<p>Residual ', DELAY, 1)\" onmouseout=\"UnTip()\">BPRE text line</p>"
+        )
+        self.assertEqual(len(noisy_lines), 1)
+        self.assertIn("Normal clean line", noisy_lines[0])
+
+        # 2. Deduplicated, clean source prefixes
+        self.assertEqual(
+            cortex_bot._format_source_title("SEC 13F-HR", "13F-HR - Invst, LLC (0001867587) (Filer)", "12h ago"),
+            "SEC 13F-HR: Invst, LLC (0001867587) (Filer) (12h ago)",
+        )
+        self.assertEqual(
+            cortex_bot._format_source_title("SEC 13F-HR", "13F-HR/A - Example Fund", "2h ago"),
+            "SEC 13F-HR/A: Example Fund (2h ago)",
+        )
+        self.assertEqual(
+            cortex_bot._format_source_title(
+                "Federal Reserve Policy",
+                "Federal Reserve Board announces capital requirement",
+                "8h ago",
+            ),
+            "Federal Reserve Board announces capital requirement (8h ago)",
+        )
+        self.assertEqual(
+            cortex_bot._format_source_title(
+                "European Central Bank",
+                "ECB updates macroprudential policy strategy",
+                "5h ago",
+            ),
+            "ECB updates macroprudential policy strategy (5h ago)",
+        )
+
+        # 3. Word-safe Discord link truncation preserving (Xh ago)
+        long_ecb = "ECB updates macroprudential policy strategy for banking sector focusing on build-up of resilience across Europe (12h ago)"
+        label = cortex_bot._format_discord_link_label(long_ecb, 72)
+        self.assertLessEqual(len(label), 72)
+        self.assertTrue(label.endswith("… (12h ago)"), label)
+        prefix_without_suffix = label[: -len("… (12h ago)")]
+        last_word = prefix_without_suffix.split()[-1]
+        self.assertIn(last_word, long_ecb.split(), f"Truncated mid-word: {label}")
+
+        long_fed = "Federal Reserve Board announces that its additional capital requirement for the largest banking organizations remains unchanged (6h ago)"
+        fed_label = cortex_bot._format_discord_link_label(long_fed, 68)
+        self.assertLessEqual(len(fed_label), 68)
+        self.assertTrue(fed_label.endswith("… (6h ago)"), fed_label)
+        self.assertIn(fed_label[: -len("… (6h ago)")].split()[-1], long_fed.split())
+
+        # 4. US Eastern (ET) dates in title and footer (winter EST + summer EDT)
+        winter_utc = datetime.datetime(2026, 12, 22, 2, 46, tzinfo=datetime.timezone.utc)
+        summer_utc = datetime.datetime(2026, 7, 15, 2, 30, tzinfo=datetime.timezone.utc)
+        self.assertEqual(cortex_bot._to_et(winter_utc).strftime("%Y-%m-%d"), "2026-12-21")
+        self.assertEqual(cortex_bot._format_et_stamp(winter_utc), "2026-12-21 9:46 PM EST")
+        self.assertEqual(cortex_bot._to_et(summer_utc).strftime("%Y-%m-%d"), "2026-07-14")
+        self.assertIn("EDT", cortex_bot._format_et_stamp(summer_utc))
+        self.assertTrue(cortex_bot._format_et_stamp(summer_utc).startswith("2026-07-14 10:30 PM "))
+
+        posted_payloads: list[dict] = []
+
+        def fake_urlopen(req, timeout=8):
+            posted_payloads.append(json.loads(req.data.decode("utf-8")))
+            return _FakeResponse("", status=204)
+
+        sample_results = [
+            {
+                "title": "Institutional Filings, Insiders & Central Bank Radar",
+                "query": "radar",
+                "executiveThesis": "1 new item",
+                "pillars": [],
+                "sources": [{"title": long_ecb, "url": "https://www.ecb.europa.eu/press/pr/date/2026/html/test.en.html"}],
+            }
+        ]
+        with tempfile.TemporaryDirectory() as tmpdir, \
+                patch.dict(os.environ, {"CORTEX_TAILSCALE_BASE_URL": ""}, clear=False), \
+                patch("cortex_bot._utc_now", return_value=winter_utc), \
+                patch("urllib.request.urlopen", side_effect=fake_urlopen):
+            bot = cortex_bot.CortexAutonomousBotCLI(
+                outdir=tmpdir,
+                webhook_url="https://discord.example/webhook",
+                max_age_hours=48,
+                bundled=True,
+            )
+            ok = bot.dispatch_bundled_digest(sample_results, {"ok": 18, "total": 18, "failed": [], "stale_filtered": 48})
+        self.assertTrue(ok)
+        embed = posted_payloads[0]["embeds"][0]
+        self.assertEqual(embed["title"], "Cortex Daily Digest • 2026-12-21")
+        self.assertIn("2026-12-21 9:46 PM EST", embed["footer"]["text"])
+        self.assertIn("… (12h ago)", embed["fields"][0]["value"])
+
 
 if __name__ == "__main__":
     unittest.main()

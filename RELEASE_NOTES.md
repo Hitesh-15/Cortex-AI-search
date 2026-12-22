@@ -2,6 +2,14 @@
 
 All notable changes, continuous architectural improvements, and daily/weekly feature updates to **Cortex** ([ai.ambulkar.com](https://ai.ambulkar.com)) are documented in this file.
 
+## 📬 [v7.4.16] — 2026-12-21 (Discord Digest Formatting Polish)
+### **Clean HTML Diffs, Word-Safe Links, Source Prefixes & US Eastern Dates (`cortex_bot.py`)**
+1. **Stdlib `HTMLParser` Diff Extraction (`cortex_bot.py`)**: Replaced regex tag stripping in `_extract_clean_lines()` with `_VisibleTextHTMLParser(HTMLParser)` so inline tooltip attributes (such as OpenInsider `onmouseover="Tip(...)"` / `onmouseout="UnTip()"`) never leak into Discord page-diff samples.
+2. **Word-Safe Link Truncation Preserving Age Badges (`cortex_bot.py`)**: Added `_format_discord_link_label()` and `_truncate_word_safe()` so long headlines break on word boundaries with `…` while keeping trailing `(Xh ago)` / `(date unknown)` badges intact across bundled and single-alert Discord messages (and word-safe `Page diff:` summary trimming).
+3. **Deduplicated Source Prefixes (`cortex_bot.py`)**: Added `_format_source_title()` to format SEC `13F-HR` / `13F-HR/A` and institutional RSS titles cleanly (`SEC 13F-HR: …`, `Fed: …`, `ECB: …`) without duplicated bracketed prefixes like `SEC 13F-HR 13F-HR` or `European Central Bank ECB`.
+4. **US Eastern (`ET`) Digest Dates (`cortex_bot.py`)**: Added `_to_et()` and `_format_et_stamp()` (using `ZoneInfo("America/New_York")` with a deterministic DST fallback) so digest titles show the ET date and Discord/Teams footers display local `EST`/`EDT` timestamps.
+5. **Offline Mocked Tests (`tests/test_cortex_bot_freshness.py`)**: Added `test_digest_formatting_strips_tooltip_js_preserves_age_dedupes_prefix_and_uses_et_date` covering HTML tooltip stripping, prefix deduplication, word-safe age-preserving truncation, and winter `EST` / summer `EDT` formatting (`$0.00`).
+
 ## 📬 [v7.4.15] — 2026-12-21 (Bundled Single-Message Daily Discord Digest)
 ### **1 Daily Digest Message Instead of Separate Per-Monitor Pings (`cortex_bot.py`)**
 1. **Single Bundled Digest (`cortex_bot.py`)**: `run_cycle()` now defaults to `bundled=True` (`--separate-alerts` to opt out), combining all monitors with fresh updates (Institutional Filings/Insiders, Page Changes, and Topic Headlines) into **1 single** Discord embed (or Teams MessageCard) per run, enforcing `<= 1024` line-safe field lengths and a `<= 5500` total embed character budget.
