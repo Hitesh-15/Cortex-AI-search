@@ -17,6 +17,7 @@ import difflib
 import email.utils
 import hashlib
 import html
+from html.parser import HTMLParser
 import json
 import math
 import os
@@ -26,6 +27,12 @@ import time
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
+
+try:
+    from zoneinfo import ZoneInfo
+    _ET_ZONE = ZoneInfo("America/New_York")
+except Exception:
+    _ET_ZONE = None
 
 if sys.platform == "win32":
     try:
@@ -140,6 +147,158 @@ LIVE_INSTITUTIONAL_RSS_FEEDS = [
 
 def _utc_now() -> datetime.datetime:
     return datetime.datetime.now(datetime.timezone.utc)
+
+
+def _nth_sunday_utc(year: int, month: int, n: int, hour: int) -> datetime.datetime:
+    first = datetime.date(year, month, 1)
+    offset = (6 - first.weekday()) % 7
+    day = first + datetime.timedelta(days=offset + (n - 1) * 7)
+    return datetime.datetime(day.year, day.month, day.day, hour, 0, tzinfo=datetime.timezone.utc)
+
+
+def _to_et(dt_utc: datetime.datetime) -> datetime.datetime:
+    if dt_utc.tzinfo is None:
+        dt_utc = dt_utc.replace(tzinfo=datetime.timezone.utc)
+    else:
+        dt_utc = dt_utc.astimezone(datetime.timezone.utc)
+    if _ET_ZONE is not None:
+        return dt_utc.astimezone(_ET_ZONE)
+    dst_start = _nth_sunday_utc(dt_utc.year, 3, 2, 7)  # 2nd Sun Mar 02:00 EST (07:00 UTC)
+    dst_end = _nth_sunday_utc(dt_utc.year, 11, 1, 6)   # 1st Sun Nov 02:00 EDT (06:00 UTC)
+    if dst_start <= dt_utc < dst_end:
+        return dt_utc.astimezone(datetime.timezone(datetime.timedelta(hours=-4), "EDT"))
+    return dt_utc.astimezone(datetime.timezone(datetime.timedelta(hours=-5), "EST"))
+
+
+def _format_et_stamp(dt_utc: datetime.datetime) -> str:
+    et = _to_et(dt_utc)
+    hour_12 = et.strftime("%I:%M %p").lstrip("0")
+    tz_label = et.tzname() or "ET"
+    return f"{et.strftime('%Y-%m-%d')} {hour_12} {tz_label}"
+
+
+class _VisibleTextHTMLParser(HTMLParser):
+    """Stdlib HTMLParser extracting visible text while ignoring attributes, scripts, and styles."""
+
+    _SKIP_TAGS = {"script", "style", "noscript", "template", "svg"}
+    _BLOCK_TAGS = {
+        "p", "div", "tr", "li", "br", "h1", "h2", "h3", "h4", "h5", "h6",
+        "section", "article", "header", "footer", "dt", "dd", "blockquote", "pre",
+    }
+    _CELL_TAGS = {"td", "th"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self._skip_depth = 0
+        self.parts = []
+
+    def handle_starttag(self, tag, attrs):
+        t = tag.lower()
+        if t in self._SKIP_TAGS:
+            self._skip_depth += 1
+        elif self._skip_depth == 0:
+            if t in self._BLOCK_TAGS:
+                self.parts.append("\n")
+            elif t in self._CELL_TAGS:
+                self.parts.append(" ")
+
+    def handle_endtag(self, tag):
+        t = tag.lower()
+        if t in self._SKIP_TAGS:
+            self._skip_depth = max(0, self._skip_depth - 1)
+        elif self._skip_depth == 0:
+            if t in self._BLOCK_TAGS:
+                self.parts.append("\n")
+            elif t in self._CELL_TAGS:
+                self.parts.append(" ")
+
+    def handle_data(self, data):
+        if self._skip_depth == 0 and data:
+            self.parts.append(data)
+
+    def get_text(self) -> str:
+        return "".join(self.parts)
+
+
+_FEED_SHORT_LABELS = {
+    "Federal Reserve Policy": "Fed",
+    "European Central Bank": "ECB",
+    "Damodaran Valuation Blog": "Damodaran",
+    "A Wealth of Common Sense": "Wealth of Common Sense",
+    "Of Dollars And Data": "Of Dollars & Data",
+    "Our Finite World (Energy/Macro)": "Our Finite World",
+    "Visual Capitalist Markets": "Visual Capitalist",
+}
+
+
+def _format_source_title(source_label: str, raw_title: str, age: str) -> str:
+    clean_title = re.sub(r"\s+", " ", (raw_title or "")).strip()
+    age_suffix = f" ({age})" if age else ""
+    if source_label == "SEC 13F-HR":
+        m = re.match(r"^13F-HR(?P<amend>/A)?\s*[-–—:]?\s*", clean_title, re.IGNORECASE)
+        if m:
+            label = "SEC 13F-HR/A" if m.group("amend") else "SEC 13F-HR"
+            body = clean_title[m.end():].strip()
+            if body:
+                return f"{label}: {body}{age_suffix}"
+        return f"SEC 13F-HR: {clean_title}{age_suffix}" if clean_title else f"SEC 13F-HR{age_suffix}"
+
+    short_label = _FEED_SHORT_LABELS.get(source_label, (source_label or "").strip())
+    low_title = clean_title.lower()
+    if short_label == "Fed":
+        if low_title.startswith(("federal reserve", "fomc")):
+            return f"{clean_title}{age_suffix}"
+        return f"Fed: {clean_title}{age_suffix}"
+    if short_label == "ECB":
+        if low_title.startswith(("ecb", "european central bank")):
+            return f"{clean_title}{age_suffix}"
+        return f"ECB: {clean_title}{age_suffix}"
+    if not short_label or low_title.startswith(short_label.lower()):
+        return f"{clean_title}{age_suffix}"
+    return f"{short_label}: {clean_title}{age_suffix}"
+
+
+def _truncate_word_safe(text: str, max_len: int) -> str:
+    clean = re.sub(r"\s+", " ", (text or "")).strip()
+    if len(clean) <= max_len:
+        return clean
+    if max_len <= 1:
+        return clean[:max(0, max_len)]
+    avail = max_len - 1
+    cut = clean[:avail]
+    if not clean[avail].isspace() and " " in cut:
+        word_cut = cut.rsplit(" ", 1)[0].rstrip(" ,;:-–—")
+        if len(word_cut) >= max(8, avail // 2):
+            return word_cut + "…"
+    return cut.rstrip(" ,;:-–—") + "…"
+
+
+def _format_discord_link_label(title: str, max_len: int) -> str:
+    cleaned = str(title or "Source")
+    for ch in ("\r", "\n", "[", "]"):
+        cleaned = cleaned.replace(ch, " ")
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    if not cleaned:
+        return "Source"
+    m = re.search(r"\s*(\((?:\d+[mhd]\s+ago|date unknown)\))\s*$", cleaned)
+    if m:
+        body = cleaned[:m.start()].strip()
+        suffix = f" {m.group(1)}"
+    else:
+        body = cleaned
+        suffix = ""
+    if len(body) + len(suffix) <= max_len:
+        return f"{body}{suffix}"
+    avail = max_len - len(suffix) - 1
+    if avail < 12:
+        return _truncate_word_safe(cleaned, max_len)
+    cut = body[:avail]
+    if len(body) > avail and not body[avail].isspace() and " " in cut:
+        word_cut = cut.rsplit(" ", 1)[0].rstrip(" ,;:-–—")
+        truncated = word_cut if len(word_cut) >= max(8, avail // 2) else cut.rstrip(" ,;:-–—")
+    else:
+        truncated = cut.rstrip(" ,;:-–—")
+    return f"{truncated}…{suffix}"
 
 
 def _parse_published_dt(raw_str: str):
@@ -275,13 +434,21 @@ class CortexAutonomousBotCLI:
     def _extract_clean_lines(raw_html: str, max_lines: int = 120) -> list:
         cleaned = re.sub(r"<script[\s\S]*?</script>", " ", raw_html, flags=re.IGNORECASE)
         cleaned = re.sub(r"<style[\s\S]*?</style>", " ", cleaned, flags=re.IGNORECASE)
-        cleaned = re.sub(r"<[^>]+>", "\n", cleaned)
-        cleaned = html.unescape(cleaned)
+        try:
+            parser = _VisibleTextHTMLParser()
+            parser.feed(cleaned)
+            parser.close()
+            visible_text = parser.get_text()
+        except Exception:
+            visible_text = html.unescape(re.sub(r"<[^>]+>", "\n", cleaned))
         lines = []
-        for raw_line in cleaned.splitlines():
+        for raw_line in visible_text.splitlines():
             line = re.sub(r"\s+", " ", raw_line).strip()
-            if len(line) >= 24 and not line.startswith(("©", "Cookie", "Accept all")):
-                lines.append(line)
+            if len(line) < 24 or line.startswith(("©", "Cookie", "Accept all")):
+                continue
+            if re.search(r"onmouse(?:over|out)\s*=|UnTip\s*\(|DELAY,\s*\d", line, re.IGNORECASE):
+                continue
+            lines.append(line)
             if len(lines) >= max_lines:
                 break
         return lines
@@ -635,7 +802,7 @@ class CortexAutonomousBotCLI:
                 continue
             seen_in_run.add(f["url"])
             combined_sources.append({
-                "title": f"[SEC 13F-HR] {f['title']} ({f['age']})",
+                "title": _format_source_title("SEC 13F-HR", f["title"], f["age"]),
                 "url": f["url"],
                 "snippet": f"Published {f['age']} — official SEC EDGAR filing.",
                 "age": f["age"],
@@ -646,7 +813,7 @@ class CortexAutonomousBotCLI:
                 continue
             seen_in_run.add(r["url"])
             combined_sources.append({
-                "title": f"[{r['source']}] {r['title']} ({r['age']})",
+                "title": _format_source_title(r["source"], r["title"], r["age"]),
                 "url": r["url"],
                 "snippet": f"Published {r['age']} — institutional/central-bank feed.",
                 "age": r["age"],
@@ -922,8 +1089,9 @@ class CortexAutonomousBotCLI:
         is_teams = any(k in self.webhook_url for k in ["office.com", "logic.azure.com", "microsoft.com"])
         embed_url = self._resolve_embed_url(brief_data)
         health_line = _format_health_line(brief_data.get("feed_health") or _empty_health())
-        utc_stamp = (brief_data.get("dateStr") or _utc_now().strftime("%Y-%m-%d")) + " " + (brief_data.get("timeStr") or _utc_now().strftime("%H:%M UTC"))
-        footer_text = f"Cortex Daily Watchdog • {utc_stamp} • {health_line}"[:2048]
+        ts_dt = _parse_published_dt(brief_data.get("timestamp") or "") or _utc_now()
+        et_stamp = _format_et_stamp(ts_dt)
+        footer_text = f"Cortex Daily Watchdog • {et_stamp} • {health_line}"[:2048]
 
         if is_teams:
             payload = {
@@ -934,7 +1102,7 @@ class CortexAutonomousBotCLI:
                 "sections": [
                     {
                         "activityTitle": f"**Cortex Alert: {brief_data['title']}**",
-                        "activitySubtitle": f"{utc_stamp} • {health_line}",
+                        "activitySubtitle": f"{et_stamp} • {health_line}",
                         "text": brief_data["executiveThesis"],
                         "facts": [
                             {"name": p["title"], "value": f"{p['desc']} ({p['metric']})"}
@@ -952,9 +1120,9 @@ class CortexAutonomousBotCLI:
                 news_lines = []
                 running_len = 0
                 for idx, s in enumerate(brief_data["sources"][:5], 1):
-                    url_str = str(s["url"])
+                    url_str = str(s["url"]).replace("\r", "").replace("\n", "").strip()
                     max_title = max(24, min(140, 1024 - len(url_str) - 12))
-                    title_clean = str(s["title"]).replace("[", "").replace("]", "")[:max_title]
+                    title_clean = _format_discord_link_label(s["title"], max_title)
                     line = f"**{idx}.** [{title_clean}]({url_str})"
                     added_len = len(line) + (1 if news_lines else 0)
                     if running_len + added_len > 1024:
@@ -994,7 +1162,7 @@ class CortexAutonomousBotCLI:
         if not self.webhook_url:
             return False
         now_utc = _utc_now()
-        utc_stamp = now_utc.strftime("%Y-%m-%d %H:%M UTC")
+        et_stamp = _format_et_stamp(now_utc)
         health_line = _format_health_line(health)
         is_teams = any(k in self.webhook_url for k in ["office.com", "logic.azure.com", "microsoft.com"])
         if is_teams:
@@ -1006,7 +1174,7 @@ class CortexAutonomousBotCLI:
                 "sections": [
                     {
                         "activityTitle": "Cortex Daily Check Complete — 0 New Updates",
-                        "activitySubtitle": utc_stamp,
+                        "activitySubtitle": et_stamp,
                         "text": f"Window: last {self.max_age_hours}h. {health_line}",
                     }
                 ],
@@ -1024,7 +1192,7 @@ class CortexAutonomousBotCLI:
                         ),
                         "url": "https://ai.ambulkar.com",
                         "color": 1096065 if not health.get("failed") else 16096779,
-                        "footer": {"text": f"Cortex Daily Watchdog • {utc_stamp} • {health_line}"[:2048]},
+                        "footer": {"text": f"Cortex Daily Watchdog • {et_stamp} • {health_line}"[:2048]},
                     }
                 ],
             }
@@ -1035,12 +1203,12 @@ class CortexAutonomousBotCLI:
         if not self.webhook_url or not results:
             return False
         now_utc = _utc_now()
-        date_str = now_utc.strftime("%Y-%m-%d")
-        utc_stamp = now_utc.strftime("%Y-%m-%d %H:%M UTC")
+        et_date = _to_et(now_utc).strftime("%Y-%m-%d")
+        et_stamp = _format_et_stamp(now_utc)
         health_line = _format_health_line(health)
-        title_text = f"Cortex Daily Digest • {date_str}"[:256]
+        title_text = f"Cortex Daily Digest • {et_date}"[:256]
         desc_text = f"{len(results)} monitor(s) with fresh updates within the last {self.max_age_hours}h."[:4096]
-        footer_text = f"Cortex Daily Watchdog • {utc_stamp} • {health_line}"[:2048]
+        footer_text = f"Cortex Daily Watchdog • {et_stamp} • {health_line}"[:2048]
 
         all_sources = []
         for b in results:
@@ -1066,7 +1234,7 @@ class CortexAutonomousBotCLI:
                 "sections": [
                     {
                         "activityTitle": f"**{title_text}**",
-                        "activitySubtitle": f"{utc_stamp} • {health_line}",
+                        "activitySubtitle": f"{et_stamp} • {health_line}",
                         "text": desc_text,
                         "facts": facts,
                     }
@@ -1094,7 +1262,7 @@ class CortexAutonomousBotCLI:
                         lines.append(line)
                         running_len += len(line) + (1 if len(lines) > 1 else 0)
                 elif "Webpage Changes" in p_title and p_desc:
-                    line = f"**Page diff:** {p_desc}"[:260]
+                    line = _truncate_word_safe(f"**Page diff:** {p_desc}", 260)
                     if running_len + len(line) + (1 if lines else 0) <= 1024:
                         lines.append(line)
                         running_len += len(line) + (1 if len(lines) > 1 else 0)
@@ -1102,8 +1270,8 @@ class CortexAutonomousBotCLI:
                 url_str = str(s.get("url") or "").replace("\r", "").replace("\n", "").strip()
                 if not re.match(r"^https?://", url_str, re.IGNORECASE):
                     continue
-                max_title = max(24, min(110, 1024 - len(url_str) - 8))
-                t_clean = str(s.get("title") or "Source").replace("[", "").replace("]", "").replace("\r", " ").replace("\n", " ").strip()[:max_title]
+                max_title = max(24, min(115, 1024 - len(url_str) - 8))
+                t_clean = _format_discord_link_label(s.get("title") or "Source", max_title)
                 line = f"• [{t_clean}]({url_str})"
                 added_len = len(line) + (1 if lines else 0)
                 if running_len + added_len > 1024:

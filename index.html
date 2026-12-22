@@ -1288,9 +1288,17 @@
                     style="background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.38); border-radius: 8px; padding: 12px 16px; margin-bottom: 14px;">
                     <div
                         style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-                        <strong style="color: #34d399; font-size: 0.95rem;">📬 Version 7.4.15 (Bundled Single-Message Daily Digest)</strong>
+                        <strong style="color: #34d399; font-size: 0.95rem;">📬 Version 7.4.16 (Discord Digest Formatting Polish)</strong>
                         <span
                             style="font-size: 0.72rem; color: #34d399; background: rgba(52, 211, 153, 0.15); padding: 2px 8px; border-radius: 12px; font-weight: 600;">LATEST</span>
+                    </div>
+                    <p style="margin: 0; font-size: 0.82rem; color: #cbd5e1;">Switched <code>cortex_bot.py</code> webpage-diff extraction to stdlib <code>HTMLParser</code> (eliminating leaked tooltip attributes like OpenInsider <code>onmouseout="UnTip()"</code>), added word-safe link truncation that preserves trailing <code>(Xh ago)</code> badges, deduplicated <code>SEC 13F-HR</code> / <code>Fed</code> / <code>ECB</code> prefixes, and switched digest title dates and footers to US Eastern (<code>EST</code>/<code>EDT</code>).</p>
+                </div>
+                <div
+                    style="background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 8px; padding: 12px 16px; margin-bottom: 14px;">
+                    <div
+                        style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                        <strong style="color: #38bdf8; font-size: 0.95rem;">📬 Version 7.4.15 (Bundled Single-Message Daily Digest)</strong>
                     </div>
                     <p style="margin: 0; font-size: 0.82rem; color: #cbd5e1;">Updated <code>cortex_bot.py</code> so every daily GitHub Actions run bundles all monitors with fresh updates into <strong>1 single Discord/Teams digest message</strong> (with line-safe <code>&lt;= 1024</code> fields, <code>&lt;= 5500</code> embed budget, and retry-safe state commit after delivery; use <code>--separate-alerts</code> to opt out).</p>
                 </div>
