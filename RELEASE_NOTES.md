@@ -2,6 +2,13 @@
 
 All notable changes, continuous architectural improvements, and daily/weekly feature updates to **Cortex** ([ai.ambulkar.com](https://ai.ambulkar.com)) are documented in this file.
 
+## 🔔 [v7.4.14] — 2026-12-21 (Honest, Fresh & Deduplicated Daily Alerts)
+### **48h Recency Enforcement, Zero Fake Metrics & Feed-Health Heartbeat (`cortex_bot.py`)**
+1. **Strict Recency Cutoff & Age Labels (`cortex_bot.py`)**: Enforced `--max-age-hours` (default `48h`) across Google News (`when:2d`), SEC EDGAR `13F-HR` Atom, and all 7 live institutional/central-bank RSS feeds, filtering stale items and labeling every fresh headline with its exact publish age (e.g. `4h ago`).
+2. **Removed Hardcoded Boilerplate & Silent Fallbacks (`cortex_bot.py`)**: Deleted static metrics (`+38.4% YoY Expansion`, `-42% Recurring Waste`), static Smart Money pillars, false `"50 Sources"` claim, Wikipedia fallback, and fake `sec.gov` fallback so alerts contain only verified live items or real `difflib` webpage diffs.
+3. **Full Deduplication, Feed-Health Footer & Heartbeat (`cortex_bot.py`)**: Deduplicated OpenInsider tickers, SEC `13F-HR` filings, institutional RSS posts, and news URLs via `briefs/monitor_state.json`; added `Feeds OK: X/Y | Stale filtered: N | Failed: ...` to every Discord embed footer; fixed embed URLs to link to the top verified source (or `https://ai.ambulkar.com` instead of `127.0.0.1`); and added a compact `0 New Updates` daily heartbeat embed.
+4. **Offline Mocked Tests (`tests/test_cortex_bot_freshness.py`)**: Added 6 stdlib unit tests verifying recency cutoffs, zero fake boilerplate, multi-run deduplication, webhook-failure retries, line-safe Discord truncation, malformed XML & readable feed-health failure reporting, heartbeat dispatch, and embed URL hygiene (`$0.00`).
+
 ## 🛡️ [v7.4.13] — 2026-12-15 (Security & Independent Review Hardening — Merged PR #35; Tag On Hold)
 ### **Fail-Closed XSS Sanitization, Zero Inline-Script CSP, Cache-First `/api/demo/sources`, 32+ Char Owner Token & Hygiene**
 1. **Whitelist HTML Sanitizer & Fail-Closed `innerHTML` Sinks (`src/verification/html_sanitizer.js`, `app.js`, `src/core/owner_backend_client.js`, `src/core/local_ai_gateway.js`)**: Escapes raw model text first inside `formatAIResponseHTML`, fails closed to `escapeHTML(...)` / `https?://` whenever `CortexSanitizer` is unavailable or throws, and escapes HN/RSS trending cards, citation previews, slash commands, library cards, auth alerts, onboarding capabilities, and stored/synced answers.
