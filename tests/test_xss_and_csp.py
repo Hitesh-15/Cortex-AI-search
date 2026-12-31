@@ -192,6 +192,7 @@ console.log(JSON.stringify({
             for block in firebase_cfg.get("hosting", {}).get("headers", [])
             for h in block.get("headers", [])
         ]
+        self.assertIn("Permissions-Policy", {h.get("key") for h in headers})
         csp_hdr = next((h.get("value", "") for h in headers if h.get("key") == "Content-Security-Policy"), "")
         self.assertTrue(csp_hdr, "firebase.json must define Content-Security-Policy header")
         self.assertIn("default-src 'self'", csp_hdr)
