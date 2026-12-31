@@ -6,20 +6,23 @@ on:
     - cron: '0 12 * * *'
   workflow_dispatch: # Allows 1-click manual trigger anytime from GitHub web/mobile!
 
+permissions:
+  contents: read
+
 jobs:
   run-alerts:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
-          python-version: '3.11'
+          python-version: '3.12'
 
       - name: Restore Stateful Monitor Snapshots & Deduplication Cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: briefs/monitor_state.json
           key: cortex-monitor-state-${{ github.run_id }}

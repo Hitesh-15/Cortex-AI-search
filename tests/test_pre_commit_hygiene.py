@@ -189,6 +189,29 @@ class PreCommitHygieneTest(unittest.TestCase):
             )
             self.assertEqual(ok, [])
 
+    def test_all_tracked_scan_catches_committed_secret_or_rule8_term(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            subprocess.run(["git", "init"], cwd=repo, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.name", "Hitesh-15"], cwd=repo, check=True, capture_output=True)
+            subprocess.run(
+                ["git", "config", "user.email", "13958851+Hitesh-15@users.noreply.github.com"],
+                cwd=repo,
+                check=True,
+                capture_output=True,
+            )
+            bad_doc = repo / "note.md"
+            bad_doc.write_text("Leaked key sk-or-" + ("A1" * 10) + "\n", encoding="utf-8")
+            subprocess.run(["git", "add", "note.md"], cwd=repo, check=True, capture_output=True)
+            script_path = Path(__file__).resolve().parent.parent / "scripts" / "pre_commit_hygiene.py"
+            proc = subprocess.run(
+                [sys.executable, str(script_path), "--repo-root", str(repo), "--all-tracked"],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 1)
+            self.assertIn("OpenRouter API key", proc.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

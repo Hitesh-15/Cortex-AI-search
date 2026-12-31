@@ -1,6 +1,6 @@
 """Zero-dependency pre-commit hygiene check blocking .env files, live-looking keys, and personal emails.
 
-Requires only Python 3.14 standard library and native Git (core.hooksPath=.githooks).
+Requires only Python 3.11+ (CI: 3.12, local laptop: 3.14) standard library and native Git (core.hooksPath=.githooks).
 """
 
 from __future__ import annotations
@@ -113,7 +113,12 @@ SYNTHETIC_TEST_MARKERS: tuple[str, ...] = (
     "replace_token",
     "replace_id",
     "secret_token_never_leak",
+    "secret_webhook_token",
+    "webhooks/111/secret222",
     "mock_hook",
+    "mock_token",
+    "mock_score",
+    "should-be-deleted",
     "demo-redacted",
     "never_leak",
     "placeholder",
@@ -313,6 +318,41 @@ def _git_stdout(repo_root: Path, *args: str) -> str:
     return res.stdout
 
 
+BINARY_EXTENSIONS: frozenset[str] = frozenset({
+    ".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico", ".bmp", ".pdf",
+    ".woff", ".woff2", ".ttf", ".eot", ".zip", ".gz", ".tar", ".pptx",
+})
+
+
+def check_all_tracked_files(
+    repo_root: Path,
+    *,
+    blocked_emails: Iterable[str] = (),
+    allowlist_paths: Iterable[str] = (),
+) -> list[str]:
+    """Scan all git-tracked files using the same privacy, secret, tailnet, and Rule-8 rules."""
+    raw = _git_stdout(repo_root, "ls-files")
+    tracked = [line.strip() for line in raw.splitlines() if line.strip()]
+    diff_chunks: list[str] = []
+    for rel in tracked:
+        norm = _normalize_rel_path(rel)
+        if Path(norm).suffix.lower() in BINARY_EXTENSIONS:
+            continue
+        file_path = repo_root / norm
+        if not file_path.is_file():
+            continue
+        text = file_path.read_text(encoding="utf-8", errors="ignore")
+        lines = [f"+{ln}" for ln in text.splitlines()]
+        diff_chunks.append(f"+++ b/{norm}\n" + "\n".join(lines))
+    return check_staged_changes(
+        staged_files=tracked,
+        staged_diff_text="\n".join(diff_chunks),
+        git_user_email="",
+        blocked_emails=blocked_emails,
+        allowlist_paths=allowlist_paths,
+    )
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Zero-dependency pre-commit hygiene check.")
     parser.add_argument(
@@ -320,22 +360,34 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=str(Path(__file__).resolve().parent.parent),
         help="Git repository root to inspect (defaults to script parent repo).",
     )
+    parser.add_argument(
+        "--all-tracked",
+        action="store_true",
+        help="Scan all git-tracked files instead of only staged changes (used by CI).",
+    )
     args = parser.parse_args(list(argv) if argv is not None else None)
     repo_root = Path(args.repo_root).resolve()
-    staged_raw = _git_stdout(repo_root, "diff", "--cached", "--name-only", "--diff-filter=ACMR")
-    staged_files = [line.strip() for line in staged_raw.splitlines() if line.strip()]
-    diff_text = _git_stdout(repo_root, "diff", "--cached", "-U0")
-    user_email = _git_stdout(repo_root, "config", "--get", "user.email").strip()
     blocked = load_blocked_emails(repo_root)
     allowlist = load_allowlist(repo_root)
 
-    violations = check_staged_changes(
-        staged_files=staged_files,
-        staged_diff_text=diff_text,
-        git_user_email=user_email,
-        blocked_emails=blocked,
-        allowlist_paths=allowlist,
-    )
+    if args.all_tracked:
+        violations = check_all_tracked_files(
+            repo_root,
+            blocked_emails=blocked,
+            allowlist_paths=allowlist,
+        )
+    else:
+        staged_raw = _git_stdout(repo_root, "diff", "--cached", "--name-only", "--diff-filter=ACMR")
+        staged_files = [line.strip() for line in staged_raw.splitlines() if line.strip()]
+        diff_text = _git_stdout(repo_root, "diff", "--cached", "-U0")
+        user_email = _git_stdout(repo_root, "config", "--get", "user.email").strip()
+        violations = check_staged_changes(
+            staged_files=staged_files,
+            staged_diff_text=diff_text,
+            git_user_email=user_email,
+            blocked_emails=blocked,
+            allowlist_paths=allowlist,
+        )
     if violations:
         print("PRE-COMMIT HYGIENE CHECK FAILED (Zero External Tools Needed):", file=sys.stderr)
         for item in violations:
