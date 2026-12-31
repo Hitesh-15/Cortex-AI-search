@@ -16,7 +16,7 @@ export const PRICE_CAP = Object.freeze({
 });
 
 export const FRONTIER_CATALOG_CACHE = Object.freeze({
-    key: "frontier:models:v1",
+    key: "frontier:models:v2",
     ttlSeconds: 1800,
     refreshLockKey: "frontier:refresh:lock",
     refreshCooldownSeconds: 60,
@@ -33,7 +33,51 @@ export const FRONTIER_FAMILIES = Object.freeze([
     { id: "meta-llama", prefix: "meta-llama/", label: "Meta Llama" },
 ]);
 
-const FRONTIER_EXCLUDED_SLUG = /(?:preview|beta|alpha|audio|image|embed|realtime|guard|codex|whisper|tts|vision|vl-|ocr|moderation|safeguard|deep-research)/i;
+export const FRONTIER_SPECIALTY_EXCLUDED_TOKENS = Object.freeze([
+    "cyber",
+    "codex",
+    "audio",
+    "realtime",
+    "search",
+    "image",
+    "tts",
+    "transcribe",
+    "embed",
+    "moderation",
+    "guard",
+    "preview",
+    "beta",
+    "alpha",
+    "whisper",
+    "vision",
+    "vl-",
+    "ocr",
+    "safeguard",
+    "deep-research",
+]);
+
+function isSpecialtyFrontierId(idLow) {
+    return FRONTIER_SPECIALTY_EXCLUDED_TOKENS.some((tok) => idLow.includes(tok));
+}
+
+function isProVariantId(id) {
+    const slug = String(id || "").toLowerCase().split("/").slice(1).join("/");
+    return /(?:^|[-_])pro(?:$|[-_])/.test(slug);
+}
+
+export function parseFrontierVersion(id) {
+    const raw = String(id || "").trim().toLowerCase();
+    const slash = raw.indexOf("/");
+    const slug = slash >= 0 ? raw.slice(slash + 1) : raw;
+    if (!slug) return null;
+    // Strip trailing 4-digit release date stamp (e.g. -1214, -0813, -0902)
+    const cleaned = slug.replace(/-(?:20\d{2}|\d{4})$/, "");
+    const m = /(?:^|[-_]|qwen|gpt|grok|llama|gemini|claude|v)(\d+(?:\.\d+)?)(?=$|[-_]|o(?=$|[-_]))/.exec(cleaned);
+    if (!m) return null;
+    const ver = Number(m[1]);
+    if (!Number.isFinite(ver) || ver <= 0 || ver >= 100) return null;
+    return ver;
+}
 
 export const FALLBACK_VISITOR_MODEL = Object.freeze({
     id: "openai/gpt-4o-mini",
@@ -331,12 +375,14 @@ export function selectCheapModelsFromCatalog(catalogJson) {
 export function selectFrontierModelsFromCatalog(catalogJson) {
     const items = Array.isArray(catalogJson && catalogJson.data) ? catalogJson.data : [];
     const seen = new Set();
-    const candidates = [];
+    const byFamilyPrimary = Object.create(null);
+    const byFamilyFallback = Object.create(null);
+
     for (const item of items) {
         const id = String(item && item.id || "").trim();
-        if (!id || id.includes(":") || seen.has(id)) continue;
+        // Skip empty, duplicates, variant tags (:batch, :free), and aliases (~...)
+        if (!id || id.includes(":") || id.startsWith("~") || seen.has(id)) continue;
         const idLow = id.toLowerCase();
-        if (FRONTIER_EXCLUDED_SLUG.test(idLow)) continue;
         const fam = FRONTIER_FAMILIES.find((f) => idLow.startsWith(f.prefix));
         if (!fam) continue;
 
@@ -360,7 +406,7 @@ export function selectFrontierModelsFromCatalog(catalogJson) {
         const contextLength = Number.isFinite(rawCtx) && rawCtx > 0 ? Math.round(rawCtx) : 0;
 
         seen.add(id);
-        candidates.push({
+        const entry = {
             id,
             name: String((item && item.name) || id).trim(),
             family: fam.id,
@@ -369,27 +415,62 @@ export function selectFrontierModelsFromCatalog(catalogJson) {
             contextLength,
             promptPerM,
             completionPerM,
-        });
+        };
+        if (!byFamilyFallback[fam.id]) byFamilyFallback[fam.id] = [];
+        byFamilyFallback[fam.id].push(entry);
+        if (!isSpecialtyFrontierId(idLow)) {
+            if (!byFamilyPrimary[fam.id]) byFamilyPrimary[fam.id] = [];
+            byFamilyPrimary[fam.id].push(entry);
+        }
     }
 
-    candidates.sort((a, b) => {
+    const byDateDesc = (a, b) => {
         if (b.created !== a.created) return b.created - a.created;
         if (b.contextLength !== a.contextLength) return b.contextLength - a.contextLength;
         return a.id.localeCompare(b.id);
-    });
+    };
 
-    const familyCounts = Object.create(null);
     const models = [];
     const latest_by_family = [];
-    for (const candidate of candidates) {
-        const count = familyCounts[candidate.family] || 0;
-        if (count >= FRONTIER_CATALOG_CACHE.perFamilyLimit) continue;
-        familyCounts[candidate.family] = count + 1;
-        models.push(candidate);
-        if (count === 0) {
-            latest_by_family.push(candidate);
+
+    for (const fam of FRONTIER_FAMILIES) {
+        const primary = byFamilyPrimary[fam.id] || [];
+        const fallback = byFamilyFallback[fam.id] || [];
+        const pool = primary.length > 0 ? primary : fallback;
+        if (pool.length === 0) continue;
+
+        const sortedByDate = [...pool].sort(byDateDesc);
+        let winner = sortedByDate[0];
+
+        if (primary.length > 0) {
+            const newestVer = parseFrontierVersion(sortedByDate[0].id);
+            if (newestVer !== null) {
+                const versioned = primary
+                    .map((entry) => ({ entry, ver: parseFrontierVersion(entry.id), isPro: isProVariantId(entry.id) }))
+                    .filter((row) => row.ver !== null);
+                if (versioned.length > 0) {
+                    versioned.sort((a, b) => {
+                        if (b.ver !== a.ver) return b.ver - a.ver;
+                        if (a.isPro !== b.isPro) return Number(a.isPro) - Number(b.isPro);
+                        return byDateDesc(a.entry, b.entry);
+                    });
+                    winner = versioned[0].entry;
+                }
+            }
         }
+
+        latest_by_family.push(winner);
+        const kept = [winner];
+        for (const item of sortedByDate) {
+            if (kept.length >= FRONTIER_CATALOG_CACHE.perFamilyLimit) break;
+            if (item.id === winner.id) continue;
+            kept.push(item);
+        }
+        models.push(...kept);
     }
+
+    latest_by_family.sort(byDateDesc);
+    models.sort(byDateDesc);
     return { models, latest_by_family };
 }
 

@@ -2,6 +2,12 @@
 
 All notable changes, continuous architectural improvements, and daily/weekly feature updates to **Cortex** ([ai.ambulkar.com](https://ai.ambulkar.com)) are documented in this file.
 
+## 🚀 [v7.4.17] — 2026-12-31 (Flagship Latest-Model Picker & Full Version Labels)
+### **Version-First Flagship Selection & Unclipped MODELS Bar Labels (`workers/demo_proxy_core.js`, `app.js`, `styles.css`)**
+1. **Exported Specialty Exclusions & Version-First Picker (`workers/demo_proxy_core.js`)**: Skips `:variant` tags, `~` aliases, and specialty models listed in exported `FRONTIER_SPECIALTY_EXCLUDED_TOKENS` (`cyber`, `codex`, `audio`, `realtime`, `search`, `image`, `tts`, `transcribe`, `embed`, `moderation`, `guard`, etc.). Picks the highest parsed version per family (base preferred over `-pro` of the same version, `created` tie-breaker, unversioned newer flagship fallback like `google/gemini-helium`, and old newest-by-date fallback if filtering leaves a family empty). Bumped cache key to `frontier:models:v2`.
+2. **Full Version Labels & Wrapping MODELS Bar (`app.js`, `styles.css`)**: `formatFrontierShortName()` strips only the leading `"Company: "` prefix (never truncating at dots), wraps `.frontier-models-strip` cleanly so `"Grok 4.7"` and `"GPT-6.3 Astra"` never clip mid-label, propagates `latest_by_family` to `@` mentions and `PROVIDER_MODELS`, and bumps `FRONTIER_CATALOG_STORAGE_KEY` to `cortex_frontier_models_v2`.
+3. **Mocked Tests (`tests/demo_proxy_worker_check.mjs`, `tests/test_demo_proxy.py`)**: Verified `openai/gpt-6.3-astra` beats newer `openai/gpt-6.2-cyber`, `:batch` and `~` aliases are skipped, base beats `-pro` of same version, `x-ai/grok-4.7` beats `4.20`, `google/gemini-helium` falls back to newest `created`, empty-after-filter fallback retains the family, and MODELS labels preserve `.7`/`.3` (`$0.00`).
+
 ## 📬 [v7.4.16] — 2026-12-21 (Discord Digest Formatting Polish)
 ### **Clean HTML Diffs, Word-Safe Links, Source Prefixes & US Eastern Dates (`cortex_bot.py`)**
 1. **Stdlib `HTMLParser` Diff Extraction (`cortex_bot.py`)**: Replaced regex tag stripping in `_extract_clean_lines()` with `_VisibleTextHTMLParser(HTMLParser)` so inline tooltip attributes (such as OpenInsider `onmouseover="Tip(...)"` / `onmouseout="UnTip()"`) never leak into Discord page-diff samples.
