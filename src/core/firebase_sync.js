@@ -190,15 +190,22 @@
             }
             const url = this.getPhoneSetupUrl();
             qrTarget.innerHTML = '';
+            const drawPhoneQr = () => {
+                if (typeof window.QRCode === 'function') {
+                    new window.QRCode(qrTarget, {
+                        text: url,
+                        width: 170,
+                        height: 170,
+                        colorDark: '#030712',
+                        colorLight: '#ffffff',
+                        correctLevel: window.QRCode.CorrectLevel.M
+                    });
+                }
+            };
             if (typeof window.QRCode === 'function') {
-                new window.QRCode(qrTarget, {
-                    text: url,
-                    width: 170,
-                    height: 170,
-                    colorDark: '#030712',
-                    colorLight: '#ffffff',
-                    correctLevel: window.QRCode.CorrectLevel.M
-                });
+                drawPhoneQr();
+            } else if (window.CortexVendorLoader && typeof window.CortexVendorLoader.loadQRCode === 'function') {
+                window.CortexVendorLoader.loadQRCode().then(drawPhoneQr).catch(() => {});
             }
             wrap.style.display = 'block';
         }
