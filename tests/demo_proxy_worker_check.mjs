@@ -7,6 +7,8 @@ import {
     LIMITS,
     ALLOWED_SOURCE_HOSTS,
     SOURCES_LIMITS,
+    KV_WRITE_BUDGET,
+    createPublicCache,
     fetchAllowedSourceText,
     handleDemoProxy,
     createMemoryStore,
@@ -530,11 +532,12 @@ const enabled = { DEMO_PROXY_ENABLED: "true", OPENROUTER_API_KEY: SECRET };
         headers: { Origin: "https://ai.ambulkar.com" },
     }), enabled, { store, catalogFetchImpl, now: NOW });
     const throttledJson = await throttledRes.json();
-    check("second immediate refresh=1 respects 60s cooldown",
+    check("second immediate refresh=1 respects 60s cooldown with zero KV writes",
         throttledRes.status === 200
         && throttledJson.throttled === true
+        && throttledJson.latest_by_family[0].id === "google/gemini-5-nova"
         && catalogFetches === 2
-        && Boolean(await store.get(FRONTIER_CATALOG_CACHE.key)),
+        && (await store.get(FRONTIER_CATALOG_CACHE.key)) === null,
         JSON.stringify(throttledJson));
 
     const edgePricing = selectFrontierModelsFromCatalog({
@@ -649,18 +652,21 @@ const enabled = { DEMO_PROXY_ENABLED: "true", OPENROUTER_API_KEY: SECRET };
         && fetchedHosts.every((h) => ALLOWED_SOURCE_HOSTS.has(h)),
         JSON.stringify(j1));
 
-    check("SOURCES_LIMITS raised to visitorDaily=60 and globalDaily=2000",
-        SOURCES_LIMITS.visitorDaily === 60 && SOURCES_LIMITS.globalDaily === 2000,
-        JSON.stringify(SOURCES_LIMITS));
+    check("SOURCES_LIMITS lowered to visitorDaily=20 and globalDaily=150 under 1k KV budget",
+        SOURCES_LIMITS.visitorDaily === 20
+        && SOURCES_LIMITS.globalDaily === 150
+        && KV_WRITE_BUDGET.worstCaseDailyTotal === 351
+        && KV_WRITE_BUDGET.worstCaseDailyTotal < KV_WRITE_BUDGET.freeTierLimit,
+        JSON.stringify({ SOURCES_LIMITS, KV_WRITE_BUDGET }));
 
     const callsBeforeCache = upstreamCount;
-    const countAfterMiss = Number(await store.get("srcday:search:2026-12-10"));
+    const budgetAfterMiss = JSON.parse(await store.get("srcbudget:2026-12-10"));
     const res2 = await handleDemoProxy(searchReq, enabled, { store, sourcesFetchImpl, now: NOW });
     const j2 = await res2.json();
-    const countAfterCacheHit = Number(await store.get("srcday:search:2026-12-10"));
-    check("sources search uses KV cache on repeat query without incrementing quota counters",
-        res2.status === 200 && j2.cached === true && upstreamCount === callsBeforeCache && countAfterMiss === 1 && countAfterCacheHit === 1,
-        JSON.stringify({ j2, countAfterMiss, countAfterCacheHit }));
+    const budgetAfterCacheHit = JSON.parse(await store.get("srcbudget:2026-12-10"));
+    check("sources search uses public cache on repeat query without incrementing quota counters",
+        res2.status === 200 && j2.cached === true && upstreamCount === callsBeforeCache && budgetAfterMiss.total === 1 && budgetAfterCacheHit.total === 1,
+        JSON.stringify({ j2, budgetAfterMiss, budgetAfterCacheHit }));
 
     const trendRes = await handleDemoProxy(
         new Request("https://proxy.example/api/demo/sources?kind=trending&mode=finance", {
@@ -689,7 +695,7 @@ const enabled = { DEMO_PROXY_ENABLED: "true", OPENROUTER_API_KEY: SECRET };
     ));
     check("fetchAllowedSourceText enforces maxUpstreamBytes cap", !oversize.ok && oversize.code === "UPSTREAM_TOO_LARGE", JSON.stringify(oversize));
 
-    // Origin rejection & cache-first per-visitor cap (1 uncached miss used so far -> 59 more distinct misses allowed = 60 total)
+    // Origin rejection & cache-first per-visitor cap (1 uncached search miss used so far -> 19 more search misses allowed = 20 per-kind visitor cap)
     const badOrigin = await handleDemoProxy(
         new Request("https://proxy.example/api/demo/sources?kind=trending&mode=web", {
             method: "GET",
@@ -700,7 +706,7 @@ const enabled = { DEMO_PROXY_ENABLED: "true", OPENROUTER_API_KEY: SECRET };
     );
     check("sources rejects disallowed origin", badOrigin.status === 403 && (await badOrigin.json()).code === "ORIGIN_NOT_ALLOWED");
 
-    for (let i = 0; i < 59; i += 1) {
+    for (let i = 0; i < 19; i += 1) {
         const missReq = new Request(`https://proxy.example/api/demo/sources?kind=search&q=Quantum+${i}&mode=academic`, {
             method: "GET",
             headers: { Origin: "https://ai.ambulkar.com", "CF-Connecting-IP": "198.51.100.77" },
@@ -709,7 +715,7 @@ const enabled = { DEMO_PROXY_ENABLED: "true", OPENROUTER_API_KEY: SECRET };
         if (slot.status !== 200) check(`sources visitor slot ${i}`, false, JSON.stringify(await slot.json()));
     }
     const cachedWhileCapped = await handleDemoProxy(searchReq, enabled, { store, sourcesFetchImpl, now: NOW });
-    check("cached query still succeeds when visitor is at 60/day miss cap",
+    check("cached query still succeeds when visitor is at 20/day miss cap",
         cachedWhileCapped.status === 200 && (await cachedWhileCapped.json()).cached === true);
 
     const capped = await handleDemoProxy(
@@ -720,10 +726,10 @@ const enabled = { DEMO_PROXY_ENABLED: "true", OPENROUTER_API_KEY: SECRET };
         enabled,
         { store, sourcesFetchImpl, now: NOW },
     );
-    check("sources enforces 60/visitor/day upstream cap without touching chat stats",
-        capped.status === 429 && (await capped.json()).code === "VISITOR_DAILY_CAP" && (await store.get("day:2026-12-10")) === null);
+    check("sources enforces 20/visitor/day upstream cap without touching chat stats",
+        capped.status === 429 && (await capped.json()).code === "VISITOR_DAILY_CAP" && (await store.get("budget:2026-12")) === null);
 
-    await store.put("srcday:search:2026-12-10", "2000", { expirationTtl: 172800 });
+    await store.put("srcbudget:2026-12-10", JSON.stringify({ total: 150, byKind: { search: 150 }, visitors: {} }), { expirationTtl: 172800 });
     const globalCapped = await handleDemoProxy(
         new Request("https://proxy.example/api/demo/sources?kind=search&q=BrandNewGlobal&mode=academic", {
             method: "GET",
@@ -732,8 +738,158 @@ const enabled = { DEMO_PROXY_ENABLED: "true", OPENROUTER_API_KEY: SECRET };
         enabled,
         { store, sourcesFetchImpl, now: NOW },
     );
-    check("sources enforces 2000/day global upstream cap on cache miss",
+    check("sources enforces 150/day global upstream cap on cache miss",
         globalCapped.status === 429 && (await globalCapped.json()).code === "GLOBAL_DAILY_CAP");
+}
+
+// --- Task 1: trending&mode=web, fail-closed KV store, edge cache fallback & worst-case daily KV write budget ---
+{
+    function makeCountingStore(inner = createMemoryStore()) {
+        const stats = { gets: 0, puts: 0, keys: new Map() };
+        return {
+            stats,
+            async get(key) {
+                stats.gets += 1;
+                return inner.get(key);
+            },
+            async put(key, value, opts) {
+                stats.puts += 1;
+                stats.keys.set(key, (stats.keys.get(key) || 0) + 1);
+                return inner.put(key, value, opts);
+            },
+            dump() { return inner.dump(); },
+        };
+    }
+
+    const store = makeCountingStore();
+    const edgeMap = new Map();
+    const mockEdgeCache = {
+        async match(url) {
+            return edgeMap.has(url) ? edgeMap.get(url).clone() : undefined;
+        },
+        async put(url, res) {
+            edgeMap.set(url, res.clone());
+        },
+    };
+    const publicCache = createPublicCache({ edgeCache: mockEdgeCache, nowFn: () => NOW().getTime() });
+    const mockFetch = async (url) => {
+        const u = String(url);
+        if (u.includes("topstories.json")) return new Response(JSON.stringify([301]), { status: 200 });
+        if (u.includes("/item/301.json")) {
+            return new Response(JSON.stringify({ id: 301, title: "Web Trending Story", url: "https://example.org/t1", score: 50, descendants: 5 }), { status: 200 });
+        }
+        if (u.includes("finance.yahoo.com")) {
+            return new Response(JSON.stringify({ chart: { result: [{ meta: { regularMarketPrice: 100, chartPreviousClose: 99 } }] } }), { status: 200 });
+        }
+        if (u.includes("openrouter.ai/api/v1/models")) {
+            return new Response(JSON.stringify(MOCK_CATALOG), { status: 200 });
+        }
+        if (u.includes("openrouter.ai/api/v1/chat/completions")) {
+            return upstreamOk("openai/gpt-6-luna-pro");
+        }
+        return new Response("not mocked", { status: 404 });
+    };
+
+    // 1. GET /api/demo/sources?kind=trending&mode=web returns 200 with items; repeat hit writes 0 KV keys
+    const trendWebReq = () => new Request("https://proxy.example/api/demo/sources?kind=trending&mode=web", {
+        method: "GET",
+        headers: { Origin: "https://ai.ambulkar.com", "CF-Connecting-IP": "198.51.100.55" },
+    });
+    const tw1 = await handleDemoProxy(trendWebReq(), enabled, { store, publicCache, sourcesFetchImpl: mockFetch, now: NOW });
+    const tw1Json = await tw1.json();
+    const putsAfterTw1 = store.stats.puts;
+    const tw2 = await handleDemoProxy(trendWebReq(), enabled, { store, publicCache, sourcesFetchImpl: mockFetch, now: NOW });
+    const tw2Json = await tw2.json();
+    check("trending&mode=web returns 200 with items and repeat hit uses 0 KV writes",
+        tw1.status === 200 && tw1Json.items.length === 1 && tw2.status === 200 && tw2Json.cached === true && store.stats.puts === putsAfterTw1,
+        JSON.stringify({ tw1Json, tw2Json, putsAfterTw1, putsNow: store.stats.puts }));
+
+    // 2. Tickers, models (incl. refresh=1), and status write 0 KV keys
+    const putsBeforePublic = store.stats.puts;
+    await handleDemoProxy(new Request("https://proxy.example/api/demo/tickers", { headers: { Origin: "https://ai.ambulkar.com" } }), enabled, { store, publicCache, tickerFetchImpl: mockFetch, now: NOW });
+    await handleDemoProxy(new Request("https://proxy.example/api/demo/models", { headers: { Origin: "https://ai.ambulkar.com" } }), enabled, { store, publicCache, catalogFetchImpl: mockFetch, now: NOW });
+    await handleDemoProxy(new Request("https://proxy.example/api/demo/models?refresh=1", { headers: { Origin: "https://ai.ambulkar.com" } }), enabled, { store, publicCache, catalogFetchImpl: mockFetch, now: NOW });
+    await handleDemoProxy(new Request("https://proxy.example/api/demo/status", { headers: { Origin: "https://ai.ambulkar.com" } }), enabled, { store, publicCache, catalogFetchImpl: mockFetch, now: NOW });
+    check("tickers, models, refresh=1, and status write 0 KV keys", store.stats.puts === putsBeforePublic, `delta=${store.stats.puts - putsBeforePublic}`);
+
+    // 3. Fail-closed on KV get throw, corrupt JSON, and KV put throw BEFORE any OpenRouter call
+    for (const [label, badStore] of [
+        ["kv get throws", { async get() { throw new Error("kv down"); }, async put() {} }],
+        ["kv corrupt json", { async get(k) { return k.startsWith("budget:") ? "{corrupt" : "salt123"; }, async put() {} }],
+        ["kv put throws", { async get(k) { return k.startsWith("salt:") ? "salt123" : null; }, async put() { throw new Error("quota exceeded"); } }],
+    ]) {
+        let paidCalls = 0;
+        const failRes = await handleDemoProxy(chatRequest({ question: "Should never bill" }), enabled, {
+            store: badStore,
+            now: NOW,
+            fetchImpl: async (u) => {
+                if (String(u).includes("chat/completions")) paidCalls += 1;
+                return new Response(JSON.stringify(MOCK_CATALOG), { status: 200 });
+            },
+        });
+        const failJson = await failRes.json();
+        check(`chat fails closed when ${label}`,
+            failRes.status === 503 && failJson.code === "SPEND_STORE_UNAVAILABLE" && paidCalls === 0,
+            JSON.stringify({ status: failRes.status, failJson, paidCalls }));
+    }
+
+    // 4. Throwing edge cache falls back gracefully to upstream (still 200)
+    const brokenEdge = {
+        async match() { throw new Error("edge down"); },
+        async put() { throw new Error("edge put down"); },
+    };
+    const fallbackCache = createPublicCache({ edgeCache: brokenEdge, nowFn: () => NOW().getTime() });
+    const fbRes = await handleDemoProxy(new Request("https://proxy.example/api/demo/tickers", { headers: { Origin: "https://ai.ambulkar.com" } }), enabled, {
+        store: makeCountingStore(),
+        publicCache: fallbackCache,
+        tickerFetchImpl: mockFetch,
+        now: NOW,
+    });
+    check("edge cache errors fall back gracefully to upstream", fbRes.status === 200 && Object.keys((await fbRes.json()).tickers).length === 8);
+
+    // 5. Full worst-case daily KV write simulation: 100 chats + 150 uncached source misses + 288 ticker checks + 48 model syncs + 50 status checks
+    const simStore = makeCountingStore();
+    const simCache = createPublicCache({ edgeCache: mockEdgeCache, nowFn: () => NOW().getTime() });
+    const simSrcFetch = async (url) => {
+        const u = String(url);
+        if (u.includes("en.wikipedia.org")) {
+            return new Response(JSON.stringify({ query: { pages: { "1": { index: 1, title: "Topic", extract: "Sufficiently long Wikipedia extract text for caching." } } } }), { status: 200 });
+        }
+        return mockFetch(url);
+    };
+    for (let i = 0; i < 100; i += 1) {
+        const ip = `198.51.101.${Math.floor(i / 5)}`;
+        const r = await handleDemoProxy(chatRequest({ question: `Sim chat ${i}` }, "https://ai.ambulkar.com", ip), enabled, {
+            store: simStore, publicCache: simCache, fetchImpl: mockFetch, now: NOW,
+        });
+        if (r.status !== 200) check(`sim chat ${i}`, false, JSON.stringify(await r.json()));
+    }
+    for (let i = 0; i < 150; i += 1) {
+        const ip = `198.51.102.${Math.floor(i / 10)}`;
+        const r = await handleDemoProxy(new Request(`https://proxy.example/api/demo/sources?kind=search&q=SimQuery${i}&mode=web`, {
+            method: "GET",
+            headers: { Origin: "https://ai.ambulkar.com", "CF-Connecting-IP": ip },
+        }), enabled, { store: simStore, publicCache: simCache, sourcesFetchImpl: simSrcFetch, now: NOW });
+        if (r.status !== 200) check(`sim source ${i}`, false, JSON.stringify(await r.json()));
+    }
+    for (let i = 0; i < 288; i += 1) {
+        await handleDemoProxy(new Request("https://proxy.example/api/demo/tickers", { headers: { Origin: "https://ai.ambulkar.com" } }), enabled, {
+            store: simStore, publicCache: simCache, tickerFetchImpl: mockFetch, now: NOW,
+        });
+    }
+    for (let i = 0; i < 48; i += 1) {
+        await handleDemoProxy(new Request("https://proxy.example/api/demo/models", { headers: { Origin: "https://ai.ambulkar.com" } }), enabled, {
+            store: simStore, publicCache: simCache, catalogFetchImpl: mockFetch, now: NOW,
+        });
+    }
+    for (let i = 0; i < 50; i += 1) {
+        await handleDemoProxy(new Request("https://proxy.example/api/demo/status", { headers: { Origin: "https://ai.ambulkar.com" } }), enabled, {
+            store: simStore, publicCache: simCache, catalogFetchImpl: mockFetch, now: NOW,
+        });
+    }
+    check("worst-case daily KV writes stay strictly <= 351 and under 1000 free tier",
+        simStore.stats.puts <= KV_WRITE_BUDGET.worstCaseDailyTotal && simStore.stats.puts < 1000,
+        JSON.stringify({ totalPuts: simStore.stats.puts, budget: KV_WRITE_BUDGET, byKey: Object.fromEntries(simStore.stats.keys) }));
 }
 
 console.log(JSON.stringify({ ok: true, checks: checks.length }));
