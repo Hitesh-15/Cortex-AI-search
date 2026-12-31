@@ -3,6 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="referrer" content="strict-origin-when-cross-origin">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'">
     <title>Cortex Help &amp; Troubleshooting</title>
     <style>
         body { background: #090d16; color: #f8fafc; font-family: system-ui, -apple-system, sans-serif; margin: 0; padding: 28px 18px; }
@@ -26,8 +28,8 @@
             </div>
             <div style="display:flex; gap:14px;">
                 <a href="/">← Back to Cortex</a>
-                <a href="/health">Health Check</a>
-                <a href="/scorecard">Scorecard</a>
+                <a href="./showcase/site/#panel-health" data-private-route="/health" data-private-label="Health Check">Sample Health View</a>
+                <a href="./showcase/site/#panel-scorecard" data-private-route="/scorecard" data-private-label="Scorecard">Sample Scorecard</a>
             </div>
         </div>
 
@@ -37,7 +39,7 @@
             <ul>
                 <li>Start Ollama locally: <code>ollama serve</code></li>
                 <li>Verify your model is installed: <code>ollama list</code> (pull with <code>ollama pull gpt-oss:20b</code> if absent).</li>
-                <li>Open <a href="/health" style="color:#38bdf8;">Health Check</a> to confirm live model connectivity.</li>
+                <li>Open <a href="./showcase/site/#panel-health" data-private-route="/health" data-private-label="Health Check" style="color:#38bdf8;">Sample Health View</a> (or <code>/health</code> on your laptop server) to confirm live model connectivity.</li>
             </ul>
         </section>
 
@@ -81,5 +83,6 @@
             </ul>
         </section>
     </div>
+    <script src="src/core/public_route_guard.js?v=7.4.17"></script>
 </body>
 </html>

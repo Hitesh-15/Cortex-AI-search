@@ -1,5 +1,5 @@
 # Cortex Autonomous AI Market Intelligence
-# https://cortex-research.org
+# https://ai.ambulkar.com
 
 User-agent: *
 Allow: /
@@ -7,4 +7,4 @@ Disallow: /scratch/
 Disallow: /.git/
 Disallow: /.agents/
 
-Sitemap: https://cortex-research.org/sitemap.xml
+Sitemap: https://ai.ambulkar.com/sitemap.xml

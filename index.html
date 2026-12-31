@@ -3,8 +3,7 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport"
-        content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <!-- PWA & Mobile Web App Standalone Meta Tags -->
     <meta name="theme-color" content="#030712">
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -20,9 +19,7 @@
     <link rel="manifest" href="manifest.json">
     <link rel="canonical" href="https://ai.ambulkar.com/">
 
-    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
-    <meta http-equiv="Pragma" content="no-cache">
-    <meta http-equiv="Expires" content="0">
+    <meta name="referrer" content="strict-origin-when-cross-origin">
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com; font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com data:; img-src 'self' data: https:; connect-src 'self' https://cortex-demo-proxy.ambulkar.workers.dev; object-src 'none'; base-uri 'self'">
 
     <title>Cortex | Autonomous AI Market Intelligence & Research Desk</title>
@@ -1757,9 +1754,9 @@
                 <div class="stage2-tab-pane" data-stage2-pane="scorecard" style="display: none;">
                     <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;">
                         <div id="stage2ScorecardStats" style="font-size: 0.84rem; color: #cbd5e1;">Loading scorecard stats...</div>
-                        <a href="/scorecard" target="_blank" rel="noopener" class="btn-secondary"
+                        <a href="./showcase/site/#panel-scorecard" data-private-route="/scorecard" data-private-label="Open Full /scorecard ↗" target="_blank" rel="noopener" class="btn-secondary"
                             style="text-decoration: none; display: inline-flex; align-items: center; gap: 6px; color: #38bdf8;">
-                            Open Full /scorecard &#8599;
+                            View Sample Scorecard &#8599;
                         </a>
                     </div>
                     <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin-bottom: 8px;">
@@ -1822,6 +1819,7 @@
     <!-- QR Code Generator for 1-Second Multi-Device Sync -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <!-- Cortex Agent Runtime & Modular Subsystems -->
+    <script src="src/core/public_route_guard.js?v=7.4.17"></script>
     <script src="src/core/event_bus.js"></script>
     <script src="src/core/tools.js"></script>
     <script src="src/sandbox/compute_sandbox.js"></script>
