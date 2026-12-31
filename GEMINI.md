@@ -1,7 +1,7 @@
 # GEMINI.md — Cortex Project Context & Engineering Contract
 
 ## 1. What Cortex Is
-Cortex (`github.com/Hitesh-15/Cortex-AI-search`) is a zero-build, local-first research engine and private personal assistant built on vanilla HTML5/CSS3/ES6+ and Python 3.14 (`cortex_server.py`):
+Cortex (`github.com/Hitesh-15/Cortex-AI-search`) is a zero-build, local-first research engine and private personal assistant built on vanilla HTML5/CSS3/ES6+ and Python 3.11+ (CI: 3.12, local laptop: 3.14) (`cortex_server.py`):
 - **Public Research Engine:** Web search, deterministic JS sandboxes, charts, slide decks, and manual OpenRouter synthesis under hard spend caps.
 - **Private Personal Assistant:** Local SQLite WAL (`data/cortex_private.db`), local Ollama (`gpt-oss:20b`), read-only Gmail sync (`gmail.readonly`), Private Vault RAG (`~/Documents/Cortex-Vault`), Tailscale-only HTTPS serving, Firebase Auth-only identity, and Discord deep links (`/items/<id>`, `/scorecard`).
 - **v7.4.0 Markets & Decision Attribution (`feature/markets-v7.4`):** Isolated 24x7 numerical monitor (`Stooq`/Yahoo fallback, SEC EDGAR XBRL/Form 4/13F, FRED macro), 7 deterministic trigger rules, trigger-only Ollama Decision Memos (`$0.00`), alert hygiene (`5/day` cap + `7d` cooldown), append-only Counterfactual Attribution Ledger, and Sunday 6 PM ET Self-Review.

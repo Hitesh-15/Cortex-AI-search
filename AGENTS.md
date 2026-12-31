@@ -3,7 +3,7 @@
 > See [GEMINI.md](./GEMINI.md) for the complete cross-agent rules, environment setup, and 5-role workflow (`Planner -> Builder -> Reviewer + Safety & Spend Auditor -> Release & Docs`). Every agent MUST read both `GEMINI.md` and `AGENTS.md` before acting.
 
 ## Project Overview
-Cortex is a zero-build, local-first verified intelligence engine, deterministic computation runtime, and private personal assistant (`index.html` + `app.js` + `src/` frontend, paired with Python 3.14 `cortex_server.py` + SQLite WAL + local Ollama + isolated `private_assistant/markets/` v7.4 engine).
+Cortex is a zero-build, local-first verified intelligence engine, deterministic computation runtime, and private personal assistant (`index.html` + `app.js` + `src/` frontend, paired with Python 3.11+ (CI: 3.12, local laptop: 3.14) `cortex_server.py` + SQLite WAL + local Ollama + isolated `private_assistant/markets/` v7.4 engine).
 
 ## Setup / Commands
 - Local Static Preview Server: `python -m http.server 8080`
