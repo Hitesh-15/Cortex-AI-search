@@ -804,7 +804,7 @@ function populateChatModelSelector() {
 
 // Dynamic Model Catalog Cache & Discovery Store
 var DYNAMIC_MODEL_CATALOG = JSON.parse(localStorage.getItem("cortex_dynamic_model_catalog") || "{}");
-const FRONTIER_CATALOG_STORAGE_KEY = "cortex_frontier_models_v1";
+const FRONTIER_CATALOG_STORAGE_KEY = "cortex_frontier_models_v2";
 let _frontierModelsSyncPromise = null;
 
 // Auto-Fetch & Dynamic Model Discovery Engine via Proxy (Zero OpenRouter Key or Direct Call in Browser)
@@ -827,7 +827,7 @@ async function fetchLatestModelsAuto(isManual = false) {
                 if (raw) {
                     const parsed = JSON.parse(raw);
                     if (parsed && Array.isArray(parsed.models) && parsed.models.length > 0) {
-                        buildTrustedFrontierMentionList(parsed.models);
+                        buildTrustedFrontierMentionList(parsed.models, parsed.latest_by_family);
                         renderFrontierModelsShowcase(parsed.latest_by_family, parsed.synced_at);
                         restored = true;
                     }
@@ -844,7 +844,7 @@ async function fetchLatestModelsAuto(isManual = false) {
             if (proxy && typeof proxy.models === "function") {
                 const res = await proxy.models(Boolean(isManual));
                 if (res && res.ok && Array.isArray(res.models) && res.models.length > 0) {
-                    buildTrustedFrontierMentionList(res.models);
+                    buildTrustedFrontierMentionList(res.models, res.latest_by_family);
                     renderFrontierModelsShowcase(res.latest_by_family, res.synced_at);
                     try {
                         localStorage.setItem(FRONTIER_CATALOG_STORAGE_KEY, JSON.stringify({
@@ -1662,7 +1662,7 @@ const TRUSTED_FRONTIER_FAMILIES = [
 const SEEDED_FRONTIER_AT_MENTIONS = [
     { id: "qwen/qwen4-35b-a3b", tag: "@qwen/qwen4-35b-a3b", name: "Qwen4 35B A3B", family: "qwen", familyLabel: "Qwen", created: 1796350868, contextLength: 1048576, desc: "$0.06/$0.36 per 1M · 1.0M ctx" },
     { id: "google/gemini-4-neon", tag: "@google/gemini-4-neon", name: "Gemini 4 Neon", family: "google", familyLabel: "Google Gemini", created: 1795006977, contextLength: 1048576, desc: "$3.00/$15.00 per 1M · 1.0M ctx" },
-    { id: "openai/gpt-6.2-astra-pro", tag: "@openai/gpt-6.2-astra-pro", name: "GPT-6.2 Astra Pro", family: "openai", familyLabel: "OpenAI GPT", created: 1794938432, contextLength: 1050000, desc: "$8.00/$40.00 per 1M · 1.0M ctx" },
+    { id: "openai/gpt-6.3-astra", tag: "@openai/gpt-6.3-astra", name: "GPT-6.3 Astra", family: "openai", familyLabel: "OpenAI GPT", created: 1796996550, contextLength: 1050000, desc: "$10.00/$50.00 per 1M · 1.0M ctx" },
     { id: "qwen/qwen4-max", tag: "@qwen/qwen4-max", name: "Qwen4 Max", family: "qwen", familyLabel: "Qwen", created: 1794795526, contextLength: 1000000, desc: "$1.42/$4.27 per 1M · 1M ctx" },
     { id: "google/gemini-4-hydrogen", tag: "@google/gemini-4-hydrogen", name: "Gemini 4 Hydrogen", family: "google", familyLabel: "Google Gemini", created: 1794506460, contextLength: 1048576, desc: "$1.50/$7.50 per 1M · 1.0M ctx" },
     { id: "google/gemini-4-carbon", tag: "@google/gemini-4-carbon", name: "Gemini 4 Carbon", family: "google", familyLabel: "Google Gemini", created: 1794326871, contextLength: 1048576, desc: "$4.00/$20.00 per 1M · 1.0M ctx" },
@@ -1687,7 +1687,7 @@ function formatCompactContext(ctxLen) {
 function formatFrontierShortName(name, id) {
     const raw = String(name || id || "").trim();
     const cleaned = raw
-        .replace(/^(?:Google|Anthropic|OpenAI|DeepSeek|Qwen|SpaceXSI|xAI|Meta(?:\s+Llama)?)\s*:\s*/i, "")
+        .replace(/^[^:\n]{1,32}:\s+/, "")
         .replace(/(?:\s+|-)20?\d{3}$/, "")
         .replace(/\s+\d{4}$/, "")
         .trim();
@@ -1707,14 +1707,14 @@ function parseNonNegInt(val) {
     return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
 }
 
-function buildTrustedFrontierMentionList(fetchedModels) {
+function buildTrustedFrontierMentionList(fetchedModels, latestByFamily = null) {
     if (!Array.isArray(fetchedModels) || fetchedModels.length === 0) return;
-    const excludedSlugRe = /(?:preview|beta|alpha|audio|image|embed|realtime|guard|codex|whisper|tts|vision|vl-|ocr|moderation|safeguard|deep-research)/i;
+    const excludedSlugRe = /(?:cyber|codex|audio|realtime|search|image|tts|transcribe|embed|moderation|guard|preview|beta|alpha|whisper|vision|vl-|ocr|safeguard|deep-research)/i;
     const cleanModels = [];
 
     for (const m of fetchedModels) {
         const id = String(m?.id || "").trim();
-        if (!id || id.includes(":")) continue;
+        if (!id || id.includes(":") || id.startsWith("~")) continue;
         const idLow = id.toLowerCase();
         if (excludedSlugRe.test(idLow)) continue;
         const fam = TRUSTED_FRONTIER_FAMILIES.find(f => idLow.startsWith(f.prefix));
@@ -1774,12 +1774,30 @@ function buildTrustedFrontierMentionList(fetchedModels) {
     cleanModels.sort((a, b) => (b.created - a.created) || (b.contextLength - a.contextLength));
     LIVE_TRUSTED_FRONTIER_MODELS = cleanModels;
 
+    const flagshipByFamily = Object.create(null);
+    if (Array.isArray(latestByFamily)) {
+        for (const item of latestByFamily) {
+            const famId = String(item?.family || "").trim();
+            const modelId = String(item?.id || "").trim();
+            if (famId && modelId) flagshipByFamily[famId] = modelId;
+        }
+    }
+
     const latestTop = [];
     const secondary = [];
     const offlineFallback = [];
     const seenIds = new Set();
     for (const fam of TRUSTED_FRONTIER_FAMILIES) {
-        const famItems = cleanModels.filter(m => m.family === fam.id).slice(0, 3);
+        const famAll = cleanModels.filter(m => m.family === fam.id);
+        const flagshipId = flagshipByFamily[fam.id];
+        if (flagshipId) {
+            const fIdx = famAll.findIndex(m => m.id === flagshipId);
+            if (fIdx > 0) {
+                const [flagship] = famAll.splice(fIdx, 1);
+                famAll.unshift(flagship);
+            }
+        }
+        const famItems = famAll.slice(0, 3);
         if (famItems.length > 0) {
             latestTop.push(famItems[0]);
             seenIds.add(famItems[0].id);
@@ -1800,11 +1818,12 @@ function buildTrustedFrontierMentionList(fetchedModels) {
     AT_MENTION_MODELS = [...latestTop, ...secondary, ...offlineFallback];
 
     if (typeof PROVIDER_MODELS === "object" && PROVIDER_MODELS && Array.isArray(PROVIDER_MODELS.openrouter)) {
-        const newestClaude = cleanModels.find(m => m.family === "anthropic");
-        const newestGemini = cleanModels.find(m => m.family === "google");
-        const newestOpenAI = cleanModels.find(m => m.family === "openai");
-        const newestGrok = cleanModels.find(m => m.family === "x-ai");
-        const newestDeepSeek = cleanModels.find(m => m.family === "deepseek");
+        const pickFam = (famId) => (flagshipByFamily[famId] && cleanModels.find(m => m.id === flagshipByFamily[famId])) || cleanModels.find(m => m.family === famId);
+        const newestClaude = pickFam("anthropic");
+        const newestGemini = pickFam("google");
+        const newestOpenAI = pickFam("openai");
+        const newestGrok = pickFam("x-ai");
+        const newestDeepSeek = pickFam("deepseek");
         PROVIDER_MODELS.openrouter = PROVIDER_MODELS.openrouter.map((entry) => {
             if (entry.id === "opus" && newestClaude) return { ...entry, name: `👑 ${newestClaude.name} (Latest Claude Frontier)` };
             if (entry.id === "deep" && newestClaude) return { ...entry, name: `🧠 ${newestClaude.name}` };

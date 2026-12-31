@@ -527,8 +527,12 @@ vm.runInContext(fs.readFileSync("app.js", "utf8"), ctx);
   const stripRefreshed = els.frontierModelsStrip.innerHTML;
   const atIdsRefreshed = vm.runInContext("AT_MENTION_MODELS.map(m => m.id)", ctx);
   const shortDeepSeek = ctx.formatFrontierShortName("DeepSeek: DeepSeek V4.1 Flash 1017", "deepseek/deepseek-v4.1-flash-1017");
+  const shortGrokSpace = ctx.formatFrontierShortName("SpaceXSI: Grok 4.7", "x-ai/grok-4.7");
+  const shortGrokXai = ctx.formatFrontierShortName("xAI: Grok 4.7", "x-ai/grok-4.7");
+  const shortGpt = ctx.formatFrontierShortName("OpenAI: GPT-6.3 Astra", "openai/gpt-6.3-astra");
+  const shortHelium = ctx.formatFrontierShortName("Google: Gemini Helium", "google/gemini-helium");
   console.log(JSON.stringify({
-    okInit, okRefresh, calls, stripInitial, syncLabelInitial, atIds, liveIds, carbonMenu, mythosMenu, selectedVal, edgeStrip, stripRefreshed, atIdsRefreshed, shortDeepSeek
+    okInit, okRefresh, calls, stripInitial, syncLabelInitial, atIds, liveIds, carbonMenu, mythosMenu, selectedVal, edgeStrip, stripRefreshed, atIdsRefreshed, shortDeepSeek, shortGrokSpace, shortGrokXai, shortGpt, shortHelium
   }));
 })().catch((err) => { console.error(err); process.exit(1); });
 """
@@ -549,6 +553,10 @@ vm.runInContext(fs.readFileSync("app.js", "utf8"), ctx);
         self.assertNotIn("frontier-model-family", out["stripInitial"])
         self.assertNotIn("frontier-model-new", out["stripInitial"])
         self.assertEqual(out["shortDeepSeek"], "DeepSeek V4.1 Flash")
+        self.assertEqual(out["shortGrokSpace"], "Grok 4.7")
+        self.assertEqual(out["shortGrokXai"], "Grok 4.7")
+        self.assertEqual(out["shortGpt"], "GPT-6.3 Astra")
+        self.assertEqual(out["shortHelium"], "Gemini Helium")
         self.assertIn("Synced ", out["syncLabelInitial"])
         self.assertEqual(out["selectedVal"], "@google/gemini-4-neon ")
         self.assertNotIn("NaN", out["edgeStrip"])

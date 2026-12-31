@@ -17,6 +17,8 @@ import {
     selectCheapModelsFromCatalog,
     selectFrontierModelsFromCatalog,
     FRONTIER_CATALOG_CACHE,
+    FRONTIER_SPECIALTY_EXCLUDED_TOKENS,
+    parseFrontierVersion,
     estimateUsd,
 } from "../workers/demo_proxy_core.js";
 
@@ -560,6 +562,70 @@ const enabled = { DEMO_PROXY_ENABLED: "true", OPENROUTER_API_KEY: SECRET };
         && edgeItem.created === 0
         && edgeItem.contextLength === 0,
         JSON.stringify(edgeItem));
+
+    // --- Flagship latest-model-per-family selection tests ---
+    const requiredSpecialty = [
+        "cyber", "codex", "audio", "realtime", "search",
+        "image", "tts", "transcribe", "embed", "moderation", "guard",
+    ];
+    check("FRONTIER_SPECIALTY_EXCLUDED_TOKENS exported with all required terms",
+        Array.isArray(FRONTIER_SPECIALTY_EXCLUDED_TOKENS)
+        && requiredSpecialty.every((t) => FRONTIER_SPECIALTY_EXCLUDED_TOKENS.includes(t)),
+        JSON.stringify(FRONTIER_SPECIALTY_EXCLUDED_TOKENS));
+    check("FRONTIER_CATALOG_CACHE key bumped to v2 so new picks appear immediately",
+        FRONTIER_CATALOG_CACHE.key === "frontier:models:v2",
+        FRONTIER_CATALOG_CACHE.key);
+
+    const flagshipFixture = {
+        data: [
+            { id: "openai/gpt-6.2-cyber", name: "OpenAI: GPT-6.2 Cyber", created: 1797888342, context_length: 1050000, architecture: { input_modalities: ["text"], output_modalities: ["text"] }, pricing: { prompt: "0.000005", completion: "0.000025" } },
+            { id: "openai/gpt-6.3-astra", name: "OpenAI: GPT-6.3 Astra", created: 1796996550, context_length: 1050000, architecture: { input_modalities: ["text"], output_modalities: ["text"] }, pricing: { prompt: "0.00001", completion: "0.00005" } },
+            { id: "openai/gpt-6.3-astra:batch", name: "OpenAI: GPT-6.3 Astra (batch)", created: 1796996550, context_length: 1050000, architecture: { input_modalities: ["text"], output_modalities: ["text"] }, pricing: { prompt: "0.000005", completion: "0.000025" } },
+            { id: "~openai/gpt-astra-latest", name: "OpenAI: GPT Astra Latest", created: 1798000000, context_length: 1050000, architecture: { input_modalities: ["text"], output_modalities: ["text"] }, pricing: { prompt: "0.00001", completion: "0.00005" } },
+            { id: "openai/gpt-6.2-astra-pro", name: "OpenAI: GPT-6.2 Astra Pro", created: 1794938432, context_length: 1050000, architecture: { input_modalities: ["text"], output_modalities: ["text"] }, pricing: { prompt: "0.000015", completion: "0.00006" } },
+            { id: "x-ai/grok-4.7", name: "SpaceXSI: Grok 4.7", created: 1790007541, context_length: 500000, architecture: { input_modalities: ["text"], output_modalities: ["text"] }, pricing: { prompt: "0.000002", completion: "0.000006" } },
+            { id: "x-ai/grok-4.20", name: "SpaceXSI: Grok 4.20", created: 1774979019, context_length: 500000, architecture: { input_modalities: ["text"], output_modalities: ["text"] }, pricing: { prompt: "0.000002", completion: "0.000006" } },
+            { id: "google/gemini-helium", name: "Google: Gemini Helium", created: 1797612338, context_length: 1048576, architecture: { input_modalities: ["text"], output_modalities: ["text"] }, pricing: { prompt: "0.000003", completion: "0.000015" } },
+            { id: "google/gemini-4-neon", name: "Google: Gemini 4 Neon", created: 1795006977, context_length: 1048576, architecture: { input_modalities: ["text"], output_modalities: ["text"] }, pricing: { prompt: "0.000003", completion: "0.000015" } },
+        ],
+    };
+    const flagshipRes = selectFrontierModelsFromCatalog(flagshipFixture);
+    const byFam = Object.fromEntries(flagshipRes.latest_by_family.map((m) => [m.family, m.id]));
+    check("flagship picker chooses gpt-6.3-astra, grok-4.7, and gemini-helium",
+        byFam.openai === "openai/gpt-6.3-astra"
+        && byFam["x-ai"] === "x-ai/grok-4.7"
+        && byFam.google === "google/gemini-helium",
+        JSON.stringify(byFam));
+    check("version parser handles dotted versions, date suffixes, and unversioned models",
+        parseFrontierVersion("openai/gpt-6.3-astra") === 6.3
+        && parseFrontierVersion("x-ai/grok-4.7") === 4.7
+        && parseFrontierVersion("x-ai/grok-4.20") === 4.2
+        && parseFrontierVersion("deepseek/deepseek-v4.1-flash-1214") === 4.1
+        && parseFrontierVersion("qwen/qwen4-35b-a3b") === 4
+        && parseFrontierVersion("google/gemini-helium") === null,
+        "parseFrontierVersion mismatch");
+
+    // Base model beats -pro of the same version even when -pro has a newer created timestamp
+    const proTieRes = selectFrontierModelsFromCatalog({
+        data: [
+            { id: "openai/gpt-6.2-astra", name: "OpenAI: GPT-6.2 Astra", created: 1794938423, context_length: 1050000, architecture: { input_modalities: ["text"], output_modalities: ["text"] }, pricing: { prompt: "0.00001", completion: "0.00005" } },
+            { id: "openai/gpt-6.2-astra-pro", name: "OpenAI: GPT-6.2 Astra Pro", created: 1794938432, context_length: 1050000, architecture: { input_modalities: ["text"], output_modalities: ["text"] }, pricing: { prompt: "0.000015", completion: "0.00006" } },
+        ],
+    });
+    check("base model preferred over -pro of the same version",
+        proTieRes.latest_by_family[0] && proTieRes.latest_by_family[0].id === "openai/gpt-6.2-astra",
+        JSON.stringify(proTieRes.latest_by_family));
+
+    // Empty-after-filter fallback: family with only specialty models still appears (newest by date)
+    const fallbackOnlyRes = selectFrontierModelsFromCatalog({
+        data: [
+            { id: "openai/gpt-5.6-cyber", name: "OpenAI: GPT-5.6 Cyber", created: 1793287256, context_length: 1050000, architecture: { input_modalities: ["text"], output_modalities: ["text"] }, pricing: { prompt: "0.000005", completion: "0.000025" } },
+            { id: "openai/gpt-6.2-cyber", name: "OpenAI: GPT-6.2 Cyber", created: 1797888342, context_length: 1050000, architecture: { input_modalities: ["text"], output_modalities: ["text"] }, pricing: { prompt: "0.000005", completion: "0.000025" } },
+        ],
+    });
+    check("empty-after-filter family falls back to newest by created date",
+        fallbackOnlyRes.latest_by_family[0] && fallbackOnlyRes.latest_by_family[0].id === "openai/gpt-6.2-cyber",
+        JSON.stringify(fallbackOnlyRes.latest_by_family));
 }
 
 {
