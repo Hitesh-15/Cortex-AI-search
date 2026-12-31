@@ -58,10 +58,14 @@ class TestDemoProxyWorker(unittest.TestCase):
         self.assertIn("https://cortex-demo-proxy.ambulkar.workers.dev", guide)
         self.assertIn("DEPLOYED & ENABLED", guide)
         self.assertIn("DEMO_PROXY_ENABLED = \"false\"", guide)
-        self.assertIn('wrangler deploy', guide)
+        self.assertIn("wrangler deploy --keep-vars", guide)
+        self.assertIn("wrangler deploy --var DEMO_PROXY_ENABLED:true", guide)
         self.assertIn("wrangler secret put OPENROUTER_API_KEY", guide)
         self.assertIn("Google Cloud DNS", guide)
-        self.assertIn("Visitors may use only fixed, named cheap models", guide)
+        self.assertIn("dynamically selects active cheap OpenAI or Google text models", guide)
+        self.assertIn("/api/demo/sources?kind=trending&mode=web", guide)
+        self.assertNotIn("ambu_key_openrouter", guide)
+        self.assertNotIn("gemini-2.5-flash", guide)
         # openrouter/auto is not permitted
         self.assertIn("`openrouter/auto` is not permitted", guide)
 
