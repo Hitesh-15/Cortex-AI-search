@@ -85,8 +85,8 @@ export const SOURCES_LIMITS = Object.freeze({
     searchCacheTtlSeconds: 900,
     trendingCacheTtlSeconds: 600,
     hnTopCacheTtlSeconds: 600,
-    visitorDaily: 60,
-    globalDaily: 2000,
+    visitorDaily: 20,
+    globalDaily: 150,
 });
 
 export const LIMITS = Object.freeze({
@@ -99,6 +99,117 @@ export const LIMITS = Object.freeze({
     reservePromptTokens: 2000,
     reserveCompletionTokens: 600,
 });
+
+export const KV_WRITE_BUDGET = Object.freeze({
+    maxDailySaltWrites: 1,
+    maxChatWritesPerRequest: 2,
+    maxChatDailyWrites: LIMITS.globalDaily * 2,
+    maxSourceWritesPerMiss: 1,
+    maxSourceDailyWrites: SOURCES_LIMITS.globalDaily,
+    worstCaseDailyTotal: 1 + (LIMITS.globalDaily * 2) + SOURCES_LIMITS.globalDaily,
+    freeTierLimit: 1000,
+});
+
+const PUBLIC_CACHE_MAX_ENTRIES = 200;
+const DEFAULT_CACHE_BUCKET = Object.freeze({});
+const ISOLATE_L1_BUCKETS = new WeakMap();
+
+function getL1Map(bucketKey) {
+    const key = (bucketKey && (typeof bucketKey === "object" || typeof bucketKey === "function"))
+        ? bucketKey
+        : DEFAULT_CACHE_BUCKET;
+    let map = ISOLATE_L1_BUCKETS.get(key);
+    if (!map) {
+        map = new Map();
+        ISOLATE_L1_BUCKETS.set(key, map);
+    }
+    return map;
+}
+
+function getDefaultEdgeCache(deps) {
+    if (deps && deps.edgeCache !== undefined) return deps.edgeCache;
+    try {
+        if (typeof caches !== "undefined" && caches && caches.default) {
+            return caches.default;
+        }
+    } catch (e) {}
+    return null;
+}
+
+function cacheRequestUrl(key) {
+    return `https://cache.cortex-demo-proxy.internal/${encodeURIComponent(String(key))}`;
+}
+
+export function createPublicCache({ edgeCache = null, l1Bucket = null, nowFn = () => Date.now() } = {}) {
+    const l1 = getL1Map(edgeCache || l1Bucket || DEFAULT_CACHE_BUCKET);
+    return {
+        async get(key) {
+            const k = String(key);
+            const row = l1.get(k);
+            if (row) {
+                if (!row.expires || row.expires > nowFn()) {
+                    return row.value;
+                }
+                l1.delete(k);
+            }
+            if (edgeCache && typeof edgeCache.match === "function") {
+                try {
+                    const hit = await edgeCache.match(cacheRequestUrl(k));
+                    if (hit && hit.ok) {
+                        const text = await hit.text();
+                        const ttlSec = Number(hit.headers && hit.headers.get("X-Cache-Ttl")) || 60;
+                        if (l1.size >= PUBLIC_CACHE_MAX_ENTRIES) {
+                            const oldest = l1.keys().next().value;
+                            if (oldest !== undefined) l1.delete(oldest);
+                        }
+                        l1.set(k, { value: text, expires: nowFn() + ttlSec * 1000 });
+                        return text;
+                    }
+                } catch (e) {}
+            }
+            return null;
+        },
+        async put(key, value, opts = {}) {
+            const k = String(key);
+            const strVal = String(value);
+            const ttlSec = Math.max(1, Number(opts && opts.expirationTtl) || 60);
+            if (l1.size >= PUBLIC_CACHE_MAX_ENTRIES && !l1.has(k)) {
+                const oldest = l1.keys().next().value;
+                if (oldest !== undefined) l1.delete(oldest);
+            }
+            l1.set(k, { value: strVal, expires: nowFn() + ttlSec * 1000 });
+            if (edgeCache && typeof edgeCache.put === "function") {
+                try {
+                    const res = new Response(strVal, {
+                        status: 200,
+                        headers: {
+                            "Content-Type": "application/json; charset=utf-8",
+                            "Cache-Control": `public, max-age=${Math.round(ttlSec)}`,
+                            "X-Cache-Ttl": String(Math.round(ttlSec)),
+                        },
+                    });
+                    await edgeCache.put(cacheRequestUrl(k), res);
+                } catch (e) {}
+            }
+        },
+    };
+}
+
+function isLegacyKvStore(obj) {
+    return Boolean(obj && typeof obj.get === "function" && typeof obj.put === "function" && !("isPublicCache" in obj));
+}
+
+function resolvePublicCache(cacheOrStore, deps = {}) {
+    if (cacheOrStore && cacheOrStore._isPublicCache) return cacheOrStore;
+    const edgeCache = getDefaultEdgeCache(deps);
+    const cache = createPublicCache({
+        edgeCache,
+        l1Bucket: cacheOrStore || DEFAULT_CACHE_BUCKET,
+        nowFn: deps.now ? () => new Date(deps.now()).getTime() : () => Date.now(),
+    });
+    cache._isPublicCache = true;
+    return cache;
+}
 
 const EXACT_ORIGINS = new Set([
     "https://ai.ambulkar.com",
@@ -282,37 +393,36 @@ export function selectFrontierModelsFromCatalog(catalogJson) {
     return { models, latest_by_family };
 }
 
-export async function loadFrontierCatalog(store, fetchImpl, nowMs = Date.now(), forceRefresh = false) {
+export async function loadFrontierCatalog(store, fetchImpl, nowMs = Date.now(), forceRefresh = false, publicCache = null) {
+    const cache = resolvePublicCache(publicCache || store, { now: () => nowMs });
     let cachedParsed = null;
-    if (store) {
-        const cachedRaw = await store.get(FRONTIER_CATALOG_CACHE.key);
-        if (cachedRaw) {
-            try {
-                const parsed = JSON.parse(cachedRaw);
-                if (parsed && Array.isArray(parsed.models) && parsed.models.length > 0) {
-                    cachedParsed = parsed;
-                }
-            } catch (e) {}
-        }
-        if (cachedParsed && !forceRefresh) {
+    const cachedRaw = await cache.get(FRONTIER_CATALOG_CACHE.key);
+    if (cachedRaw) {
+        try {
+            const parsed = JSON.parse(cachedRaw);
+            if (parsed && Array.isArray(parsed.models) && parsed.models.length > 0) {
+                cachedParsed = parsed;
+            }
+        } catch (e) {}
+    }
+    if (cachedParsed && !forceRefresh) {
+        return {
+            synced_at: cachedParsed.synced_at || null,
+            latest_by_family: Array.isArray(cachedParsed.latest_by_family) ? cachedParsed.latest_by_family : [],
+            models: cachedParsed.models,
+            cached: true,
+        };
+    }
+    if (forceRefresh && cachedParsed) {
+        const locked = await cache.get(FRONTIER_CATALOG_CACHE.refreshLockKey);
+        if (locked) {
             return {
                 synced_at: cachedParsed.synced_at || null,
                 latest_by_family: Array.isArray(cachedParsed.latest_by_family) ? cachedParsed.latest_by_family : [],
                 models: cachedParsed.models,
                 cached: true,
+                throttled: true,
             };
-        }
-        if (forceRefresh && cachedParsed) {
-            const locked = await store.get(FRONTIER_CATALOG_CACHE.refreshLockKey);
-            if (locked) {
-                return {
-                    synced_at: cachedParsed.synced_at || null,
-                    latest_by_family: Array.isArray(cachedParsed.latest_by_family) ? cachedParsed.latest_by_family : [],
-                    models: cachedParsed.models,
-                    cached: true,
-                    throttled: true,
-                };
-            }
         }
     }
 
@@ -336,21 +446,19 @@ export async function loadFrontierCatalog(store, fetchImpl, nowMs = Date.now(), 
                     latest_by_family,
                     models,
                 };
-                if (store) {
-                    await store.put(FRONTIER_CATALOG_CACHE.key, JSON.stringify(payload), {
-                        expirationTtl: FRONTIER_CATALOG_CACHE.ttlSeconds,
+                await cache.put(FRONTIER_CATALOG_CACHE.key, JSON.stringify(payload), {
+                    expirationTtl: FRONTIER_CATALOG_CACHE.ttlSeconds,
+                });
+                if (forceRefresh) {
+                    await cache.put(FRONTIER_CATALOG_CACHE.refreshLockKey, "1", {
+                        expirationTtl: FRONTIER_CATALOG_CACHE.refreshCooldownSeconds,
                     });
-                    if (forceRefresh) {
-                        await store.put(FRONTIER_CATALOG_CACHE.refreshLockKey, "1", {
-                            expirationTtl: FRONTIER_CATALOG_CACHE.refreshCooldownSeconds,
-                        });
-                    }
-                    const cheapModels = selectCheapModelsFromCatalog(data);
-                    if (cheapModels.length > 0) {
-                        await store.put(PRICE_CAP.catalogKey, JSON.stringify(cheapModels), {
-                            expirationTtl: PRICE_CAP.catalogTtlSeconds,
-                        });
-                    }
+                }
+                const cheapModels = selectCheapModelsFromCatalog(data);
+                if (cheapModels.length > 0) {
+                    await cache.put(PRICE_CAP.catalogKey, JSON.stringify(cheapModels), {
+                        expirationTtl: PRICE_CAP.catalogTtlSeconds,
+                    });
                 }
                 return { ...payload, cached: false };
             }
@@ -389,17 +497,30 @@ function isValidCatalogEntry(entry) {
         && completionPerM > 0 && completionPerM <= PRICE_CAP.maxCompletionPerM;
 }
 
-export async function loadVisitorCatalog(store, fetchImpl) {
-    if (store) {
-        const cachedRaw = await store.get(PRICE_CAP.catalogKey);
-        if (cachedRaw) {
-            try {
-                const parsed = JSON.parse(cachedRaw);
+export async function loadVisitorCatalog(store, fetchImpl, publicCache = null) {
+    const cache = resolvePublicCache(publicCache || store);
+    const cachedRaw = await cache.get(PRICE_CAP.catalogKey);
+    if (cachedRaw) {
+        try {
+            const parsed = JSON.parse(cachedRaw);
+            if (Array.isArray(parsed) && parsed.length > 0 && parsed.every(isValidCatalogEntry)) {
+                return parsed;
+            }
+        } catch (e) {}
+    }
+    if (store && isLegacyKvStore(store)) {
+        try {
+            const legacyRaw = await store.get(PRICE_CAP.catalogKey);
+            if (legacyRaw) {
+                const parsed = JSON.parse(legacyRaw);
                 if (Array.isArray(parsed) && parsed.length > 0 && parsed.every(isValidCatalogEntry)) {
+                    await cache.put(PRICE_CAP.catalogKey, legacyRaw, {
+                        expirationTtl: PRICE_CAP.catalogTtlSeconds,
+                    });
                     return parsed;
                 }
-            } catch (e) {}
-        }
+            }
+        } catch (e) {}
     }
     let res = null;
     try {
@@ -415,11 +536,9 @@ export async function loadVisitorCatalog(store, fetchImpl) {
             const data = await res.json();
             const models = selectCheapModelsFromCatalog(data);
             if (models.length > 0) {
-                if (store) {
-                    await store.put(PRICE_CAP.catalogKey, JSON.stringify(models), {
-                        expirationTtl: PRICE_CAP.catalogTtlSeconds,
-                    });
-                }
+                await cache.put(PRICE_CAP.catalogKey, JSON.stringify(models), {
+                    expirationTtl: PRICE_CAP.catalogTtlSeconds,
+                });
                 return models;
             }
         } catch (e) {}
@@ -480,7 +599,7 @@ async function sha256Hex(text) {
     return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-async function visitorKey(store, day, ip, envSalt) {
+async function visitorHash(store, day, ip, envSalt) {
     let salt = String(envSalt || "").trim();
     if (!salt) {
         const saltKey = `salt:${day}`;
@@ -492,8 +611,97 @@ async function visitorKey(store, day, ip, envSalt) {
             await store.put(saltKey, salt, { expirationTtl: 172800 });
         }
     }
-    const hash = await sha256Hex(`${salt}|${day}|${ip}`);
-    return `vis:${day}:${hash}`;
+    return sha256Hex(`${salt}|${day}|${ip}`);
+}
+
+function emptyDayWithVisitors() {
+    return { requests: 0, spendUsd: 0, latencySumMs: 0, latencyCount: 0, models: {}, visitors: {} };
+}
+
+function normalizeDayStats(raw) {
+    const out = raw && typeof raw === "object" ? { ...raw } : emptyDayWithVisitors();
+    out.requests = Math.max(0, Math.round(Number(out.requests) || 0));
+    out.spendUsd = roundUsd(out.spendUsd);
+    out.latencySumMs = Math.max(0, Number(out.latencySumMs) || 0);
+    out.latencyCount = Math.max(0, Math.round(Number(out.latencyCount) || 0));
+    out.models = out.models && typeof out.models === "object" && !Array.isArray(out.models) ? { ...out.models } : {};
+    out.visitors = out.visitors && typeof out.visitors === "object" && !Array.isArray(out.visitors) ? { ...out.visitors } : {};
+    return out;
+}
+
+function parseStrictJsonObject(raw, key) {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error(`Invalid spend store JSON for ${key}`);
+    }
+    return parsed;
+}
+
+async function readSpendBudgetStrict(store, day, month) {
+    const key = `budget:${month}`;
+    const raw = await store.get(key);
+    if (raw !== null && raw !== undefined && raw !== "") {
+        const parsed = parseStrictJsonObject(raw, key);
+        const days = parsed.days && typeof parsed.days === "object" && !Array.isArray(parsed.days) ? parsed.days : {};
+        const dayStats = normalizeDayStats(days[day]);
+        const monthStats = { spendUsd: roundUsd(parsed.monthSpendUsd) };
+        return { dayStats, monthStats, key };
+    }
+    // Backward-compatible read fallback for pre-seeded legacy day:/month: keys
+    const legacyDayRaw = await store.get(`day:${day}`);
+    const legacyMonthRaw = await store.get(`month:${month}`);
+    const dayStats = legacyDayRaw
+        ? normalizeDayStats(parseStrictJsonObject(legacyDayRaw, `day:${day}`))
+        : emptyDayWithVisitors();
+    const monthParsed = legacyMonthRaw
+        ? parseStrictJsonObject(legacyMonthRaw, `month:${month}`)
+        : emptyMonth();
+    const monthStats = { spendUsd: roundUsd(monthParsed.spendUsd) };
+    return { dayStats, monthStats, key };
+}
+
+async function saveSpendBudget(store, day, month, dayStats, monthStats) {
+    const payload = {
+        monthSpendUsd: roundUsd(monthStats.spendUsd),
+        days: {
+            [day]: {
+                requests: Math.max(0, Math.round(Number(dayStats.requests) || 0)),
+                spendUsd: roundUsd(dayStats.spendUsd),
+                latencySumMs: Math.max(0, Number(dayStats.latencySumMs) || 0),
+                latencyCount: Math.max(0, Math.round(Number(dayStats.latencyCount) || 0)),
+                models: dayStats.models && typeof dayStats.models === "object" ? dayStats.models : {},
+                visitors: dayStats.visitors && typeof dayStats.visitors === "object" ? dayStats.visitors : {},
+            },
+        },
+    };
+    await store.put(`budget:${month}`, JSON.stringify(payload), { expirationTtl: 3456000 });
+}
+
+async function readSourceBudgetStrict(store, day, kind) {
+    const key = `srcbudget:${day}`;
+    const raw = await store.get(key);
+    if (raw !== null && raw !== undefined && raw !== "") {
+        const parsed = parseStrictJsonObject(raw, key);
+        const byKind = parsed.byKind && typeof parsed.byKind === "object" && !Array.isArray(parsed.byKind) ? { ...parsed.byKind } : {};
+        const visitors = parsed.visitors && typeof parsed.visitors === "object" && !Array.isArray(parsed.visitors) ? { ...parsed.visitors } : {};
+        return {
+            total: Math.max(0, Math.round(Number(parsed.total) || 0)),
+            byKind,
+            visitors,
+        };
+    }
+    // Backward-compatible read fallback for legacy srcday:{kind}:{day}
+    const legacyRaw = await store.get(`srcday:${kind}:${day}`);
+    const legacyTotal = legacyRaw ? Math.max(0, Math.round(Number(legacyRaw) || 0)) : 0;
+    return {
+        total: legacyTotal,
+        byKind: legacyTotal > 0 ? { [kind]: legacyTotal } : {},
+        visitors: {},
+    };
+}
+
+async function saveSourceBudget(store, day, budget) {
+    await store.put(`srcbudget:${day}`, JSON.stringify(budget), { expirationTtl: 172800 });
 }
 
 function demoEnabled(env) {
@@ -548,20 +756,12 @@ function statusPayload(env, dayStats, monthStats, activeDefaultModel = "") {
 }
 
 async function loadStats(store, day, month) {
-    const dayStats = await readJson(store, `day:${day}`, emptyDay);
-    const monthStats = await readJson(store, `month:${month}`, emptyMonth);
-    dayStats.requests = Math.max(0, Math.round(Number(dayStats.requests) || 0));
-    dayStats.spendUsd = roundUsd(dayStats.spendUsd);
-    dayStats.latencySumMs = Math.max(0, Number(dayStats.latencySumMs) || 0);
-    dayStats.latencyCount = Math.max(0, Math.round(Number(dayStats.latencyCount) || 0));
-    if (!dayStats.models || typeof dayStats.models !== "object") dayStats.models = {};
-    monthStats.spendUsd = roundUsd(monthStats.spendUsd);
-    return { dayStats, monthStats };
-}
-
-async function saveStats(store, day, month, dayStats, monthStats) {
-    await store.put(`day:${day}`, JSON.stringify(dayStats), { expirationTtl: 172800 });
-    await store.put(`month:${month}`, JSON.stringify(monthStats), { expirationTtl: 3456000 });
+    try {
+        const { dayStats, monthStats } = await readSpendBudgetStrict(store, day, month);
+        return { dayStats, monthStats };
+    } catch (e) {
+        return { dayStats: emptyDayWithVisitors(), monthStats: emptyMonth(), unavailable: true };
+    }
 }
 
 function formatYahooNumber(val, decimals = 2) {
@@ -602,17 +802,16 @@ function parseYahooTicker(spec, payload) {
     return { val: formatYahooNumber(price), raw: price, change: signPct, isUp: pct >= 0 };
 }
 
-export async function fetchPublicMarketTickers(store, fetchImpl) {
-    if (store) {
-        const cachedRaw = await store.get(TICKERS_CACHE.key);
-        if (cachedRaw) {
-            try {
-                const parsed = JSON.parse(cachedRaw);
-                if (parsed && typeof parsed === "object" && Object.keys(parsed).length > 0) {
-                    return parsed;
-                }
-            } catch (e) {}
-        }
+export async function fetchPublicMarketTickers(store, fetchImpl, publicCache = null) {
+    const cache = resolvePublicCache(publicCache || store);
+    const cachedRaw = await cache.get(TICKERS_CACHE.key);
+    if (cachedRaw) {
+        try {
+            const parsed = JSON.parse(cachedRaw);
+            if (parsed && typeof parsed === "object" && Object.keys(parsed).length > 0) {
+                return parsed;
+            }
+        } catch (e) {}
     }
     const tickers = {};
     const results = await Promise.allSettled(
@@ -632,8 +831,8 @@ export async function fetchPublicMarketTickers(store, fetchImpl) {
             tickers[item.value[0]] = item.value[1];
         }
     }
-    if (store && Object.keys(tickers).length > 0) {
-        await store.put(TICKERS_CACHE.key, JSON.stringify(tickers), {
+    if (Object.keys(tickers).length > 0) {
+        await cache.put(TICKERS_CACHE.key, JSON.stringify(tickers), {
             expirationTtl: TICKERS_CACHE.ttlSeconds,
         });
     }
@@ -748,9 +947,9 @@ function parseYahooRssXml(xmlText) {
     return items;
 }
 
-async function fetchHnTopStories(store, fetchImpl) {
-    if (store) {
-        const cached = await store.get("sources:hn:top:v1");
+async function fetchHnTopStories(cache, fetchImpl) {
+    if (cache) {
+        const cached = await cache.get("sources:hn:top:v1");
         if (cached) {
             try {
                 const parsed = JSON.parse(cached);
@@ -799,8 +998,8 @@ async function fetchHnTopStories(store, fetchImpl) {
             kids: Array.isArray(s.kids) ? s.kids.slice(0, 5) : [],
         });
     }
-    if (store && stories.length > 0) {
-        await store.put("sources:hn:top:v1", JSON.stringify(stories), {
+    if (cache && stories.length > 0) {
+        await cache.put("sources:hn:top:v1", JSON.stringify(stories), {
             expirationTtl: SOURCES_LIMITS.hnTopCacheTtlSeconds,
         });
     }
@@ -815,11 +1014,11 @@ const MODE_KEYWORDS = {
     writing: /\b(strategy|policy|enterprise|management|governance|essay|memo|history|law|design)\b/i,
 };
 
-export async function getCachedDemoSources({ kind, q = "", mode = "web" }, store) {
-    if (!store) return null;
+export async function getCachedDemoSources({ kind, q = "", mode = "web" }, storeOrCache) {
+    const cache = resolvePublicCache(storeOrCache);
     const cleanMode = VALID_SOURCE_MODES.has(String(mode || "").toLowerCase()) ? String(mode).toLowerCase() : "web";
     if (kind === "trending") {
-        const cachedRaw = await store.get(`sources:trending:v1:${cleanMode}`);
+        const cachedRaw = await cache.get(`sources:trending:v1:${cleanMode}`);
         if (cachedRaw) {
             try {
                 const parsed = JSON.parse(cachedRaw);
@@ -832,7 +1031,7 @@ export async function getCachedDemoSources({ kind, q = "", mode = "web" }, store
     }
     const cleanQ = String(q || "").trim().slice(0, SOURCES_LIMITS.maxQueryChars);
     const cacheKey = `sources:search:v1:${cleanMode}:${await sha256Hex(cleanQ.toLowerCase())}`;
-    const cachedRaw = await store.get(cacheKey);
+    const cachedRaw = await cache.get(cacheKey);
     if (cachedRaw) {
         try {
             const parsed = JSON.parse(cachedRaw);
@@ -844,20 +1043,19 @@ export async function getCachedDemoSources({ kind, q = "", mode = "web" }, store
     return null;
 }
 
-export async function fetchDemoSources({ kind, q = "", mode = "web" }, store, fetchImpl) {
+export async function fetchDemoSources({ kind, q = "", mode = "web" }, storeOrCache, fetchImpl) {
+    const cache = resolvePublicCache(storeOrCache);
     const cleanMode = VALID_SOURCE_MODES.has(String(mode || "").toLowerCase()) ? String(mode).toLowerCase() : "web";
     if (kind === "trending") {
         const cacheKey = `sources:trending:v1:${cleanMode}`;
-        if (store) {
-            const cachedRaw = await store.get(cacheKey);
-            if (cachedRaw) {
-                try {
-                    const parsed = JSON.parse(cachedRaw);
-                    if (parsed && Array.isArray(parsed.items)) {
-                        return { ok: true, kind: "trending", mode: cleanMode, items: parsed.items, cached: true };
-                    }
-                } catch (e) {}
-            }
+        const cachedRaw = await cache.get(cacheKey);
+        if (cachedRaw) {
+            try {
+                const parsed = JSON.parse(cachedRaw);
+                if (parsed && Array.isArray(parsed.items)) {
+                    return { ok: true, kind: "trending", mode: cleanMode, items: parsed.items, cached: true };
+                }
+            } catch (e) {}
         }
         let items = [];
         if (cleanMode === "finance") {
@@ -875,7 +1073,7 @@ export async function fetchDemoSources({ kind, q = "", mode = "web" }, store, fe
             }
         }
         if (items.length === 0) {
-            const stories = await fetchHnTopStories(store, fetchImpl);
+            const stories = await fetchHnTopStories(cache, fetchImpl);
             const kw = MODE_KEYWORDS[cleanMode];
             const filtered = kw ? stories.filter((s) => kw.test(s.title)) : stories;
             const picked = filtered.length >= 3 ? filtered : stories;
@@ -889,8 +1087,8 @@ export async function fetchDemoSources({ kind, q = "", mode = "web" }, store, fe
                 descendants: s.descendants,
             }));
         }
-        if (store && items.length > 0) {
-            await store.put(cacheKey, JSON.stringify({ items }), {
+        if (items.length > 0) {
+            await cache.put(cacheKey, JSON.stringify({ items }), {
                 expirationTtl: SOURCES_LIMITS.trendingCacheTtlSeconds,
             });
         }
@@ -899,16 +1097,14 @@ export async function fetchDemoSources({ kind, q = "", mode = "web" }, store, fe
 
     const cleanQ = String(q || "").trim().slice(0, SOURCES_LIMITS.maxQueryChars);
     const cacheKey = `sources:search:v1:${cleanMode}:${await sha256Hex(cleanQ.toLowerCase())}`;
-    if (store) {
-        const cachedRaw = await store.get(cacheKey);
-        if (cachedRaw) {
-            try {
-                const parsed = JSON.parse(cachedRaw);
-                if (parsed && Array.isArray(parsed.sources)) {
-                    return { ok: true, kind: "search", mode: cleanMode, sources: parsed.sources, cached: true };
-                }
-            } catch (e) {}
-        }
+    const cachedRaw = await cache.get(cacheKey);
+    if (cachedRaw) {
+        try {
+            const parsed = JSON.parse(cachedRaw);
+            if (parsed && Array.isArray(parsed.sources)) {
+                return { ok: true, kind: "search", mode: cleanMode, sources: parsed.sources, cached: true };
+            }
+        } catch (e) {}
     }
 
     const qTerms = cleanQ.toLowerCase().split(/\s+/).filter((t) => t.length >= 2);
@@ -921,7 +1117,7 @@ export async function fetchDemoSources({ kind, q = "", mode = "web" }, store, fe
 
     const [wikiRes, hnStories, oaRes, yahooRes] = await Promise.all([
         fetchAllowedSourceText(wikiUrl, fetchImpl),
-        fetchHnTopStories(store, fetchImpl),
+        fetchHnTopStories(cache, fetchImpl),
         wantsAcademic ? fetchAllowedSourceText(oaUrl, fetchImpl) : Promise.resolve({ ok: false, text: "" }),
         wantsFinance ? fetchAllowedSourceText(yahooRssUrl, fetchImpl) : Promise.resolve({ ok: false, text: "" }),
     ]);
@@ -1042,8 +1238,8 @@ export async function fetchDemoSources({ kind, q = "", mode = "web" }, store, fe
         }
     }
 
-    if (store && combined.length > 0) {
-        await store.put(cacheKey, JSON.stringify({ sources: combined }), {
+    if (combined.length > 0) {
+        await cache.put(cacheKey, JSON.stringify({ sources: combined }), {
             expirationTtl: SOURCES_LIMITS.searchCacheTtlSeconds,
         });
     }
@@ -1078,6 +1274,7 @@ export async function handleDemoProxy(request, env = {}, deps = {}) {
     }
 
     const store = deps.store || adaptKv(env.DEMO_KV);
+    const publicCache = deps.publicCache || resolvePublicCache(store || env.DEMO_KV || DEFAULT_CACHE_BUCKET, deps);
     const needsOrigin = method === "POST" || Boolean(origin);
     if (needsOrigin && !originAllowed(origin)) {
         return jsonResponse(403, { ok: false, code: "ORIGIN_NOT_ALLOWED", error: "Origin not allowed" }, "");
@@ -1090,12 +1287,17 @@ export async function handleDemoProxy(request, env = {}, deps = {}) {
             deps.catalogFetchImpl || deps.fetchImpl || fetch,
             now.getTime(),
             forceRefresh,
+            publicCache,
         );
         return jsonResponse(200, { ok: true, ...catalogData }, origin);
     }
 
     if (method === "GET" && pathname === "/api/demo/tickers") {
-        const tickers = await fetchPublicMarketTickers(store, deps.tickerFetchImpl || deps.fetchImpl || fetch);
+        const tickers = await fetchPublicMarketTickers(
+            store,
+            deps.tickerFetchImpl || deps.fetchImpl || fetch,
+            publicCache,
+        );
         return jsonResponse(200, { ok: true, tickers }, origin);
     }
 
@@ -1118,27 +1320,39 @@ export async function handleDemoProxy(request, env = {}, deps = {}) {
         if (!ip) {
             return jsonResponse(400, { ok: false, code: "VISITOR_IP_REQUIRED", error: "Visitor address is required" }, origin);
         }
+        const cachedSources = await getCachedDemoSources({ kind, q, mode }, publicCache);
+        if (cachedSources) {
+            return jsonResponse(200, cachedSources, origin);
+        }
         if (store) {
-            const cachedSources = await getCachedDemoSources({ kind, q, mode }, store);
-            if (cachedSources) {
-                return jsonResponse(200, cachedSources, origin);
+            let srcBudget;
+            let visSlotKey;
+            try {
+                const hash = await visitorHash(store, day, `${kind}:${ip}`, env.DEMO_VISITOR_SALT);
+                visSlotKey = `${kind}:${hash.slice(0, 16)}`;
+                srcBudget = await readSourceBudgetStrict(store, day, kind);
+            } catch (e) {
+                return jsonResponse(503, { ok: false, code: "SPEND_STORE_UNAVAILABLE", error: "Live Intelligence is paused" }, origin);
             }
-            const visSrcKey = "src:" + await visitorKey(store, day, `${kind}:${ip}`, env.DEMO_VISITOR_SALT);
-            const daySrcKey = `srcday:${kind}:${day}`;
-            const visCount = Math.max(0, Math.round(Number(await store.get(visSrcKey)) || 0));
-            const dayCount = Math.max(0, Math.round(Number(await store.get(daySrcKey)) || 0));
+            const visCount = Math.max(0, Math.round(Number(srcBudget.visitors[visSlotKey]) || 0));
             if (visCount >= SOURCES_LIMITS.visitorDaily) {
                 return jsonResponse(429, { ok: false, code: "VISITOR_DAILY_CAP", error: "Daily limit reached, try tomorrow" }, origin);
             }
-            if (dayCount >= SOURCES_LIMITS.globalDaily) {
+            if (srcBudget.total >= SOURCES_LIMITS.globalDaily) {
                 return jsonResponse(429, { ok: false, code: "GLOBAL_DAILY_CAP", error: "Daily limit reached, try tomorrow" }, origin);
             }
-            await store.put(visSrcKey, String(visCount + 1), { expirationTtl: 172800 });
-            await store.put(daySrcKey, String(dayCount + 1), { expirationTtl: 172800 });
+            srcBudget.total += 1;
+            srcBudget.byKind[kind] = Math.max(0, Math.round(Number(srcBudget.byKind[kind]) || 0)) + 1;
+            srcBudget.visitors[visSlotKey] = visCount + 1;
+            try {
+                await saveSourceBudget(store, day, srcBudget);
+            } catch (e) {
+                return jsonResponse(503, { ok: false, code: "SPEND_STORE_UNAVAILABLE", error: "Live Intelligence is paused" }, origin);
+            }
         }
         const sourceResult = await fetchDemoSources(
             { kind, q, mode },
-            store,
+            publicCache,
             deps.sourcesFetchImpl || deps.fetchImpl || fetch,
         );
         return jsonResponse(200, sourceResult, origin);
@@ -1147,13 +1361,13 @@ export async function handleDemoProxy(request, env = {}, deps = {}) {
     if (method === "GET" && pathname === "/api/demo/status") {
         const fetchImpl = deps.catalogFetchImpl || deps.fetchImpl || fetch;
         if (!store) {
-            const catalog = await loadVisitorCatalog(null, fetchImpl);
+            const catalog = await loadVisitorCatalog(null, fetchImpl, publicCache);
             const activeDefault = catalog.length > 0 ? catalog[0].id : FALLBACK_VISITOR_MODEL.id;
             return jsonResponse(200, statusPayload(env, emptyDay(), emptyMonth(), activeDefault), origin);
         }
         const [{ dayStats, monthStats }, catalog] = await Promise.all([
             loadStats(store, day, month),
-            loadVisitorCatalog(store, fetchImpl),
+            loadVisitorCatalog(store, fetchImpl, publicCache),
         ]);
         const activeDefault = catalog.length > 0 ? catalog[0].id : FALLBACK_VISITOR_MODEL.id;
         return jsonResponse(200, statusPayload(env, dayStats, monthStats, activeDefault), origin);
@@ -1201,9 +1415,21 @@ export async function handleDemoProxy(request, env = {}, deps = {}) {
         return jsonResponse(400, { ok: false, code: "VISITOR_IP_REQUIRED", error: "Visitor address is required" }, origin);
     }
 
-    const visKey = await visitorKey(store, day, ip, env.DEMO_VISITOR_SALT);
-    const visitorCount = Math.max(0, Math.round(Number(await store.get(visKey)) || 0));
-    const { dayStats, monthStats } = await loadStats(store, day, month);
+    // Fail closed if spend counters cannot be read from KV before any paid call
+    let visSlot;
+    let dayStats;
+    let monthStats;
+    let visitorCount;
+    try {
+        const hash = await visitorHash(store, day, ip, env.DEMO_VISITOR_SALT);
+        visSlot = hash.slice(0, 16);
+        const budget = await readSpendBudgetStrict(store, day, month);
+        dayStats = budget.dayStats;
+        monthStats = budget.monthStats;
+        visitorCount = Math.max(0, Math.round(Number(dayStats.visitors[visSlot]) || 0));
+    } catch (e) {
+        return jsonResponse(503, { ok: false, code: "SPEND_STORE_UNAVAILABLE", error: "Live Intelligence is paused" }, origin);
+    }
     if (visitorCount >= LIMITS.visitorDaily) {
         return jsonResponse(429, { ok: false, code: "VISITOR_DAILY_CAP", error: "Daily limit reached, try tomorrow" }, origin);
     }
@@ -1212,7 +1438,7 @@ export async function handleDemoProxy(request, env = {}, deps = {}) {
     }
 
     const fetchImpl = deps.fetchImpl || fetch;
-    const catalog = await loadVisitorCatalog(store, deps.catalogFetchImpl || fetchImpl);
+    const catalog = await loadVisitorCatalog(store, deps.catalogFetchImpl || fetchImpl, publicCache);
     let attempts;
     if (requestedModel) {
         const matched = catalog.find((entry) => entry.id === requestedModel)
@@ -1236,20 +1462,29 @@ export async function handleDemoProxy(request, env = {}, deps = {}) {
         return jsonResponse(429, { ok: false, code: "MONTHLY_BUDGET", error: "Monthly budget limit reached" }, origin);
     }
 
+    // Reserve spend + increment daily & visitor counters in 1 single KV write (fail closed if write fails)
     dayStats.requests += 1;
+    dayStats.visitors[visSlot] = visitorCount + 1;
     applySpend(dayStats, monthStats, reserve);
-    await store.put(visKey, String(visitorCount + 1), { expirationTtl: 172800 });
-    await saveStats(store, day, month, dayStats, monthStats);
+    try {
+        await saveSpendBudget(store, day, month, dayStats, monthStats);
+    } catch (e) {
+        return jsonResponse(503, { ok: false, code: "SPEND_STORE_UNAVAILABLE", error: "Live Intelligence is paused" }, origin);
+    }
 
     const apiKey = String(env.OPENROUTER_API_KEY).trim();
     const started = Date.now();
     const refund = async () => {
-        const currentVisitor = Math.max(0, Math.round(Number(await store.get(visKey)) || 0));
-        await store.put(visKey, String(Math.max(0, currentVisitor - 1)), { expirationTtl: 172800 });
-        const fresh = await loadStats(store, day, month);
-        fresh.dayStats.requests = Math.max(0, fresh.dayStats.requests - 1);
-        applySpend(fresh.dayStats, fresh.monthStats, -reserve);
-        await saveStats(store, day, month, fresh.dayStats, fresh.monthStats);
+        try {
+            const fresh = await readSpendBudgetStrict(store, day, month);
+            const currentVisitor = Math.max(0, Math.round(Number(fresh.dayStats.visitors[visSlot]) || 0));
+            fresh.dayStats.visitors[visSlot] = Math.max(0, currentVisitor - 1);
+            fresh.dayStats.requests = Math.max(0, fresh.dayStats.requests - 1);
+            applySpend(fresh.dayStats, fresh.monthStats, -reserve);
+            await saveSpendBudget(store, day, month, fresh.dayStats, fresh.monthStats);
+        } catch (e) {
+            // Conservative pre-call reserve remains intact if refund write fails
+        }
     };
 
     let chosen = null;
@@ -1335,15 +1570,19 @@ export async function handleDemoProxy(request, env = {}, deps = {}) {
         costSource = "estimated";
     }
 
-    const settled = await loadStats(store, day, month);
-    applySpend(settled.dayStats, settled.monthStats, costUsd - reserve);
-    settled.dayStats.latencySumMs += Math.max(1, Date.now() - started);
-    settled.dayStats.latencyCount += 1;
     const returnedModel = String((data && data.model) || chosen.id);
     const inCatalog = catalog.some((entry) => entry.id === returnedModel) || returnedModel === chosen.id;
     const safeModel = inCatalog ? returnedModel : chosen.id;
-    settled.dayStats.models[safeModel] = Math.max(0, Math.round(Number(settled.dayStats.models[safeModel]) || 0)) + 1;
-    await saveStats(store, day, month, settled.dayStats, settled.monthStats);
+    try {
+        const settled = await readSpendBudgetStrict(store, day, month);
+        applySpend(settled.dayStats, settled.monthStats, costUsd - reserve);
+        settled.dayStats.latencySumMs += Math.max(1, Date.now() - started);
+        settled.dayStats.latencyCount += 1;
+        settled.dayStats.models[safeModel] = Math.max(0, Math.round(Number(settled.dayStats.models[safeModel]) || 0)) + 1;
+        await saveSpendBudget(store, day, month, settled.dayStats, settled.monthStats);
+    } catch (e) {
+        // Conservative pre-call reserve remains recorded if settle write fails
+    }
 
     return jsonResponse(200, {
         ok: true,
