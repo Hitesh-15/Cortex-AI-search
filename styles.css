@@ -38,7 +38,7 @@
     --gradient-ambient-mesh: radial-gradient(circle at 50% -10%, rgba(56, 189, 248, 0.12) 0%, rgba(99, 102, 241, 0.05) 45%, transparent 80%);
 
     /* Typography */
-    --font-heading: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    --font-heading: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     --font-body: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     --font-mono: 'JetBrains Mono', monospace;
 
@@ -4407,7 +4407,7 @@ option:active {
     border: none;
     padding: 13px 28px;
     border-radius: 9999px;
-    font-family: 'Plus Jakarta Sans', sans-serif;
+    font-family: 'Inter', sans-serif;
     font-size: 0.95rem;
     font-weight: 700;
     cursor: pointer;
@@ -4729,7 +4729,7 @@ body.legal-page-body {
 }
 
 .legal-brand-title {
-    font-family: 'Plus Jakarta Sans', sans-serif !important;
+    font-family: 'Inter', sans-serif !important;
     font-size: 1.2rem !important;
     font-weight: 800 !important;
     color: #f8fafc !important;
@@ -4797,7 +4797,7 @@ body.legal-page-body {
 }
 
 .legal-title {
-    font-family: 'Plus Jakarta Sans', sans-serif !important;
+    font-family: 'Inter', sans-serif !important;
     font-size: 2.2rem !important;
     font-weight: 800 !important;
     color: #f8fafc !important;
@@ -4936,7 +4936,7 @@ body.legal-page-body {
 
 /* Brand Title in Sidebar */
 .brand-title-cortex {
-    font-family: 'Plus Jakarta Sans', sans-serif;
+    font-family: 'Inter', sans-serif;
     font-size: 1.15rem;
     font-weight: 800;
     letter-spacing: 0.12em;
@@ -4971,7 +4971,7 @@ body.legal-page-body {
 }
 
 .header-brand-title {
-    font-family: 'Plus Jakarta Sans', sans-serif;
+    font-family: 'Inter', sans-serif;
     font-size: 0.95rem;
     font-weight: 800;
     letter-spacing: 0.08em;
@@ -5009,7 +5009,7 @@ body.legal-page-body {
 }
 
 .header-section-label {
-    font-family: 'Plus Jakarta Sans', sans-serif;
+    font-family: 'Inter', sans-serif;
     font-size: 1.05rem;
     font-weight: 800;
     letter-spacing: 0.08em;
@@ -5160,7 +5160,7 @@ body.legal-page-body {
 }
 
 .bento-card-title {
-    font-family: 'Plus Jakarta Sans', sans-serif;
+    font-family: 'Inter', sans-serif;
     font-size: 1.16rem;
     font-weight: 700;
     color: #f8fafc;
@@ -5636,7 +5636,7 @@ body.legal-page-body {
 }
 
 .pure-search-hero-title {
-    font-family: 'Plus Jakarta Sans', sans-serif;
+    font-family: 'Inter', sans-serif;
     font-size: clamp(1.65rem, 2.5vw, 2.15rem);
     font-weight: 800;
     letter-spacing: -0.03em;
@@ -6237,7 +6237,7 @@ body.legal-page-body {
 }
 
 .bento-card-title {
-    font-family: 'Plus Jakarta Sans', sans-serif;
+    font-family: 'Inter', sans-serif;
     font-size: 0.96rem;
     font-weight: 700;
     color: #f8fafc;

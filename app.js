@@ -4829,12 +4829,15 @@ class CortexComputeStudio {
         }
 
         if (typeof PptxGenJS === "undefined") {
-            const script = document.createElement("script");
-            script.src = "https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js";
-            script.onload = () => {
-                CortexComputeStudio.downloadPptx(deckData);
-            };
-            document.head.appendChild(script);
+            if (window.CortexVendorLoader && typeof window.CortexVendorLoader.loadPptxGenJS === "function") {
+                window.CortexVendorLoader.loadPptxGenJS()
+                    .then(() => CortexComputeStudio.downloadPptx(deckData))
+                    .catch(() => {
+                        alert("Could not load presentation exporter right now. Please try again.");
+                    });
+                return;
+            }
+            alert("Presentation exporter is unavailable right now.");
             return;
         }
 
@@ -10498,8 +10501,13 @@ function renderVaultQRCode() {
     container.innerHTML = "";
 
     const syncUrl = generateActiveSyncBundleUrl();
+    const fallbackHtml = `<p style="color: #64748b; font-size: 0.8rem; padding: 10px;">Use the <strong>Copy Sync Link</strong> button below to open on your phone.</p>`;
 
-    if (typeof QRCode !== "undefined") {
+    const drawQr = () => {
+        if (typeof QRCode === "undefined") {
+            container.innerHTML = fallbackHtml;
+            return;
+        }
         try {
             new QRCode(container, {
                 text: syncUrl,
@@ -10510,10 +10518,18 @@ function renderVaultQRCode() {
                 correctLevel: (typeof QRCode.CorrectLevel !== "undefined") ? QRCode.CorrectLevel.L : 0
             });
         } catch (e) {
-            container.innerHTML = `<p style="color: #64748b; font-size: 0.8rem; padding: 10px;">Use the <strong>Copy Sync Link</strong> button below to open on your phone.</p>`;
+            container.innerHTML = fallbackHtml;
         }
+    };
+
+    if (typeof QRCode !== "undefined") {
+        drawQr();
+    } else if (window.CortexVendorLoader && typeof window.CortexVendorLoader.loadQRCode === "function") {
+        window.CortexVendorLoader.loadQRCode().then(drawQr).catch(() => {
+            container.innerHTML = fallbackHtml;
+        });
     } else {
-        container.innerHTML = `<p style="color: #64748b; font-size: 0.8rem; padding: 10px;">Use the <strong>Copy Sync Link</strong> button below to open on your phone.</p>`;
+        container.innerHTML = fallbackHtml;
     }
 }
 

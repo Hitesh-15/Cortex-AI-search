@@ -34,7 +34,7 @@
     <meta property="og:title" content="Cortex | Autonomous AI Market Intelligence & Research Desk">
     <meta property="og:description"
         content="Executive Market Intelligence Workdesk with live web citations, frontier model gateway, deep autonomous research synthesis, local-first encryption, and optional cross-device cloud sync.">
-    <meta property="og:image" content="og-image.png">
+    <meta property="og:image" content="https://ai.ambulkar.com/og-image.jpg">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
     <meta property="og:image:alt" content="Cortex Autonomous Market Intelligence and Research Workstation">
@@ -44,17 +44,19 @@
     <meta name="twitter:title" content="Cortex | Autonomous AI Market Intelligence & Research Desk">
     <meta name="twitter:description"
         content="Executive Market Intelligence Workdesk with live web citations, frontier model gateway, deep autonomous research synthesis, local-first encryption, and optional cross-device cloud sync.">
-    <meta name="twitter:image" content="og-image.png">
+    <meta name="twitter:image" content="https://ai.ambulkar.com/og-image.jpg">
     <meta name="twitter:image:alt" content="Cortex Autonomous Market Intelligence and Research Workstation">
 
     <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link
-        href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
         rel="stylesheet">
     <!-- Font Awesome Icons -->
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css"
+        integrity="sha384-t1nt8BQoYMLFN5p42tRAtuAAFQaCQODekUVeKKZrEnEyp4H2R0RHFz0KWpmj7i8g"
+        crossorigin="anonymous" referrerpolicy="no-referrer">
     <!-- Custom CSS -->
     <link rel="stylesheet" href="styles.css?v=7.4.13">
 </head>
@@ -1817,10 +1819,8 @@
         </div>
     </aside>
 
-    <!-- PptxGenJS for Native Microsoft PowerPoint (.pptx) Presentation Generation -->
-    <script src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"></script>
-    <!-- QR Code Generator for 1-Second Multi-Device Sync -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <!-- Lazy SRI-verified loader for PptxGenJS & QRCode (loaded only when user opens those features) -->
+    <script src="src/core/lazy_vendor_loader.js?v=7.4.17"></script>
     <!-- Cortex Agent Runtime & Modular Subsystems -->
     <script src="src/core/event_bus.js"></script>
     <script src="src/core/tools.js"></script>
